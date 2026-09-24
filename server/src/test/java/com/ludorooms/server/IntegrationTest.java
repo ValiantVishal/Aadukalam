@@ -1,0 +1,107 @@
+package com.ludorooms.server;
+
+import com.ludorooms.shared.Protocol;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintWriter;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class IntegrationTest {
+
+    private ChatServer server;
+    private int port = 5556;
+
+    @BeforeEach
+    void startServer() throws Exception {
+        server = new ChatServer(port);
+        Thread serverThread = new Thread(server::start, "test-server-thread");
+        serverThread.start();
+        Thread.sleep(200); // Allow server socket to bind
+    }
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) {
+            server.stop();
+        }
+    }
+
+    @Test
+    @DisplayName("TCP Integration: Client should connect, set nickname, create room, and receive room code")
+    void testTcpCreateRoomFlow() throws IOException {
+        try (Socket socket = new Socket("127.0.0.1", port);
+             PrintWriter out = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
+
+            out.println("NICK|alice");
+            String nickResp = in.readLine();
+            assertTrue(nickResp.startsWith(Protocol.CMD_OK));
+
+            out.println("CREATE|8");
+            String createdResp = in.readLine();
+            assertTrue(createdResp.startsWith(Protocol.CMD_ROOM_CREATED));
+
+            String[] createdParts = createdResp.split(Protocol.SEPARATOR_REGEX);
+            String roomCode = createdParts[1];
+            assertEquals(Protocol.ROOM_CODE_LENGTH, roomCode.length());
+
+            String joinedResp = in.readLine();
+            assertTrue(joinedResp.startsWith(Protocol.CMD_ROOM_JOINED));
+        }
+    }
+
+    @Test
+    @DisplayName("TCP Integration: Two clients chat in room and host kicks second member")
+    void testTcpChatAndKickFlow() throws IOException {
+        try (Socket s1 = new Socket("127.0.0.1", port);
+             PrintWriter out1 = new PrintWriter(s1.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8));
+             Socket s2 = new Socket("127.0.0.1", port);
+             PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8))) {
+
+            // Host Alice joins and creates room
+            out1.println("NICK|alice");
+            in1.readLine(); // OK
+            out1.println("CREATE|4");
+            String createdResp = in1.readLine();
+            String code = createdResp.split(Protocol.SEPARATOR_REGEX)[1];
+            in1.readLine(); // ROOM_JOINED
+
+            // Bob joins room
+            out2.println("NICK|bob");
+            in2.readLine(); // OK
+            out2.println("JOIN|" + code);
+
+            in1.readLine(); // MEMBER_JOINED|bob
+            in1.readLine(); // SYSTEM|bob joined...
+            in2.readLine(); // ROOM_JOINED
+
+            // Bob sends chat message
+            out2.println("CHAT|Hello Alice!");
+
+            // Both receive chat broadcast
+            String chatForAlice = in1.readLine();
+            assertTrue(chatForAlice.startsWith(Protocol.CMD_CHAT));
+            assertTrue(chatForAlice.contains("Hello Alice!"));
+
+            String chatForBob = in2.readLine();
+            assertTrue(chatForBob.startsWith(Protocol.CMD_CHAT));
+            assertTrue(chatForBob.contains("Hello Alice!"));
+
+            // Alice kicks Bob
+            out1.println("KICK|bob");
+            String kickedMsgForBob = in2.readLine();
+            assertTrue(kickedMsgForBob.startsWith(Protocol.CMD_KICKED));
+        }
+    }
+}
