@@ -11,6 +11,7 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
@@ -23,6 +24,7 @@ public class ClientHandler implements Runnable {
 
     private static final Logger logger = LoggerFactory.getLogger(ClientHandler.class);
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Socket socket;
     private final ChatServer server;
@@ -35,6 +37,7 @@ public class ClientHandler implements Runnable {
     
     private volatile String nickname;
     private volatile Room currentRoom;
+    private volatile int voiceToken = 0; // 0 means not registered for voice
     private volatile boolean running = true;
     private volatile long lastActiveTime = System.currentTimeMillis();
 
@@ -51,6 +54,10 @@ public class ClientHandler implements Runnable {
 
     public Room getCurrentRoom() {
         return currentRoom;
+    }
+
+    public int getVoiceToken() {
+        return voiceToken;
     }
 
     public long getLastActiveTime() {
@@ -101,6 +108,7 @@ public class ClientHandler implements Runnable {
                 case Protocol.CMD_LEAVE -> handleLeave();
                 case Protocol.CMD_CHAT -> handleChat(parts);
                 case Protocol.CMD_KICK -> handleKick(parts);
+                case Protocol.CMD_VOICE_REGISTER -> handleVoiceRegister();
                 case Protocol.CMD_LIST -> handleList();
                 case Protocol.CMD_PING -> sendMessage(Protocol.CMD_PONG);
                 case Protocol.CMD_QUIT -> disconnect();
@@ -233,6 +241,14 @@ public class ClientHandler implements Runnable {
         Room room = currentRoom;
         this.currentRoom = null;
 
+        // Unregister voice if active
+        if (voiceToken != 0) {
+            if (server != null && server.getVoiceRelay() != null) {
+                server.getVoiceRelay().unregisterClient(voiceToken);
+            }
+            voiceToken = 0;
+        }
+
         ClientHandler newHost = room.removeMember(this);
         logger.info("User {} left room {}", nickname, room.getRoomCode());
 
@@ -250,7 +266,37 @@ public class ClientHandler implements Runnable {
                 room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Room host changed to " + newHost.getNickname(), null);
                 logger.info("Host of room {} changed to {}", room.getRoomCode(), newHost.getNickname());
             }
+
+            // Broadcast updated voice users list
+            room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString(), null);
         }
+    }
+
+    /**
+     * Handles VOICE_REGISTER command.
+     */
+    private synchronized void handleVoiceRegister() {
+        if (currentRoom == null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Must join a room before registering voice.");
+            return;
+        }
+
+        if (voiceToken == 0) {
+            // Generate a random 32-bit positive integer voice token
+            voiceToken = 10000000 + RANDOM.nextInt(89999999);
+        }
+
+        int udpPort = (server != null && server.getVoiceRelay() != null) ? server.getVoiceRelay().getUdpPort() : 5001;
+
+        if (server != null && server.getVoiceRelay() != null) {
+            server.getVoiceRelay().registerClient(voiceToken, this);
+        }
+
+        sendMessage(Protocol.CMD_VOICE_READY + Protocol.SEPARATOR + voiceToken + Protocol.SEPARATOR + udpPort);
+
+        // Broadcast updated VOICE_USERS map to room members
+        currentRoom.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + currentRoom.getVoiceUsersMapString(), null);
+        logger.info("Client {} registered voice token {}", nickname, voiceToken);
     }
 
     /**
@@ -320,6 +366,13 @@ public class ClientHandler implements Runnable {
         }
 
         Room room = currentRoom;
+
+        // Unregister target voice if active
+        if (targetClient.getVoiceToken() != 0 && server != null && server.getVoiceRelay() != null) {
+            server.getVoiceRelay().unregisterClient(targetClient.getVoiceToken());
+            targetClient.voiceToken = 0;
+        }
+
         targetClient.sendMessage(Protocol.CMD_KICKED + Protocol.SEPARATOR + "Kicked by room host " + nickname);
         targetClient.currentRoom = null;
         room.removeMember(targetClient);
@@ -327,6 +380,7 @@ public class ClientHandler implements Runnable {
         // Notify remaining members
         room.broadcast(Protocol.CMD_MEMBER_LEFT + Protocol.SEPARATOR + targetClient.getNickname(), null);
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + targetClient.getNickname() + " was kicked by host " + nickname, null);
+        room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString(), null);
         logger.info("User {} was kicked from room {} by host {}", targetNick, room.getRoomCode(), nickname);
     }
 

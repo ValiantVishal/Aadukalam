@@ -15,30 +15,38 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Main TCP Server class for Ludo Rooms.
+ * Main TCP & UDP Server class for Ludo Rooms.
  * Listens for incoming TCP client connections and launches a virtual thread per client connection.
- * Also runs a background task to prune inactive/timed-out client connections.
+ * Runs a VoiceRelay thread for UDP voice audio forwarding and a cleanup task for silent connections.
  */
 public class ChatServer {
 
     private static final Logger logger = LoggerFactory.getLogger(ChatServer.class);
 
     private final int tcpPort;
+    private final int udpPort;
     private final RoomManager roomManager;
     private final Map<String, ClientHandler> nicknameMap;
+    private final VoiceRelay voiceRelay;
     private final ScheduledExecutorService cleanupExecutor;
     private volatile boolean running = true;
     private ServerSocket serverSocket;
 
-    public ChatServer(int tcpPort) {
+    public ChatServer(int tcpPort, int udpPort) {
         this.tcpPort = tcpPort;
+        this.udpPort = udpPort;
         this.roomManager = new RoomManager();
         this.nicknameMap = new ConcurrentHashMap<>();
+        this.voiceRelay = new VoiceRelay(udpPort);
         this.cleanupExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "server-cleanup-task");
             t.setDaemon(true);
             return t;
         });
+    }
+
+    public ChatServer(int tcpPort) {
+        this(tcpPort, ConfigLoader.getInt("server.udp.port", 5001));
     }
 
     public RoomManager getRoomManager() {
@@ -49,14 +57,21 @@ public class ChatServer {
         return nicknameMap;
     }
 
+    public VoiceRelay getVoiceRelay() {
+        return voiceRelay;
+    }
+
     /**
-     * Starts listening for client TCP connections on the configured port.
-     * Each connected socket is passed to a ClientHandler running on a Java 21 Virtual Thread.
+     * Starts listening for client TCP connections and initializes the UDP VoiceRelay listener.
      */
     public void start() {
         try {
             serverSocket = new ServerSocket(tcpPort);
             logger.info("Ludo Rooms Server successfully listening on TCP port {}", tcpPort);
+
+            // Start UDP Voice Relay thread
+            Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
+            voiceThread.start();
 
             // Start heartbeat cleanup check every 10 seconds
             cleanupExecutor.scheduleAtFixedRate(this::cleanInactiveConnections, 10, 10, TimeUnit.SECONDS);
@@ -114,6 +129,7 @@ public class ChatServer {
         logger.info("Stopping Ludo Rooms Server...");
 
         cleanupExecutor.shutdownNow();
+        voiceRelay.stop();
 
         try {
             if (serverSocket != null && !serverSocket.isClosed()) {
@@ -133,7 +149,8 @@ public class ChatServer {
 
     public static void main(String[] args) {
         int tcpPort = ConfigLoader.getInt("server.tcp.port", 5000);
-        ChatServer server = new ChatServer(tcpPort);
+        int udpPort = ConfigLoader.getInt("server.udp.port", 5001);
+        ChatServer server = new ChatServer(tcpPort, udpPort);
         server.start();
     }
 }

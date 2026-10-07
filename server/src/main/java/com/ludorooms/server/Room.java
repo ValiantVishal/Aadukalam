@@ -1,6 +1,5 @@
 package com.ludorooms.server;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -116,6 +115,16 @@ public class Room {
     public String getMemberListString() {
         return members.stream()
                 .map(ClientHandler::getNickname)
+                .collect(Collectors.joining(","));
+    }
+
+    /**
+     * Returns a comma-separated list of token:nickname pairs for all voice-registered room members.
+     */
+    public String getVoiceUsersMapString() {
+        return members.stream()
+                .filter(m -> m.getVoiceToken() != 0)
+                .map(m -> m.getVoiceToken() + ":" + m.getNickname())
                 .collect(Collectors.joining(","));
     }
 }
