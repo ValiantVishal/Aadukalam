@@ -3,27 +3,63 @@ package com.ludorooms.client;
 import com.ludorooms.shared.Protocol;
 
 /**
- * Parses terminal user input into network protocol command lines.
- * Lines starting with '/' are parsed as slash commands; other lines are treated as text chat messages.
+ * Parses user terminal input into either local client actions (voice toggle, mute, deafen)
+ * or wire protocol messages to send to the server.
  */
 public class CommandParser {
+
+    public enum ActionType {
+        WIRE_SEND,  // Needs to be sent to server over TCP
+        TALK,       // Enable push-to-talk mic
+        STOP,       // Disable push-to-talk mic
+        MUTE,       // Mute a specific user locally
+        UNMUTE,     // Unmute a specific user locally
+        DEAFEN,     // Toggle deafen locally
+        HELP,       // Show local help
+        QUIT,       // Exit application
+        NONE        // No action / empty line
+    }
+
+    public static class ParseResult {
+        private final ActionType actionType;
+        private final String wireMessage;
+        private final String argument;
+
+        public ParseResult(ActionType actionType, String wireMessage, String argument) {
+            this.actionType = actionType;
+            this.wireMessage = wireMessage;
+            this.argument = argument;
+        }
+
+        public ActionType getActionType() {
+            return actionType;
+        }
+
+        public String getWireMessage() {
+            return wireMessage;
+        }
+
+        public String getArgument() {
+            return argument;
+        }
+    }
 
     /**
      * Parses terminal user input string.
      *
      * @param input line typed by user
-     * @return protocol line to send to server, or null if handled locally (e.g. /help)
+     * @return ParseResult containing the identified action and wire message
      */
-    public String parseInput(String input) {
+    public ParseResult parseInput(String input) {
         if (input == null || input.isBlank()) {
-            return null;
+            return new ParseResult(ActionType.NONE, null, null);
         }
 
         String trimmed = input.trim();
-        
-        // If not starting with '/', treat as text chat
+
+        // Any line not starting with '/' is treated as text chat
         if (!trimmed.startsWith("/")) {
-            return Protocol.CMD_CHAT + Protocol.SEPARATOR + trimmed;
+            return new ParseResult(ActionType.WIRE_SEND, Protocol.CMD_CHAT + Protocol.SEPARATOR + trimmed, null);
         }
 
         // Parse slash command
@@ -34,41 +70,72 @@ public class CommandParser {
 
         switch (command) {
             case "create" -> {
-                if (!arg.isEmpty()) {
-                    return Protocol.CMD_CREATE + Protocol.SEPARATOR + arg;
-                }
-                return Protocol.CMD_CREATE;
+                String msg = arg.isEmpty() ? Protocol.CMD_CREATE : (Protocol.CMD_CREATE + Protocol.SEPARATOR + arg);
+                return new ParseResult(ActionType.WIRE_SEND, msg, arg);
             }
             case "join" -> {
                 if (arg.isEmpty()) {
                     System.out.println("[Error] Usage: /join <ROOM_CODE>");
-                    return null;
+                    return new ParseResult(ActionType.NONE, null, null);
                 }
-                return Protocol.CMD_JOIN + Protocol.SEPARATOR + arg.toUpperCase();
+                return new ParseResult(ActionType.WIRE_SEND, Protocol.CMD_JOIN + Protocol.SEPARATOR + arg.toUpperCase(), arg);
             }
             case "leave" -> {
-                return Protocol.CMD_LEAVE;
+                return new ParseResult(ActionType.WIRE_SEND, Protocol.CMD_LEAVE, null);
             }
             case "members" -> {
-                return Protocol.CMD_LIST;
+                return new ParseResult(ActionType.WIRE_SEND, Protocol.CMD_LIST, null);
             }
             case "kick" -> {
                 if (arg.isEmpty()) {
                     System.out.println("[Error] Usage: /kick <nickname>");
-                    return null;
+                    return new ParseResult(ActionType.NONE, null, null);
                 }
-                return Protocol.CMD_KICK + Protocol.SEPARATOR + arg;
+                return new ParseResult(ActionType.WIRE_SEND, Protocol.CMD_KICK + Protocol.SEPARATOR + arg, arg);
+            }
+            case "talk" -> {
+                return new ParseResult(ActionType.TALK, null, null);
+            }
+            case "stop" -> {
+                return new ParseResult(ActionType.STOP, null, null);
+            }
+            case "mic" -> {
+                if (arg.equalsIgnoreCase("on")) {
+                    return new ParseResult(ActionType.TALK, null, null);
+                } else if (arg.equalsIgnoreCase("off")) {
+                    return new ParseResult(ActionType.STOP, null, null);
+                } else {
+                    System.out.println("[Error] Usage: /mic on or /mic off (or /talk and /stop)");
+                    return new ParseResult(ActionType.NONE, null, null);
+                }
+            }
+            case "mute" -> {
+                if (arg.isEmpty()) {
+                    System.out.println("[Error] Usage: /mute <nickname>");
+                    return new ParseResult(ActionType.NONE, null, null);
+                }
+                return new ParseResult(ActionType.MUTE, null, arg);
+            }
+            case "unmute" -> {
+                if (arg.isEmpty()) {
+                    System.out.println("[Error] Usage: /unmute <nickname>");
+                    return new ParseResult(ActionType.NONE, null, null);
+                }
+                return new ParseResult(ActionType.UNMUTE, null, arg);
+            }
+            case "deafen" -> {
+                return new ParseResult(ActionType.DEAFEN, null, null);
             }
             case "help" -> {
                 printHelp();
-                return null;
+                return new ParseResult(ActionType.HELP, null, null);
             }
             case "quit" -> {
-                return Protocol.CMD_QUIT;
+                return new ParseResult(ActionType.QUIT, Protocol.CMD_QUIT, null);
             }
             default -> {
                 System.out.println("[Error] Unknown command: /" + command + ". Type /help for available commands.");
-                return null;
+                return new ParseResult(ActionType.NONE, null, null);
             }
         }
     }
@@ -85,9 +152,14 @@ public class CommandParser {
                   /leave            Leave the current room
                   /members          List members in the current room
                   /kick <name>      Host only: kick a member from the room
+                  /talk             Start transmitting voice (/mic on)
+                  /stop             Stop transmitting voice (/mic off)
+                  /mute <name>      Mute a specific person locally
+                  /unmute <name>    Unmute a person locally
+                  /deafen           Toggle deafening (silence everyone)
                   /help             Show this help menu
                   /quit             Exit the client application
-                
+
                 Note: Any line not starting with '/' is sent as text chat to your room.
                 ==================================================
                 """);

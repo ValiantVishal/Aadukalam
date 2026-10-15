@@ -12,7 +12,8 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Main Terminal Client class for Ludo Rooms.
- * Handles server connection setup, guest nickname registration, and interactive console input loop.
+ * Handles server connection setup, guest nickname registration, room participation,
+ * and live voice controls (push-to-talk, mute, deafen).
  */
 public class ChatClient {
 
@@ -20,8 +21,10 @@ public class ChatClient {
     private static final int DEFAULT_PORT = ConfigLoader.getInt("server.tcp.port", 5000);
 
     private ServerConnection connection;
+    private VoiceClient voiceClient;
     private final CommandParser commandParser = new CommandParser();
     private String nickname;
+    private volatile String currentRoomCode = null;
 
     public static void main(String[] args) {
         ChatClient client = new ChatClient();
@@ -51,22 +54,57 @@ public class ChatClient {
                 }
             }
 
-            // 2. Connect to Server
+            // 2. Initialize Voice Client
+            voiceClient = new VoiceClient(host);
+
+            // 3. Connect to Server
             connection = new ServerConnection(host, port);
+            connection.setRoomEventListener(new ServerConnection.RoomEventListener() {
+                @Override
+                public void onJoinedRoom(String roomCode) {
+                    currentRoomCode = roomCode;
+                }
+
+                @Override
+                public void onLeftRoom() {
+                    currentRoomCode = null;
+                    if (voiceClient != null) {
+                        voiceClient.stop();
+                    }
+                }
+
+                @Override
+                public void onVoiceReady(int voiceToken, int udpPort) {
+                    System.out.println("\n[Voice] Voice chat connected! (Token: " + voiceToken + ", UDP Port: " + udpPort + ")");
+                    System.out.println("[Voice] Push-to-talk is OFF by default. Type /talk (or /mic on) to speak, /stop to mute.");
+                    System.out.print("> ");
+                    System.out.flush();
+                    voiceClient.start(voiceToken, udpPort);
+                }
+
+                @Override
+                public void onVoiceUsersUpdate(String usersMapStr) {
+                    voiceClient.updateVoiceUsers(usersMapStr);
+                }
+            });
+
             System.out.println("[System] Connecting to server at " + host + ":" + port + "...");
             connection.connect();
             System.out.println("[System] Connected to server successfully!");
 
-            // 3. Guest Nickname Registration Loop
+            // 4. Guest Nickname Registration Loop
             registerNicknameLoop(consoleReader);
 
-            // 4. Interactive Command Loop
+            // 5. Interactive Command Loop
             CommandParser.printHelp();
             interactiveCommandLoop(consoleReader);
 
         } catch (IOException e) {
             System.err.println("[Error] Could not connect to server: " + e.getMessage());
         } finally {
+            if (voiceClient != null) {
+                voiceClient.stop();
+            }
             if (connection != null) {
                 connection.close();
             }
@@ -122,7 +160,7 @@ public class ChatClient {
     }
 
     /**
-     * Interactive terminal loop reading commands from user input.
+     * Interactive terminal loop reading commands and chat messages from user input.
      */
     private void interactiveCommandLoop(BufferedReader consoleReader) throws IOException {
         while (connection.isConnected()) {
@@ -134,14 +172,45 @@ public class ChatClient {
                 break;
             }
 
-            if (line.trim().equalsIgnoreCase("/quit")) {
-                connection.send(Protocol.CMD_QUIT);
-                break;
-            }
+            CommandParser.ParseResult result = commandParser.parseInput(line);
 
-            String wireMessage = commandParser.parseInput(line);
-            if (wireMessage != null) {
-                connection.send(wireMessage);
+            switch (result.getActionType()) {
+                case TALK -> {
+                    if (currentRoomCode == null) {
+                        System.out.println("[Error] You must be in a room to use voice chat.");
+                    } else {
+                        voiceClient.setTransmitting(true);
+                        System.out.println("[Voice] Microphone ON: Transmitting voice... (type /stop to mute)");
+                    }
+                }
+                case STOP -> {
+                    voiceClient.setTransmitting(false);
+                    System.out.println("[Voice] Microphone OFF: Stopped transmitting.");
+                }
+                case MUTE -> {
+                    String target = result.getArgument();
+                    voiceClient.muteUser(target);
+                    System.out.println("[Voice] Muted '" + target + "' locally.");
+                }
+                case UNMUTE -> {
+                    String target = result.getArgument();
+                    voiceClient.unmuteUser(target);
+                    System.out.println("[Voice] Unmuted '" + target + "' locally.");
+                }
+                case DEAFEN -> {
+                    boolean deafened = voiceClient.toggleDeafen();
+                    System.out.println("[Voice] Deafen " + (deafened ? "ENABLED (silenced all incoming audio)" : "DISABLED (hearing everyone)"));
+                }
+                case WIRE_SEND -> {
+                    connection.send(result.getWireMessage());
+                }
+                case QUIT -> {
+                    connection.send(Protocol.CMD_QUIT);
+                    return;
+                }
+                case HELP, NONE -> {
+                    // Handled internally in CommandParser
+                }
             }
         }
     }

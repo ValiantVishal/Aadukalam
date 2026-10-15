@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report-3.0.xsd" version="3.0" name="com.ludorooms.server.IntegrationTest" time="0.519" tests="2" errors="0" skipped="0" failures="0">
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report-3.0.xsd" version="3.0" name="com.ludorooms.server.IntegrationTest" time="0.52" tests="2" errors="0" skipped="0" failures="0">
   <properties>
     <property name="java.specification.version" value="25"/>
     <property name="sun.cpu.isalist" value="amd64"/>
@@ -15,7 +15,7 @@
     <property name="sun.java.launcher" value="SUN_STANDARD"/>
     <property name="user.country" value="IN"/>
     <property name="sun.boot.library.path" value="C:\Program Files\Java\jdk-25.0.2\bin"/>
-    <property name="sun.java.command" value="C:\Users\visha\AppData\Local\Temp\surefire5003178627103359744\surefirebooter-20260924130000653_6.jar C:\Users\visha\AppData\Local\Temp\surefire5003178627103359744 2026-09-24T12-59-57_810-jvmRun1 surefire-20260924130000653_4tmp surefire_1-20260924130000653_5tmp"/>
+    <property name="sun.java.command" value="C:\Users\visha\AppData\Local\Temp\surefire17733026391090834578\surefirebooter-20261015074157296_6.jar C:\Users\visha\AppData\Local\Temp\surefire17733026391090834578 2026-10-15T07-41-55_775-jvmRun1 surefire-20261015074157296_4tmp surefire_1-20261015074157296_5tmp"/>
     <property name="jdk.debug" value="release"/>
     <property name="surefire.test.class.path" value="C:\Users\visha\OneDrive\Documents\Aadukalam\server\target\test-classes;C:\Users\visha\OneDrive\Documents\Aadukalam\server\target\classes;C:\Users\visha\OneDrive\Documents\Aadukalam\shared\target\shared-1.0.0-SNAPSHOT.jar;C:\Users\visha\.m2\repository\org\slf4j\slf4j-api\2.0.12\slf4j-api-2.0.12.jar;C:\Users\visha\.m2\repository\org\slf4j\slf4j-simple\2.0.12\slf4j-simple-2.0.12.jar;C:\Users\visha\.m2\repository\org\junit\jupiter\junit-jupiter\5.10.2\junit-jupiter-5.10.2.jar;C:\Users\visha\.m2\repository\org\junit\jupiter\junit-jupiter-api\5.10.2\junit-jupiter-api-5.10.2.jar;C:\Users\visha\.m2\repository\org\opentest4j\opentest4j\1.3.0\opentest4j-1.3.0.jar;C:\Users\visha\.m2\repository\org\junit\platform\junit-platform-commons\1.10.2\junit-platform-commons-1.10.2.jar;C:\Users\visha\.m2\repository\org\apiguardian\apiguardian-api\1.1.2\apiguardian-api-1.1.2.jar;C:\Users\visha\.m2\repository\org\junit\jupiter\junit-jupiter-params\5.10.2\junit-jupiter-params-5.10.2.jar;C:\Users\visha\.m2\repository\org\junit\jupiter\junit-jupiter-engine\5.10.2\junit-jupiter-engine-5.10.2.jar;C:\Users\visha\.m2\repository\org\junit\platform\junit-platform-engine\1.10.2\junit-platform-engine-1.10.2.jar;"/>
     <property name="sun.cpu.endian" value="little"/>
@@ -30,7 +30,7 @@
     <property name="line.separator" value="&#10;"/>
     <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
     <property name="java.specification.name" value="Java Platform API Specification"/>
-    <property name="surefire.real.class.path" value="C:\Users\visha\AppData\Local\Temp\surefire5003178627103359744\surefirebooter-20260924130000653_6.jar"/>
+    <property name="surefire.real.class.path" value="C:\Users\visha\AppData\Local\Temp\surefire17733026391090834578\surefirebooter-20261015074157296_6.jar"/>
     <property name="user.script" value=""/>
     <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
     <property name="java.runtime.version" value="25.0.2+10-LTS-69"/>
@@ -59,36 +59,36 @@
     <property name="sun.io.unicode.encoding" value="UnicodeLittle"/>
     <property name="java.class.version" value="69.0"/>
   </properties>
-  <testcase name="testTcpCreateRoomFlow" classname="com.ludorooms.server.IntegrationTest" time="0.283">
+  <testcase name="testTcpCreateRoomFlow" classname="com.ludorooms.server.IntegrationTest" time="0.285">
     <system-err><![CDATA[[main] INFO com.ludorooms.shared.ConfigLoader - Loaded configuration from classpath resource /config.properties
 [test-server-thread] INFO com.ludorooms.server.ChatServer - Ludo Rooms Server successfully listening on TCP port 5556
 [voice-relay-thread] INFO com.ludorooms.server.VoiceRelay - VoiceRelay listening on UDP port 5001
-[client-vt-1] INFO com.ludorooms.server.ClientHandler - Client connected from /127.0.0.1:57775
+[client-vt-1] INFO com.ludorooms.server.ClientHandler - Client connected from /127.0.0.1:53743
 [client-vt-1] INFO com.ludorooms.server.ClientHandler - Client registered nickname: alice
-[client-vt-1] INFO com.ludorooms.server.RoomManager - Created room YYJPD3 with capacity 8 (Host: alice)
-[client-vt-1] INFO com.ludorooms.server.ClientHandler - User alice left room YYJPD3
-[client-vt-1] INFO com.ludorooms.server.RoomManager - Removed empty room YYJPD3
+[client-vt-1] INFO com.ludorooms.server.RoomManager - Created room FEJPQS with capacity 8 (Host: alice)
+[client-vt-1] INFO com.ludorooms.server.ClientHandler - User alice left room FEJPQS
+[client-vt-1] INFO com.ludorooms.server.RoomManager - Removed empty room FEJPQS
 [client-vt-1] INFO com.ludorooms.server.ClientHandler - Unregistered nickname: alice
 [main] INFO com.ludorooms.server.ChatServer - Stopping Ludo Rooms Server...
 [main] INFO com.ludorooms.server.VoiceRelay - VoiceRelay stopped.
 [main] INFO com.ludorooms.server.ChatServer - Server stopped.
 ]]></system-err>
   </testcase>
-  <testcase name="testTcpChatAndKickFlow" classname="com.ludorooms.server.IntegrationTest" time="0.214">
+  <testcase name="testTcpChatAndKickFlow" classname="com.ludorooms.server.IntegrationTest" time="0.215">
     <system-err><![CDATA[[test-server-thread] INFO com.ludorooms.server.ChatServer - Ludo Rooms Server successfully listening on TCP port 5556
 [voice-relay-thread] INFO com.ludorooms.server.VoiceRelay - VoiceRelay listening on UDP port 5001
-[client-vt-1] INFO com.ludorooms.server.ClientHandler - Client connected from /127.0.0.1:57778
+[client-vt-1] INFO com.ludorooms.server.ClientHandler - Client connected from /127.0.0.1:53744
+[client-vt-1] INFO com.ludorooms.server.ClientHandler - Client connected from /127.0.0.1:53745
 [client-vt-1] INFO com.ludorooms.server.ClientHandler - Client registered nickname: alice
-[client-vt-1] INFO com.ludorooms.server.ClientHandler - Client connected from /127.0.0.1:57779
-[client-vt-1] INFO com.ludorooms.server.RoomManager - Created room 6RELS7 with capacity 4 (Host: alice)
+[client-vt-1] INFO com.ludorooms.server.RoomManager - Created room G3SCCU with capacity 4 (Host: alice)
 [client-vt-1] INFO com.ludorooms.server.ClientHandler - Client registered nickname: bob
-[client-vt-1] INFO com.ludorooms.server.ClientHandler - User bob joined room 6RELS7
+[client-vt-1] INFO com.ludorooms.server.ClientHandler - User bob joined room G3SCCU
 [client-vt-1] INFO com.ludorooms.server.ClientHandler - Unregistered nickname: bob
 [main] INFO com.ludorooms.server.ChatServer - Stopping Ludo Rooms Server...
 [main] INFO com.ludorooms.server.VoiceRelay - VoiceRelay stopped.
-[client-vt-1] INFO com.ludorooms.server.ClientHandler - User bob was kicked from room 6RELS7 by host alice
-[main] INFO com.ludorooms.server.ClientHandler - User alice left room 6RELS7
-[main] INFO com.ludorooms.server.RoomManager - Removed empty room 6RELS7
+[client-vt-1] INFO com.ludorooms.server.ClientHandler - User bob was kicked from room G3SCCU by host alice
+[main] INFO com.ludorooms.server.ClientHandler - User alice left room G3SCCU
+[main] INFO com.ludorooms.server.RoomManager - Removed empty room G3SCCU
 [main] INFO com.ludorooms.server.ClientHandler - Unregistered nickname: alice
 [main] INFO com.ludorooms.server.ChatServer - Server stopped.
 ]]></system-err>

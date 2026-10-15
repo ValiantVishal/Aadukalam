@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Manages the client TCP connection to the server.
- * Spawns a dedicated thread to read incoming messages and render clean terminal output,
- * plus a background ping thread for periodic server heartbeats.
+ * Spawns a dedicated thread to read incoming messages, dispatch room/voice events,
+ * and maintain heartbeat pings to the server.
  */
 public class ServerConnection {
 
@@ -35,9 +35,19 @@ public class ServerConnection {
     // Response listener for sync operations like nickname negotiation
     private volatile ResponseListener responseListener;
 
+    // Listener for room & voice events
+    private volatile RoomEventListener roomEventListener;
+
     @FunctionalInterface
     public interface ResponseListener {
         void onResponse(String line);
+    }
+
+    public interface RoomEventListener {
+        void onJoinedRoom(String roomCode);
+        void onLeftRoom();
+        void onVoiceReady(int voiceToken, int udpPort);
+        void onVoiceUsersUpdate(String usersMapStr);
     }
 
     public ServerConnection(String host, int port) {
@@ -51,6 +61,10 @@ public class ServerConnection {
 
     public void setResponseListener(ResponseListener listener) {
         this.responseListener = listener;
+    }
+
+    public void setRoomEventListener(RoomEventListener listener) {
+        this.roomEventListener = listener;
     }
 
     /**
@@ -95,7 +109,7 @@ public class ServerConnection {
                 if (listener != null) {
                     listener.onResponse(line);
                 } else {
-                    renderServerMessage(line);
+                    processIncomingMessage(line);
                 }
             }
         } catch (IOException e) {
@@ -108,43 +122,82 @@ public class ServerConnection {
     }
 
     /**
-     * Renders incoming server protocol messages into human-readable terminal lines.
+     * Processes server messages, handles voice event hooks, and renders terminal output.
      */
-    public static void renderServerMessage(String line) {
+    private void processIncomingMessage(String line) {
         String[] parts = line.split(Protocol.SEPARATOR_REGEX, -1);
         String command = parts[0];
 
         switch (command) {
-            case Protocol.CMD_OK -> System.out.println("[Server] " + (parts.length > 1 ? parts[1] : "OK"));
-            case Protocol.CMD_ERR -> System.out.println("[Error] " + (parts.length > 1 ? parts[1] : "Unknown error"));
-            case Protocol.CMD_ROOM_CREATED -> System.out.println("[Room] Room created! Code: " + parts[1] + " (Capacity: " + parts[2] + ")");
+            case Protocol.CMD_OK -> {
+                String msg = parts.length > 1 ? parts[1] : "OK";
+                System.out.println("\n[Server] " + msg);
+                if (msg.toLowerCase().contains("left room") && roomEventListener != null) {
+                    roomEventListener.onLeftRoom();
+                }
+            }
+            case Protocol.CMD_ERR -> System.out.println("\n[Error] " + (parts.length > 1 ? parts[1] : "Unknown error"));
+            case Protocol.CMD_ROOM_CREATED -> {
+                String code = parts.length > 1 ? parts[1] : "";
+                String cap = parts.length > 2 ? parts[2] : "";
+                System.out.println("\n[Room] Room created! Code: " + code + " (Capacity: " + cap + ")");
+                // Automatic voice registration flow on room creation
+                send(Protocol.CMD_VOICE_REGISTER);
+                if (roomEventListener != null) {
+                    roomEventListener.onJoinedRoom(code);
+                }
+            }
             case Protocol.CMD_ROOM_JOINED -> {
                 String code = parts.length > 1 ? parts[1] : "";
                 String hostName = parts.length > 2 ? parts[2] : "";
                 String members = parts.length > 3 ? parts[3] : "";
-                System.out.println("[Room] Joined room: " + code + " | Host: " + hostName + " | Members: [" + members + "]");
+                System.out.println("\n[Room] Joined room: " + code + " | Host: " + hostName + " | Members: [" + members + "]");
+                // Automatic voice registration flow on room join
+                send(Protocol.CMD_VOICE_REGISTER);
+                if (roomEventListener != null) {
+                    roomEventListener.onJoinedRoom(code);
+                }
             }
-            case Protocol.CMD_MEMBER_JOINED -> System.out.println("[Room] " + parts[1] + " joined the room.");
-            case Protocol.CMD_MEMBER_LEFT -> System.out.println("[Room] " + parts[1] + " left the room.");
-            case Protocol.CMD_HOST_CHANGED -> System.out.println("[Room] Room host is now " + parts[1] + ".");
-            case Protocol.CMD_MEMBERS -> System.out.println("[Room] Members: " + (parts.length > 1 ? parts[1] : ""));
+            case Protocol.CMD_MEMBER_JOINED -> System.out.println("\n[Room] " + parts[1] + " joined the room.");
+            case Protocol.CMD_MEMBER_LEFT -> System.out.println("\n[Room] " + parts[1] + " left the room.");
+            case Protocol.CMD_HOST_CHANGED -> System.out.println("\n[Room] Room host is now " + parts[1] + ".");
+            case Protocol.CMD_MEMBERS -> System.out.println("\n[Room] Members: " + (parts.length > 1 ? parts[1] : ""));
             case Protocol.CMD_CHAT -> {
                 // CHAT|<nickname>|<timestamp>|<text>
                 String sender = parts.length > 1 ? parts[1] : "Unknown";
                 String time = parts.length > 2 ? parts[2] : "";
                 String text = parts.length > 3 ? parts[3] : "";
-                System.out.println("[" + time + "] " + sender + ": " + text);
+                System.out.println("\n[" + time + "] " + sender + ": " + text);
             }
             case Protocol.CMD_KICKED -> {
                 String reason = parts.length > 1 ? parts[1] : "Kicked by host";
-                System.out.println("[System] You were kicked: " + reason);
+                System.out.println("\n[System] You were kicked: " + reason);
+                if (roomEventListener != null) {
+                    roomEventListener.onLeftRoom();
+                }
             }
-            case Protocol.CMD_SYSTEM -> System.out.println("[System] " + (parts.length > 1 ? parts[1] : ""));
+            case Protocol.CMD_SYSTEM -> System.out.println("\n[System] " + (parts.length > 1 ? parts[1] : ""));
+            case Protocol.CMD_VOICE_READY -> {
+                if (parts.length >= 3 && roomEventListener != null) {
+                    try {
+                        int token = Integer.parseInt(parts[1]);
+                        int udpPort = Integer.parseInt(parts[2]);
+                        roomEventListener.onVoiceReady(token, udpPort);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            case Protocol.CMD_VOICE_USERS -> {
+                if (roomEventListener != null) {
+                    String users = parts.length > 1 ? parts[1] : "";
+                    roomEventListener.onVoiceUsersUpdate(users);
+                }
+            }
             case Protocol.CMD_PONG -> {
-                // Ignore heartbeat response silently
+                // Silently drop heartbeat response
                 return;
             }
-            default -> System.out.println("[" + command + "] " + line);
+            default -> System.out.println("\n[" + command + "] " + line);
         }
         System.out.print("> ");
         System.out.flush();

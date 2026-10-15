@@ -1,4 +1,13 @@
-com\ludorooms\client\ServerConnection$ResponseListener.class
+com\ludorooms\client\CommandParser$ParseResult.class
 com\ludorooms\client\CommandParser.class
+com\ludorooms\client\ChatClient$2.class
 com\ludorooms\client\ServerConnection.class
+com\ludorooms\client\ServerConnection$RoomEventListener.class
+com\ludorooms\client\AudioCapture.class
+com\ludorooms\client\AudioPlayback.class
+com\ludorooms\client\ChatClient$1.class
+com\ludorooms\client\CommandParser$ActionType.class
 com\ludorooms\client\ChatClient.class
+com\ludorooms\client\ServerConnection$ResponseListener.class
+com\ludorooms\client\AudioPlayback$SpeakerStream.class
+com\ludorooms\client\VoiceClient.class
