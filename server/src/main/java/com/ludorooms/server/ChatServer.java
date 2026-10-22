@@ -6,9 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.util.Map;
+import java.net.*;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -73,6 +72,9 @@ public class ChatServer {
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
             voiceThread.start();
 
+            // Print server IP and port instructions for local network devices
+            printServerInfo();
+
             // Start heartbeat cleanup check every 10 seconds
             cleanupExecutor.scheduleAtFixedRate(this::cleanInactiveConnections, 10, 10, TimeUnit.SECONDS);
 
@@ -101,6 +103,66 @@ public class ChatServer {
         } finally {
             stop();
         }
+    }
+
+    /**
+     * Prints the server's network addresses so devices on the local network can easily connect.
+     */
+    private void printServerInfo() {
+        System.out.println();
+        System.out.println("==================================================");
+        System.out.println("        Ludo Rooms Server Started!");
+        System.out.println("==================================================");
+        System.out.println("  TCP Port (Chat & Rooms) : " + tcpPort);
+        System.out.println("  UDP Port (Live Voice)   : " + udpPort);
+        System.out.println();
+        System.out.println("Connect from THIS computer:");
+        System.out.println("  Server Host: 127.0.0.1 (or localhost)");
+        System.out.println();
+
+        Map<String, String> localIps = getLocalIpAddresses();
+        if (!localIps.isEmpty()) {
+            System.out.println("Connect from OTHER devices on your local network / Wi-Fi:");
+            for (Map.Entry<String, String> entry : localIps.entrySet()) {
+                System.out.printf("  Server Host: %-16s [%s]%n", entry.getKey(), entry.getValue());
+            }
+            System.out.println();
+            System.out.println("Type one of the IP addresses above on the other device");
+            System.out.println("when prompted for 'Enter server host'.");
+        } else {
+            System.out.println("(No external network interfaces detected. Only local loopback connections available.)");
+        }
+        System.out.println("==================================================");
+        System.out.println();
+    }
+
+    /**
+     * Discovers all active, non-loopback IPv4 addresses across network interfaces.
+     */
+    public static Map<String, String> getLocalIpAddresses() {
+        Map<String, String> ipToIface = new LinkedHashMap<>();
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface iface = interfaces.nextElement();
+                if (!iface.isUp() || iface.isLoopback()) {
+                    continue;
+                }
+                Enumeration<InetAddress> addresses = iface.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress addr = addresses.nextElement();
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && !addr.isLinkLocalAddress()) {
+                        String name = iface.getDisplayName();
+                        if (name == null || name.isBlank()) {
+                            name = iface.getName();
+                        }
+                        ipToIface.put(addr.getHostAddress(), name);
+                    }
+                }
+            }
+        } catch (SocketException ignored) {
+        }
+        return ipToIface;
     }
 
     /**
