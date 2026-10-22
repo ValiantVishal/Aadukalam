@@ -27,8 +27,28 @@ public class ChatClient {
     private volatile String currentRoomCode = null;
 
     public static void main(String[] args) {
-        ChatClient client = new ChatClient();
-        client.start();
+        boolean cliMode = false;
+        for (String arg : args) {
+            if (arg.equalsIgnoreCase("--cli") || arg.equalsIgnoreCase("--terminal")) {
+                cliMode = true;
+                break;
+            }
+        }
+
+        // If running in a headless environment, fallback to terminal CLI
+        if (java.awt.GraphicsEnvironment.isHeadless()) {
+            cliMode = true;
+        }
+
+        if (cliMode) {
+            ChatClient client = new ChatClient();
+            client.start();
+        } else {
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                com.ludorooms.client.ui.MainFrame mainFrame = new com.ludorooms.client.ui.MainFrame();
+                mainFrame.setVisible(true);
+            });
+        }
     }
 
     public void start() {

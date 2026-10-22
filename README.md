@@ -144,36 +144,50 @@ Then run the JAR files directly using `java -jar ...`.
 
 ---
 
-## Running the Application
+### 1. Launching the Client (Swing GUI vs Terminal CLI)
 
-### 1. Single-Computer Local Testing (Quick Test)
+- **Swing GUI Mode (Default)**:
+  ```bash
+  java -jar client/target/client-1.0.0-SNAPSHOT.jar
+  ```
+  *Launches the modern Java Swing GUI window with visual rooms, member list, host controls, chat, and voice toggles.*
+
+- **Terminal CLI Mode**:
+  ```bash
+  java -jar client/target/client-1.0.0-SNAPSHOT.jar --cli
+  ```
+  *(Or `--terminal`)* Launches the interactive command-line terminal interface.
+
+---
+
+### 2. Single-Computer Local Testing (Quick Test)
 
 #### Step 1: Start Server
 Open Terminal 1:
 ```bash
 java -jar server/target/server-1.0.0-SNAPSHOT.jar
 ```
-*The server will bind to TCP port `5000` (chat/control) and UDP port `5001` (voice relay).*
+*The server will bind to TCP port `5000` (chat/control) and UDP port `5001` (voice relay), and automatically print its local network IP addresses.*
 
 #### Step 2: Start Client 1 (Room Host)
 Open Terminal 2:
 ```bash
 java -jar client/target/client-1.0.0-SNAPSHOT.jar
 ```
-1. Press Enter to use the default server host `127.0.0.1`.
-2. Press Enter to use the default port `5000`.
-3. Enter your nickname: `val`
-4. Type `/create` to create a new room. Note the 6-character room code (e.g., `4MD46U`).
+1. Server host `127.0.0.1`, port `5000`.
+2. Enter nickname: `val`. Click **Connect to Server**.
+3. In the Lobby, click **Create Private Room** and choose capacity (e.g. 4).
+4. The Waiting Room will display your room code (e.g., `4MD46U`) with a **Copy Code** button.
 
 #### Step 3: Start Client 2 (Peer)
 Open Terminal 3:
 ```bash
 java -jar client/target/client-1.0.0-SNAPSHOT.jar
 ```
-1. Press Enter for host `127.0.0.1` and port `5000`.
-2. Enter your nickname: `sol`
-3. Join the room: `/join 4MD46U`
-4. Send text messages or type `/talk` to speak!
+1. Server host `127.0.0.1`, port `5000`.
+2. Enter nickname: `sol`. Click **Connect to Server**.
+3. In the Lobby, click **Join Existing Room** and enter code `4MD46U`.
+4. Both users see live updates in the room member list, can chat, and can toggle **Mic** to talk!
 
 ---
 

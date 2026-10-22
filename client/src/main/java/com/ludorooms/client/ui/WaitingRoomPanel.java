@@ -1,0 +1,561 @@
+package com.ludorooms.client.ui;
+
+import com.ludorooms.shared.Protocol;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Screen 5: Game Entry / Waiting Room Screen.
+ * Shows room code (with copy button), member list with host crown and speaking indicators,
+ * host controls (kick, Start Game button), voice controls (mic toggle, deafen, mute),
+ * and live room chat with timestamps.
+ */
+public class WaitingRoomPanel extends JPanel implements UiEventListener {
+
+    private final MainFrame mainFrame;
+
+    // Header Components
+    private final JLabel codeLabel;
+    private final JButton copyCodeButton;
+    private final JButton leaveButton;
+
+    // Members & Host Components
+    private final JLabel membersHeaderLabel;
+    private final DefaultListModel<String> memberListModel = new DefaultListModel<>();
+    private final JList<String> memberList = new JList<>(memberListModel);
+    private final JButton kickButton;
+    private final JButton muteMemberButton;
+    private final JButton startGameButton;
+
+    // Voice Controls
+    private final JToggleButton micToggleButton;
+    private final JToggleButton deafenToggleButton;
+    private final JLabel voiceStatusLabel;
+
+    // Chat Components
+    private final JTextArea chatArea;
+    private final JTextField chatInputField;
+    private final JButton sendChatButton;
+
+    // State
+    private String roomCode = "";
+    private String hostName = "";
+    private int capacity = 4;
+    private final Set<String> speakingUsers = Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+    public WaitingRoomPanel(MainFrame mainFrame) {
+        this.mainFrame = mainFrame;
+        setLayout(new BorderLayout(10, 10));
+        setBackground(UiTheme.BG_MAIN);
+        setBorder(new EmptyBorder(12, 14, 12, 14));
+
+        // ==========================================
+        // 1. TOP HEADER BAR
+        // ==========================================
+        JPanel headerPanel = new JPanel(new BorderLayout());
+        headerPanel.setBackground(UiTheme.BG_CARD);
+        headerPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1, true),
+                new EmptyBorder(10, 16, 10, 16)
+        ));
+
+        JPanel leftHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        leftHeader.setOpaque(false);
+
+        JLabel labelPrefix = new JLabel("Room Code:");
+        labelPrefix.setFont(UiTheme.FONT_BODY_BOLD);
+        labelPrefix.setForeground(UiTheme.TEXT_MUTED);
+        leftHeader.add(labelPrefix);
+
+        codeLabel = new JLabel("------");
+        codeLabel.setFont(UiTheme.FONT_CODE);
+        codeLabel.setForeground(UiTheme.PRIMARY);
+        leftHeader.add(codeLabel);
+
+        copyCodeButton = new JButton("📋 Copy Code");
+        copyCodeButton.setFont(UiTheme.FONT_BODY);
+        copyCodeButton.setFocusPainted(false);
+        copyCodeButton.setBackground(Color.WHITE);
+        copyCodeButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        copyCodeButton.addActionListener(e -> copyRoomCode());
+        leftHeader.add(copyCodeButton);
+
+        headerPanel.add(leftHeader, BorderLayout.WEST);
+
+        leaveButton = new JButton("🚪 Leave Room");
+        leaveButton.setFont(UiTheme.FONT_BODY_BOLD);
+        leaveButton.setBackground(Color.WHITE);
+        leaveButton.setForeground(UiTheme.DANGER);
+        leaveButton.setBorder(BorderFactory.createLineBorder(UiTheme.DANGER, 1, true));
+        leaveButton.setFocusPainted(false);
+        leaveButton.setPreferredSize(new Dimension(130, 34));
+        leaveButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        leaveButton.addActionListener(e -> leaveRoom());
+        headerPanel.add(leaveButton, BorderLayout.EAST);
+
+        add(headerPanel, BorderLayout.NORTH);
+
+        // ==========================================
+        // 2. MAIN CONTENT SPLIT (Left: Members/Voice, Right: Chat)
+        // ==========================================
+        JPanel contentPanel = new JPanel(new GridBagLayout());
+        contentPanel.setOpaque(false);
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.fill = GridBagConstraints.BOTH;
+        gbc.weighty = 1.0;
+
+        // --- LEFT COLUMN: Members, Voice, Start Game ---
+        gbc.gridx = 0;
+        gbc.weightx = 0.38;
+        JPanel leftColumn = new JPanel(new BorderLayout(0, 10));
+        leftColumn.setOpaque(false);
+
+        // Members Box
+        JPanel membersCard = new JPanel(new BorderLayout(0, 8));
+        membersCard.setBackground(UiTheme.BG_CARD);
+        membersCard.setBorder(UiTheme.createCardBorder());
+
+        membersHeaderLabel = new JLabel("Room Members (0/4)");
+        membersHeaderLabel.setFont(UiTheme.FONT_HEADER);
+        membersHeaderLabel.setForeground(UiTheme.TEXT_PRIMARY);
+        membersCard.add(membersHeaderLabel, BorderLayout.NORTH);
+
+        // Member list with custom renderer
+        memberList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        memberList.setCellRenderer(new MemberCellRenderer());
+        memberList.addListSelectionListener(e -> updateMemberActionButtons());
+
+        JScrollPane memberScrollPane = new JScrollPane(memberList);
+        memberScrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
+        membersCard.add(memberScrollPane, BorderLayout.CENTER);
+
+        // Member Action Buttons (Mute / Kick)
+        JPanel memberActionsRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        memberActionsRow.setOpaque(false);
+
+        muteMemberButton = new JButton("Mute Selected");
+        muteMemberButton.setFont(UiTheme.FONT_SMALL);
+        muteMemberButton.setFocusPainted(false);
+        muteMemberButton.setEnabled(false);
+        muteMemberButton.addActionListener(e -> toggleMuteSelectedMember());
+        memberActionsRow.add(muteMemberButton);
+
+        kickButton = new JButton("Kick Member");
+        kickButton.setFont(UiTheme.FONT_SMALL);
+        kickButton.setForeground(UiTheme.DANGER);
+        kickButton.setFocusPainted(false);
+        kickButton.setEnabled(false);
+        kickButton.addActionListener(e -> kickSelectedMember());
+        memberActionsRow.add(kickButton);
+
+        membersCard.add(memberActionsRow, BorderLayout.SOUTH);
+        leftColumn.add(membersCard, BorderLayout.CENTER);
+
+        // Voice Controls & Start Game Box (South of Left Column)
+        JPanel leftBottomPanel = new JPanel(new BorderLayout(0, 8));
+        leftBottomPanel.setOpaque(false);
+
+        // Voice Card
+        JPanel voiceCard = new JPanel(new GridLayout(2, 1, 6, 6));
+        voiceCard.setBackground(UiTheme.BG_CARD);
+        voiceCard.setBorder(UiTheme.createCardBorder());
+
+        JPanel voiceButtonsRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        voiceButtonsRow.setOpaque(false);
+
+        micToggleButton = new JToggleButton("🎙️ Mic: OFF");
+        micToggleButton.setFont(UiTheme.FONT_BODY_BOLD);
+        micToggleButton.setBackground(Color.WHITE);
+        micToggleButton.setForeground(UiTheme.TEXT_MUTED);
+        micToggleButton.setFocusPainted(false);
+        micToggleButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        micToggleButton.addActionListener(e -> toggleMic());
+        voiceButtonsRow.add(micToggleButton);
+
+        deafenToggleButton = new JToggleButton("🔊 Deafen: OFF");
+        deafenToggleButton.setFont(UiTheme.FONT_BODY_BOLD);
+        deafenToggleButton.setBackground(Color.WHITE);
+        deafenToggleButton.setForeground(UiTheme.TEXT_MUTED);
+        deafenToggleButton.setFocusPainted(false);
+        deafenToggleButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        deafenToggleButton.addActionListener(e -> toggleDeafen());
+        voiceButtonsRow.add(deafenToggleButton);
+
+        voiceCard.add(voiceButtonsRow);
+
+        voiceStatusLabel = new JLabel("Voice Ready (UDP Port 5001)", SwingConstants.CENTER);
+        voiceStatusLabel.setFont(UiTheme.FONT_SMALL);
+        voiceStatusLabel.setForeground(UiTheme.SUCCESS);
+        voiceCard.add(voiceStatusLabel);
+
+        leftBottomPanel.add(voiceCard, BorderLayout.NORTH);
+
+        // Start Game Button
+        startGameButton = new JButton("🎮  Start Game");
+        startGameButton.setFont(UiTheme.FONT_HEADER);
+        startGameButton.setBackground(UiTheme.PRIMARY);
+        startGameButton.setForeground(Color.WHITE);
+        startGameButton.setFocusPainted(false);
+        startGameButton.setPreferredSize(new Dimension(300, 46));
+        startGameButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        startGameButton.setEnabled(false);
+        startGameButton.setToolTipText("Waiting for at least 2 members to start the game.");
+        startGameButton.addActionListener(e -> handleStartGame());
+
+        leftBottomPanel.add(startGameButton, BorderLayout.SOUTH);
+
+        leftColumn.add(leftBottomPanel, BorderLayout.SOUTH);
+        contentPanel.add(leftColumn, gbc);
+
+        // --- RIGHT COLUMN: Chat Area ---
+        gbc.gridx = 1;
+        gbc.weightx = 0.62;
+        gbc.insets = new Insets(0, 10, 0, 0);
+
+        JPanel chatCard = new JPanel(new BorderLayout(0, 8));
+        chatCard.setBackground(UiTheme.BG_CARD);
+        chatCard.setBorder(UiTheme.createCardBorder());
+
+        JLabel chatHeader = new JLabel("Room Chat");
+        chatHeader.setFont(UiTheme.FONT_HEADER);
+        chatHeader.setForeground(UiTheme.TEXT_PRIMARY);
+        chatCard.add(chatHeader, BorderLayout.NORTH);
+
+        chatArea = new JTextArea();
+        chatArea.setEditable(false);
+        chatArea.setFont(UiTheme.FONT_BODY);
+        chatArea.setLineWrap(true);
+        chatArea.setWrapStyleWord(true);
+        chatArea.setMargin(new Insets(8, 8, 8, 8));
+
+        JScrollPane chatScrollPane = new JScrollPane(chatArea);
+        chatScrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
+        chatCard.add(chatScrollPane, BorderLayout.CENTER);
+
+        // Bottom input row
+        JPanel chatInputRow = new JPanel(new BorderLayout(8, 0));
+        chatInputRow.setOpaque(false);
+
+        chatInputField = new JTextField();
+        chatInputField.setFont(UiTheme.FONT_BODY);
+        chatInputField.setPreferredSize(new Dimension(200, 38));
+        chatInputField.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                if (e.getKeyCode() == KeyEvent.VK_ENTER) {
+                    sendChatMessage();
+                }
+            }
+        });
+        chatInputRow.add(chatInputField, BorderLayout.CENTER);
+
+        sendChatButton = new JButton("Send");
+        sendChatButton.setFont(UiTheme.FONT_BODY_BOLD);
+        sendChatButton.setBackground(UiTheme.PRIMARY);
+        sendChatButton.setForeground(Color.WHITE);
+        sendChatButton.setFocusPainted(false);
+        sendChatButton.setPreferredSize(new Dimension(85, 38));
+        sendChatButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        sendChatButton.addActionListener(e -> sendChatMessage());
+        chatInputRow.add(sendChatButton, BorderLayout.EAST);
+
+        chatCard.add(chatInputRow, BorderLayout.SOUTH);
+        contentPanel.add(chatCard, gbc);
+
+        add(contentPanel, BorderLayout.CENTER);
+    }
+
+    public void onEntered(String roomCode, String hostName, int capacity, List<String> members) {
+        this.roomCode = roomCode;
+        this.hostName = hostName;
+        this.capacity = capacity;
+
+        codeLabel.setText(roomCode != null ? roomCode : "------");
+        memberListModel.clear();
+        speakingUsers.clear();
+        chatArea.setText("");
+
+        for (String m : members) {
+            memberListModel.addElement(m);
+        }
+
+        updateRoomState();
+        appendSystemMessage("Joined room " + roomCode + " (Host: " + hostName + ")");
+        appendSystemMessage("Push-to-talk is OFF. Click 'Mic' to speak, or type chat below.");
+    }
+
+    private void updateRoomState() {
+        int count = memberListModel.size();
+        membersHeaderLabel.setText("Room Members (" + count + "/" + capacity + ")");
+
+        boolean isHost = mainFrame.isCurrentUserHost();
+
+        // Start Game button rules:
+        // Visible and enabled only for host with 2+ members; disabled otherwise with explanatory tooltip
+        startGameButton.setVisible(isHost);
+        if (isHost) {
+            if (count >= 2) {
+                startGameButton.setEnabled(true);
+                startGameButton.setToolTipText("Start the match with the current room members.");
+            } else {
+                startGameButton.setEnabled(false);
+                startGameButton.setToolTipText("Waiting for at least 2 players to join before starting.");
+            }
+        }
+
+        updateMemberActionButtons();
+        memberList.repaint();
+    }
+
+    private void updateMemberActionButtons() {
+        String selected = memberList.getSelectedValue();
+        if (selected == null) {
+            muteMemberButton.setEnabled(false);
+            muteMemberButton.setText("Mute Selected");
+            kickButton.setEnabled(false);
+            return;
+        }
+
+        boolean isSelf = selected.equalsIgnoreCase(mainFrame.getCurrentNickname());
+        boolean isHost = mainFrame.isCurrentUserHost();
+
+        // Mute button: only active for other members
+        if (isSelf) {
+            muteMemberButton.setEnabled(false);
+            muteMemberButton.setText("Mute (You)");
+        } else {
+            muteMemberButton.setEnabled(true);
+            boolean muted = mainFrame.getVoiceClient() != null && mainFrame.getVoiceClient().isUserMuted(selected);
+            muteMemberButton.setText(muted ? "Unmute " + selected : "Mute " + selected);
+        }
+
+        // Kick button: only available for host against other members
+        kickButton.setVisible(isHost);
+        kickButton.setEnabled(isHost && !isSelf);
+    }
+
+    private void toggleMic() {
+        boolean transmit = micToggleButton.isSelected();
+        if (mainFrame.getVoiceClient() != null) {
+            mainFrame.getVoiceClient().setTransmitting(transmit);
+        }
+        if (transmit) {
+            micToggleButton.setText("🎙️ Mic: ON (Speaking)");
+            micToggleButton.setBackground(UiTheme.SUCCESS);
+            micToggleButton.setForeground(Color.WHITE);
+        } else {
+            micToggleButton.setText("🎙️ Mic: OFF");
+            micToggleButton.setBackground(Color.WHITE);
+            micToggleButton.setForeground(UiTheme.TEXT_MUTED);
+        }
+    }
+
+    private void toggleDeafen() {
+        boolean deafen = deafenToggleButton.isSelected();
+        if (mainFrame.getVoiceClient() != null) {
+            mainFrame.getVoiceClient().toggleDeafen();
+        }
+        if (deafen) {
+            deafenToggleButton.setText("🔇 Deafen: ON");
+            deafenToggleButton.setBackground(UiTheme.DANGER);
+            deafenToggleButton.setForeground(Color.WHITE);
+        } else {
+            deafenToggleButton.setText("🔊 Deafen: OFF");
+            deafenToggleButton.setBackground(Color.WHITE);
+            deafenToggleButton.setForeground(UiTheme.TEXT_MUTED);
+        }
+    }
+
+    private void toggleMuteSelectedMember() {
+        String selected = memberList.getSelectedValue();
+        if (selected == null || mainFrame.getVoiceClient() == null) {
+            return;
+        }
+        boolean currentlyMuted = mainFrame.getVoiceClient().isUserMuted(selected);
+        if (currentlyMuted) {
+            mainFrame.getVoiceClient().unmuteUser(selected);
+            appendSystemMessage("Unmuted " + selected + " locally.");
+        } else {
+            mainFrame.getVoiceClient().muteUser(selected);
+            appendSystemMessage("Muted " + selected + " locally.");
+        }
+        updateMemberActionButtons();
+        memberList.repaint();
+    }
+
+    private void kickSelectedMember() {
+        String selected = memberList.getSelectedValue();
+        if (selected == null) {
+            return;
+        }
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Are you sure you want to kick " + selected + " from the room?",
+                "Confirm Kick",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE
+        );
+        if (confirm == JOptionPane.YES_OPTION) {
+            mainFrame.send(Protocol.CMD_KICK + Protocol.SEPARATOR + selected);
+        }
+    }
+
+    private void handleStartGame() {
+        // Step 4 specification: Shows placeholder dialog for match start
+        JOptionPane.showMessageDialog(
+                this,
+                "Game starting! (Ludo board gameplay will be available in the next step)",
+                "Start Game",
+                JOptionPane.INFORMATION_MESSAGE
+        );
+    }
+
+    private void sendChatMessage() {
+        String text = chatInputField.getText().trim();
+        if (text.isEmpty()) {
+            return;
+        }
+        String sanitized = Protocol.sanitizeText(text);
+        if (!sanitized.isEmpty()) {
+            mainFrame.send(Protocol.CMD_CHAT + Protocol.SEPARATOR + sanitized);
+        }
+        chatInputField.setText("");
+        chatInputField.requestFocusInWindow();
+    }
+
+    private void copyRoomCode() {
+        if (roomCode != null && !roomCode.isBlank()) {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(roomCode), null);
+            copyCodeButton.setText("✓ Copied!");
+            javax.swing.Timer timer = new javax.swing.Timer(1500, e -> copyCodeButton.setText("📋 Copy Code"));
+            timer.setRepeats(false);
+            timer.start();
+        }
+    }
+
+    private void leaveRoom() {
+        mainFrame.send(Protocol.CMD_LEAVE);
+        if (mainFrame.getVoiceClient() != null) {
+            mainFrame.getVoiceClient().stop();
+        }
+        mainFrame.showCard(MainFrame.CARD_LOBBY);
+    }
+
+    public void appendChatMessage(String sender, String timestamp, String text) {
+        chatArea.append("[" + timestamp + "] " + sender + ": " + text + "\n");
+        chatArea.setCaretPosition(chatArea.getDocument().getLength());
+    }
+
+    public void appendSystemMessage(String message) {
+        chatArea.append("[System] " + message + "\n");
+        chatArea.setCaretPosition(chatArea.getDocument().getLength());
+    }
+
+    // --- UiEventListener Implementation for WaitingRoomPanel ---
+
+    @Override
+    public void onMemberJoined(String nickname) {
+        if (!memberListModel.contains(nickname)) {
+            memberListModel.addElement(nickname);
+            updateRoomState();
+            appendSystemMessage(nickname + " joined the room.");
+        }
+    }
+
+    @Override
+    public void onMemberLeft(String nickname) {
+        if (memberListModel.removeElement(nickname)) {
+            speakingUsers.remove(nickname.toLowerCase());
+            updateRoomState();
+            appendSystemMessage(nickname + " left the room.");
+        }
+    }
+
+    @Override
+    public void onHostChanged(String newHost) {
+        this.hostName = newHost;
+        updateRoomState();
+        appendSystemMessage("Room host is now " + newHost + ".");
+    }
+
+    @Override
+    public void onChatMessage(String sender, String timestamp, String text) {
+        appendChatMessage(sender, timestamp, text);
+    }
+
+    @Override
+    public void onSystemMessage(String message) {
+        appendSystemMessage(message);
+    }
+
+    @Override
+    public void onSpeakingChanged(String nickname, boolean speaking) {
+        if (speaking) {
+            speakingUsers.add(nickname.toLowerCase());
+        } else {
+            speakingUsers.remove(nickname.toLowerCase());
+        }
+        memberList.repaint();
+    }
+
+    // --- Custom Member List Cell Renderer ---
+
+    private class MemberCellRenderer extends DefaultListCellRenderer {
+        @Override
+        public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+            JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            label.setBorder(new EmptyBorder(6, 10, 6, 10));
+
+            String nick = (String) value;
+            if (nick == null) {
+                return label;
+            }
+
+            boolean isHost = nick.equalsIgnoreCase(hostName);
+            boolean isSpeaking = speakingUsers.contains(nick.toLowerCase());
+            boolean isMuted = mainFrame.getVoiceClient() != null && mainFrame.getVoiceClient().isUserMuted(nick);
+            boolean isSelf = nick.equalsIgnoreCase(mainFrame.getCurrentNickname());
+
+            StringBuilder sb = new StringBuilder();
+            if (isSpeaking) {
+                sb.append("🟢 ");
+            } else {
+                sb.append("⚪ ");
+            }
+
+            sb.append(nick);
+
+            if (isSelf) {
+                sb.append(" (You)");
+            }
+            if (isHost) {
+                sb.append(" 👑[Host]");
+            }
+            if (isMuted) {
+                sb.append(" 🔇[Muted]");
+            }
+
+            label.setText(sb.toString());
+            label.setFont(isHost || isSelf ? UiTheme.FONT_BODY_BOLD : UiTheme.FONT_BODY);
+
+            if (isSpeaking && !isSelected) {
+                label.setForeground(UiTheme.SUCCESS);
+                label.setBackground(new Color(236, 253, 245));
+            } else if (!isSelected) {
+                label.setForeground(UiTheme.TEXT_PRIMARY);
+                label.setBackground(Color.WHITE);
+            }
+
+            return label;
+        }
+    }
+}

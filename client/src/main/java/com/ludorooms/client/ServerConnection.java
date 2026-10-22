@@ -1,5 +1,7 @@
 package com.ludorooms.client;
 
+import com.ludorooms.client.ui.UiEventBus;
+import com.ludorooms.client.ui.UiEventListener;
 import com.ludorooms.shared.Protocol;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +12,8 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +41,13 @@ public class ServerConnection {
 
     // Listener for room & voice events
     private volatile RoomEventListener roomEventListener;
+
+    // Event bus for Swing UI and decoupled event subscribers
+    private final UiEventBus eventBus = new UiEventBus();
+
+    public UiEventBus getEventBus() {
+        return eventBus;
+    }
 
     @FunctionalInterface
     public interface ResponseListener {
@@ -132,20 +143,34 @@ public class ServerConnection {
             case Protocol.CMD_OK -> {
                 String msg = parts.length > 1 ? parts[1] : "OK";
                 System.out.println("\n[Server] " + msg);
-                if (msg.toLowerCase().contains("left room") && roomEventListener != null) {
-                    roomEventListener.onLeftRoom();
+                if (msg.toLowerCase().contains("left room")) {
+                    if (roomEventListener != null) {
+                        roomEventListener.onLeftRoom();
+                    }
+                    eventBus.post(UiEventListener::onLeftRoom);
                 }
+                eventBus.post(l -> l.onOk(msg));
             }
-            case Protocol.CMD_ERR -> System.out.println("\n[Error] " + (parts.length > 1 ? parts[1] : "Unknown error"));
+            case Protocol.CMD_ERR -> {
+                String errMsg = parts.length > 1 ? parts[1] : "Unknown error";
+                System.out.println("\n[Error] " + errMsg);
+                eventBus.post(l -> l.onError(errMsg));
+            }
             case Protocol.CMD_ROOM_CREATED -> {
                 String code = parts.length > 1 ? parts[1] : "";
-                String cap = parts.length > 2 ? parts[2] : "";
+                int cap = 8;
+                if (parts.length > 2) {
+                    try {
+                        cap = Integer.parseInt(parts[2]);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
                 System.out.println("\n[Room] Room created! Code: " + code + " (Capacity: " + cap + ")");
-                // Note: ROOM_JOINED is sent immediately by server right after ROOM_CREATED.
-                // We send VOICE_REGISTER on ROOM_JOINED to ensure single registration.
                 if (roomEventListener != null) {
                     roomEventListener.onJoinedRoom(code);
                 }
+                int finalCap = cap;
+                eventBus.post(l -> l.onRoomCreated(code, finalCap));
             }
             case Protocol.CMD_ROOM_JOINED -> {
                 String code = parts.length > 1 ? parts[1] : "";
@@ -158,10 +183,31 @@ public class ServerConnection {
                 if (roomEventListener != null) {
                     roomEventListener.onJoinedRoom(code);
                 }
+                List<String> memberList = new ArrayList<>();
+                if (!members.isBlank()) {
+                    for (String m : members.split(",")) {
+                        if (!m.trim().isEmpty()) {
+                            memberList.add(m.trim());
+                        }
+                    }
+                }
+                eventBus.post(l -> l.onRoomJoined(code, hostName, memberList));
             }
-            case Protocol.CMD_MEMBER_JOINED -> System.out.println("\n[Room] " + parts[1] + " joined the room.");
-            case Protocol.CMD_MEMBER_LEFT -> System.out.println("\n[Room] " + parts[1] + " left the room.");
-            case Protocol.CMD_HOST_CHANGED -> System.out.println("\n[Room] Room host is now " + parts[1] + ".");
+            case Protocol.CMD_MEMBER_JOINED -> {
+                String member = parts.length > 1 ? parts[1] : "";
+                System.out.println("\n[Room] " + member + " joined the room.");
+                eventBus.post(l -> l.onMemberJoined(member));
+            }
+            case Protocol.CMD_MEMBER_LEFT -> {
+                String member = parts.length > 1 ? parts[1] : "";
+                System.out.println("\n[Room] " + member + " left the room.");
+                eventBus.post(l -> l.onMemberLeft(member));
+            }
+            case Protocol.CMD_HOST_CHANGED -> {
+                String newHost = parts.length > 1 ? parts[1] : "";
+                System.out.println("\n[Room] Room host is now " + newHost + ".");
+                eventBus.post(l -> l.onHostChanged(newHost));
+            }
             case Protocol.CMD_MEMBERS -> System.out.println("\n[Room] Members: " + (parts.length > 1 ? parts[1] : ""));
             case Protocol.CMD_CHAT -> {
                 // CHAT|<nickname>|<timestamp>|<text>
@@ -169,6 +215,7 @@ public class ServerConnection {
                 String time = parts.length > 2 ? parts[2] : "";
                 String text = parts.length > 3 ? parts[3] : "";
                 System.out.println("\n[" + time + "] " + sender + ": " + text);
+                eventBus.post(l -> l.onChatMessage(sender, time, text));
             }
             case Protocol.CMD_KICKED -> {
                 String reason = parts.length > 1 ? parts[1] : "Kicked by host";
@@ -176,24 +223,33 @@ public class ServerConnection {
                 if (roomEventListener != null) {
                     roomEventListener.onLeftRoom();
                 }
+                eventBus.post(l -> l.onKicked(reason));
             }
-            case Protocol.CMD_SYSTEM -> System.out.println("\n[System] " + (parts.length > 1 ? parts[1] : ""));
+            case Protocol.CMD_SYSTEM -> {
+                String sysMsg = parts.length > 1 ? parts[1] : "";
+                System.out.println("\n[System] " + sysMsg);
+                eventBus.post(l -> l.onSystemMessage(sysMsg));
+            }
             case Protocol.CMD_VOICE_READY -> {
-                if (parts.length >= 3 && roomEventListener != null) {
+                if (parts.length >= 3) {
                     try {
                         int token = Integer.parseInt(parts[1]);
                         int udpPort = Integer.parseInt(parts[2]);
                         System.out.println("[VOICE-DEBUG:Client] Received VOICE_READY: token=" + token + ", udpPort=" + udpPort);
-                        roomEventListener.onVoiceReady(token, udpPort);
+                        if (roomEventListener != null) {
+                            roomEventListener.onVoiceReady(token, udpPort);
+                        }
+                        eventBus.post(l -> l.onVoiceReady(token, udpPort));
                     } catch (NumberFormatException ignored) {
                     }
                 }
             }
             case Protocol.CMD_VOICE_USERS -> {
+                String users = parts.length > 1 ? parts[1] : "";
                 if (roomEventListener != null) {
-                    String users = parts.length > 1 ? parts[1] : "";
                     roomEventListener.onVoiceUsersUpdate(users);
                 }
+                eventBus.post(l -> l.onVoiceUsersUpdate(users));
             }
             case Protocol.CMD_PONG -> {
                 // Silently drop heartbeat response
@@ -233,5 +289,7 @@ public class ServerConnection {
             }
         } catch (IOException ignored) {
         }
+
+        eventBus.post(l -> l.onDisconnected("Connection closed"));
     }
 }

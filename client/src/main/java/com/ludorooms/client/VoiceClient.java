@@ -49,6 +49,21 @@ public class VoiceClient {
     private final Map<Integer, Long> lastSpokenTimestamps = new ConcurrentHashMap<>();
     private final Set<Integer> activeSpeakers = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
+    public interface SpeakingListener {
+        void onSpeakingChanged(String nickname, boolean speaking);
+    }
+
+    private volatile SpeakingListener speakingListener;
+    private volatile String localNickname;
+
+    public void setSpeakingListener(SpeakingListener listener) {
+        this.speakingListener = listener;
+    }
+
+    public void setLocalNickname(String localNickname) {
+        this.localNickname = localNickname;
+    }
+
     public VoiceClient(String serverHost) {
         this.serverHost = serverHost;
         this.muLawEnabled = ConfigLoader.getBoolean("audio.mulaw.enabled", false);
@@ -228,6 +243,10 @@ public class VoiceClient {
             System.out.println("\n[voice] " + name + " is speaking");
             System.out.print("> ");
             System.out.flush();
+            SpeakingListener listener = this.speakingListener;
+            if (listener != null) {
+                listener.onSpeakingChanged(name, true);
+            }
         }
     }
 
@@ -242,6 +261,10 @@ public class VoiceClient {
                 System.out.println("\n[voice] " + name + " stopped");
                 System.out.print("> ");
                 System.out.flush();
+                SpeakingListener listener = this.speakingListener;
+                if (listener != null) {
+                    listener.onSpeakingChanged(name, false);
+                }
             }
         }
     }
@@ -272,6 +295,10 @@ public class VoiceClient {
     public void setTransmitting(boolean enable) {
         if (audioCapture != null) {
             audioCapture.setTransmitting(enable);
+        }
+        SpeakingListener listener = this.speakingListener;
+        if (listener != null && localNickname != null) {
+            listener.onSpeakingChanged(localNickname, enable);
         }
     }
 
