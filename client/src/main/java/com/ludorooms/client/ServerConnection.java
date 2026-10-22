@@ -141,8 +141,8 @@ public class ServerConnection {
                 String code = parts.length > 1 ? parts[1] : "";
                 String cap = parts.length > 2 ? parts[2] : "";
                 System.out.println("\n[Room] Room created! Code: " + code + " (Capacity: " + cap + ")");
-                // Automatic voice registration flow on room creation
-                send(Protocol.CMD_VOICE_REGISTER);
+                // Note: ROOM_JOINED is sent immediately by server right after ROOM_CREATED.
+                // We send VOICE_REGISTER on ROOM_JOINED to ensure single registration.
                 if (roomEventListener != null) {
                     roomEventListener.onJoinedRoom(code);
                 }
@@ -153,6 +153,7 @@ public class ServerConnection {
                 String members = parts.length > 3 ? parts[3] : "";
                 System.out.println("\n[Room] Joined room: " + code + " | Host: " + hostName + " | Members: [" + members + "]");
                 // Automatic voice registration flow on room join
+                System.out.println("[VOICE-DEBUG:Client] Room joined. Sending VOICE_REGISTER to server...");
                 send(Protocol.CMD_VOICE_REGISTER);
                 if (roomEventListener != null) {
                     roomEventListener.onJoinedRoom(code);
@@ -182,6 +183,7 @@ public class ServerConnection {
                     try {
                         int token = Integer.parseInt(parts[1]);
                         int udpPort = Integer.parseInt(parts[2]);
+                        System.out.println("[VOICE-DEBUG:Client] Received VOICE_READY: token=" + token + ", udpPort=" + udpPort);
                         roomEventListener.onVoiceReady(token, udpPort);
                     } catch (NumberFormatException ignored) {
                     }

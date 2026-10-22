@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
-import java.net.SocketAddress;
 import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,9 +26,6 @@ public class VoiceRelay implements Runnable {
     private DatagramSocket socket;
     private volatile boolean running = true;
 
-    /**
-     * Inner class holding UDP address and ClientHandler reference for a voice token.
-     */
     public static class VoiceClientInfo {
         private final int voiceToken;
         private final ClientHandler clientHandler;
@@ -70,6 +66,7 @@ public class VoiceRelay implements Runnable {
      */
     public void registerClient(int voiceToken, ClientHandler clientHandler) {
         registeredClients.put(voiceToken, new VoiceClientInfo(voiceToken, clientHandler));
+        System.out.println("[VOICE-DEBUG:Server] Registered voice token " + voiceToken + " for client " + clientHandler.getNickname());
         logger.info("Registered voice token {} for client {}", voiceToken, clientHandler.getNickname());
     }
 
@@ -79,6 +76,7 @@ public class VoiceRelay implements Runnable {
     public void unregisterClient(int voiceToken) {
         VoiceClientInfo removed = registeredClients.remove(voiceToken);
         if (removed != null && removed.getClientHandler() != null) {
+            System.out.println("[VOICE-DEBUG:Server] Unregistered voice token " + voiceToken + " for client " + removed.getClientHandler().getNickname());
             logger.info("Unregistered voice token {} for client {}", voiceToken, removed.getClientHandler().getNickname());
         }
     }
@@ -87,9 +85,11 @@ public class VoiceRelay implements Runnable {
     public void run() {
         try {
             socket = new DatagramSocket(udpPort);
+            System.out.println("[VOICE-DEBUG:Server] VoiceRelay listening on UDP port " + udpPort);
             logger.info("VoiceRelay listening on UDP port {}", udpPort);
 
             byte[] receiveBuffer = new byte[BUFFER_SIZE];
+            long packetCounter = 0;
 
             while (running) {
                 DatagramPacket packet = new DatagramPacket(receiveBuffer, receiveBuffer.length);
@@ -97,60 +97,85 @@ public class VoiceRelay implements Runnable {
 
                 int length = packet.getLength();
                 if (length < 8) {
-                    // Invalid packet size (must contain at least 4-byte token + 4-byte sequence)
+                    System.out.println("[VOICE-DEBUG:Server] Discarded packet: length < 8 (len=" + length + ")");
                     continue;
                 }
 
                 byte[] data = packet.getData();
                 int voiceToken = ByteBuffer.wrap(data, packet.getOffset(), 4).getInt();
+                int seq = ByteBuffer.wrap(data, packet.getOffset() + 4, 4).getInt();
 
                 VoiceClientInfo senderInfo = registeredClients.get(voiceToken);
                 if (senderInfo == null) {
-                    // Unknown voice token, discard
+                    System.out.println("[VOICE-DEBUG:Server] Discarded packet: unknown voiceToken=" + voiceToken + " from " + packet.getSocketAddress());
                     continue;
                 }
 
                 InetSocketAddress senderAddress = (InetSocketAddress) packet.getSocketAddress();
 
-                // If UDP address not yet set or changed, bind sender UDP address on first packet ("hello")
-                if (senderInfo.getUdpAddress() == null) {
+                // Check UDP "hello" or bind address:
+                // Learn or update address if not set yet OR if packet is a UDP hello (seq == 0, length == 8)
+                if (senderInfo.getUdpAddress() == null || (seq == 0 && length == 8)) {
                     senderInfo.setUdpAddress(senderAddress);
-                    logger.info("Learned UDP address {} for voice token {} ({})",
+                    System.out.println("[VOICE-DEBUG:Server] Learned/Updated UDP address " + senderAddress + " for voiceToken=" + voiceToken + " (" + senderInfo.getClientHandler().getNickname() + ")");
+                    logger.info("Learned/Updated UDP address {} for voice token {} ({})",
                             senderAddress, voiceToken, senderInfo.getClientHandler().getNickname());
                 } else if (!senderAddress.equals(senderInfo.getUdpAddress())) {
-                    // Security check: UDP address mismatch, discard packet
+                    System.out.println("[VOICE-DEBUG:Server] Address mismatch for token=" + voiceToken + ": registered=" + senderInfo.getUdpAddress() + ", incoming=" + senderAddress);
                     continue;
                 }
 
-                // Forward packet to other members in the same room
+                // If this is just a hello packet (seq == 0, length == 8), no audio payload to forward
+                if (seq == 0 && length == 8) {
+                    System.out.println("[VOICE-DEBUG:Server] Handled UDP HELLO packet from " + senderInfo.getClientHandler().getNickname() + " (token=" + voiceToken + ")");
+                    continue;
+                }
+
                 Room currentRoom = senderInfo.getClientHandler().getCurrentRoom();
                 if (currentRoom == null) {
+                    System.out.println("[VOICE-DEBUG:Server] Cannot forward audio: client " + senderInfo.getClientHandler().getNickname() + " is not in a room");
                     continue;
                 }
 
+                int forwardCount = 0;
                 for (ClientHandler member : currentRoom.getMembers()) {
                     if (member.equals(senderInfo.getClientHandler())) {
                         continue; // Do not send audio back to sender
                     }
 
                     // Look up member's registered voice info
+                    boolean foundRecipient = false;
                     for (VoiceClientInfo recipientInfo : registeredClients.values()) {
-                        if (member.equals(recipientInfo.getClientHandler()) && recipientInfo.getUdpAddress() != null) {
-                            // Forward packet to recipient UDP address
-                            DatagramPacket forwardPacket = new DatagramPacket(
-                                    data,
-                                    packet.getOffset(),
-                                    length,
-                                    recipientInfo.getUdpAddress()
-                            );
-                            socket.send(forwardPacket);
+                        if (member.equals(recipientInfo.getClientHandler())) {
+                            foundRecipient = true;
+                            if (recipientInfo.getUdpAddress() != null) {
+                                DatagramPacket forwardPacket = new DatagramPacket(
+                                        data,
+                                        packet.getOffset(),
+                                        length,
+                                        recipientInfo.getUdpAddress()
+                                );
+                                socket.send(forwardPacket);
+                                forwardCount++;
+                            } else {
+                                System.out.println("[VOICE-DEBUG:Server] Member " + member.getNickname() + " has not completed UDP hello registration yet (udpAddress is null)");
+                            }
                             break;
                         }
                     }
+                    if (!foundRecipient) {
+                        System.out.println("[VOICE-DEBUG:Server] Member " + member.getNickname() + " has not registered for voice yet");
+                    }
+                }
+
+                packetCounter++;
+                if (packetCounter == 1 || packetCounter % 50 == 0) {
+                    System.out.println("[VOICE-DEBUG:Server] Received from token=" + voiceToken + " (" + senderInfo.getClientHandler().getNickname() + ", seq=" + seq + "), forwarding to " + forwardCount + " peers (packet #" + packetCounter + ")");
                 }
             }
         } catch (IOException e) {
             if (running) {
+                System.err.println("[VOICE-DEBUG:Server] VoiceRelay UDP socket error: " + e.getMessage());
                 logger.error("VoiceRelay UDP socket error: {}", e.getMessage());
             }
         } finally {
