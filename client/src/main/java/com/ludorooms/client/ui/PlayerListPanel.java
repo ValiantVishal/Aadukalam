@@ -1,0 +1,192 @@
+package com.ludorooms.client.ui;
+
+import com.ludorooms.shared.game.PlayerColor;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.awt.geom.RoundRectangle2D;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Displays active game players with color swatches, finished pawns count (e.g. 🏁 2/4),
+ * current turn indicator, and voice speaking activity.
+ */
+public class PlayerListPanel extends JPanel {
+
+    public static class PlayerEntry {
+        public final String nickname;
+        public final PlayerColor color;
+        public int finishedCount = 0;
+        public boolean isTurn = false;
+
+        public PlayerEntry(String nickname, PlayerColor color) {
+            this.nickname = nickname;
+            this.color = color;
+        }
+    }
+
+    private final MainFrame mainFrame;
+    private final DefaultListModel<PlayerEntry> listModel = new DefaultListModel<>();
+    private final JList<PlayerEntry> list = new JList<>(listModel);
+    private final Set<String> speakingUsers = Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+    public PlayerListPanel(MainFrame mainFrame) {
+        this.mainFrame = mainFrame;
+        setLayout(new BorderLayout(0, 8));
+        setBackground(UiTheme.BG_CARD);
+        setBorder(UiTheme.createCardBorder());
+
+        JLabel header = new JLabel("Players & Score");
+        header.setFont(UiTheme.FONT_HEADER);
+        header.setForeground(UiTheme.TEXT_PRIMARY);
+        add(header, BorderLayout.NORTH);
+
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.setCellRenderer(new PlayerCellRenderer());
+        list.setOpaque(false);
+
+        JScrollPane scrollPane = new JScrollPane(list);
+        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
+        scrollPane.setPreferredSize(new Dimension(220, 140));
+        add(scrollPane, BorderLayout.CENTER);
+    }
+
+    public void setupPlayers(Map<String, PlayerColor> playerColors) {
+        listModel.clear();
+        speakingUsers.clear();
+        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
+            listModel.addElement(new PlayerEntry(entry.getKey(), entry.getValue()));
+        }
+        list.repaint();
+    }
+
+    public void setTurn(String currentTurnNick) {
+        for (int i = 0; i < listModel.size(); i++) {
+            PlayerEntry p = listModel.get(i);
+            p.isTurn = p.nickname.equalsIgnoreCase(currentTurnNick);
+        }
+        list.repaint();
+    }
+
+    public void updateFinishedCount(PlayerColor color, int finishedCount) {
+        for (int i = 0; i < listModel.size(); i++) {
+            PlayerEntry p = listModel.get(i);
+            if (p.color == color) {
+                p.finishedCount = finishedCount;
+            }
+        }
+        list.repaint();
+    }
+
+    public void setSpeaking(String nickname, boolean speaking) {
+        if (speaking) {
+            speakingUsers.add(nickname);
+        } else {
+            speakingUsers.remove(nickname);
+        }
+        list.repaint();
+    }
+
+    private class PlayerCellRenderer extends JPanel implements ListCellRenderer<PlayerEntry> {
+
+        private final JPanel colorSwatch;
+        private final JLabel nameLabel;
+        private final JLabel scoreLabel;
+        private final JLabel statusLabel;
+
+        public PlayerCellRenderer() {
+            setLayout(new BorderLayout(8, 0));
+            setBorder(new EmptyBorder(6, 8, 6, 8));
+            setOpaque(true);
+
+            JPanel leftBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            leftBox.setOpaque(false);
+
+            colorSwatch = new JPanel() {
+                @Override
+                protected void paintComponent(Graphics g) {
+                    super.paintComponent(g);
+                }
+            };
+            colorSwatch.setPreferredSize(new Dimension(14, 14));
+            colorSwatch.setOpaque(false);
+            leftBox.add(colorSwatch);
+
+            statusLabel = new JLabel("");
+            statusLabel.setFont(UiTheme.FONT_BODY_BOLD);
+            leftBox.add(statusLabel);
+
+            nameLabel = new JLabel();
+            nameLabel.setFont(UiTheme.FONT_BODY);
+            leftBox.add(nameLabel);
+
+            add(leftBox, BorderLayout.WEST);
+
+            scoreLabel = new JLabel("🏁 0/4");
+            scoreLabel.setFont(UiTheme.FONT_SMALL);
+            scoreLabel.setForeground(UiTheme.TEXT_MUTED);
+            add(scoreLabel, BorderLayout.EAST);
+        }
+
+        @Override
+        public Component getListCellRendererComponent(JList<? extends PlayerEntry> list, PlayerEntry p, int index, boolean isSelected, boolean cellHasFocus) {
+            if (p == null) {
+                return this;
+            }
+
+            setBackground(isSelected ? new Color(241, 245, 249) : Color.WHITE);
+
+            // Color swatch
+            Color c = switch (p.color) {
+                case RED -> new Color(239, 68, 68);
+                case GREEN -> new Color(16, 185, 129);
+                case YELLOW -> new Color(245, 158, 11);
+                case BLUE -> new Color(59, 130, 246);
+            };
+
+            colorSwatch.setBackground(c);
+            colorSwatch.setToolTipText(p.color.getDisplayName());
+
+            // Status indicator: Turn arrow or speaking
+            boolean isSpeaking = speakingUsers.contains(p.nickname);
+            if (isSpeaking) {
+                statusLabel.setText("🎙️");
+                statusLabel.setForeground(UiTheme.SUCCESS);
+            } else if (p.isTurn) {
+                statusLabel.setText("▶");
+                statusLabel.setForeground(c);
+            } else {
+                statusLabel.setText("  ");
+            }
+
+            // Name
+            boolean isHost = p.nickname.equalsIgnoreCase(mainFrame.getCurrentHost());
+            boolean isMe = p.nickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
+            StringBuilder sb = new StringBuilder();
+            if (isHost) {
+                sb.append("👑 ");
+            }
+            sb.append(p.nickname);
+            if (isMe) {
+                sb.append(" (You)");
+            }
+            nameLabel.setText(sb.toString());
+            nameLabel.setFont(p.isTurn ? UiTheme.FONT_BODY_BOLD : UiTheme.FONT_BODY);
+
+            // Finished pawns count
+            scoreLabel.setText("🏁 " + p.finishedCount + "/4");
+            if (p.finishedCount == 4) {
+                scoreLabel.setForeground(UiTheme.SUCCESS);
+                scoreLabel.setFont(UiTheme.FONT_BODY_BOLD);
+            } else {
+                scoreLabel.setForeground(UiTheme.TEXT_MUTED);
+                scoreLabel.setFont(UiTheme.FONT_SMALL);
+            }
+
+            return this;
+        }
+    }
+}

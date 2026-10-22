@@ -410,13 +410,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
     private void handleStartGame() {
-        // Step 4 specification: Shows placeholder dialog for match start
-        JOptionPane.showMessageDialog(
-                this,
-                "Game starting! (Ludo board gameplay will be available in the next step)",
-                "Start Game",
-                JOptionPane.INFORMATION_MESSAGE
-        );
+        mainFrame.send(Protocol.CMD_START_GAME);
     }
 
     private void sendChatMessage() {

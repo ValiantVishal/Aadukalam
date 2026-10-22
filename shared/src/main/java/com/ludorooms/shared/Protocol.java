@@ -41,6 +41,11 @@ public final class Protocol {
     public static final String CMD_PING = "PING";
     public static final String CMD_QUIT = "QUIT";
 
+    // Ludo Gameplay Commands (Client to Server)
+    public static final String CMD_START_GAME = "START_GAME";
+    public static final String CMD_ROLL_DICE = "ROLL_DICE";
+    public static final String CMD_MOVE_PAWN = "MOVE_PAWN";
+
     // Server-to-Client Command Constants
     public static final String CMD_OK = "OK";
     public static final String CMD_ERR = "ERR";
@@ -55,6 +60,15 @@ public final class Protocol {
     public static final String CMD_VOICE_USERS = "VOICE_USERS";
     public static final String CMD_MEMBERS = "MEMBERS";
     public static final String CMD_PONG = "PONG";
+
+    // Ludo Gameplay Events (Server to Client)
+    public static final String CMD_GAME_STARTED = "GAME_STARTED";
+    public static final String CMD_TURN_CHANGED = "TURN_CHANGED";
+    public static final String CMD_DICE_RESULT = "DICE_RESULT";
+    public static final String CMD_VALID_MOVES = "VALID_MOVES";
+    public static final String CMD_PAWN_MOVED = "PAWN_MOVED";
+    public static final String CMD_PAWN_CAPTURED = "PAWN_CAPTURED";
+    public static final String CMD_GAME_OVER = "GAME_OVER";
 
     /**
      * Sanitizes user input text by removing vertical bars '|' and newline characters

@@ -16,11 +16,20 @@ public class Room {
     private volatile ClientHandler host;
     // CopyOnWriteArrayList maintains join order thread-safely
     private final List<ClientHandler> members = new CopyOnWriteArrayList<>();
+    private volatile com.ludorooms.server.game.GameRoom activeGame;
 
     public Room(String roomCode, int maxMembers, ClientHandler host) {
         this.roomCode = roomCode;
         this.maxMembers = maxMembers;
         this.host = host;
+    }
+
+    public com.ludorooms.server.game.GameRoom getActiveGame() {
+        return activeGame;
+    }
+
+    public void setActiveGame(com.ludorooms.server.game.GameRoom activeGame) {
+        this.activeGame = activeGame;
     }
 
     public String getRoomCode() {
@@ -86,10 +95,19 @@ public class Room {
         if (client.equals(host)) {
             if (!members.isEmpty()) {
                 this.host = members.get(0); // Longest-present member is at index 0
+                if (activeGame != null) {
+                    activeGame.handlePlayerLeft(client.getNickname());
+                }
                 return this.host;
             } else {
                 this.host = null;
+                if (activeGame != null) {
+                    activeGame.stop();
+                    activeGame = null;
+                }
             }
+        } else if (activeGame != null) {
+            activeGame.handlePlayerLeft(client.getNickname());
         }
         return null;
     }
@@ -107,6 +125,15 @@ public class Room {
                 member.sendMessage(message);
             }
         }
+    }
+
+    /**
+     * Broadcasts a protocol message to all members in the room.
+     *
+     * @param message text line to send
+     */
+    public void broadcast(String message) {
+        broadcast(message, null);
     }
 
     /**

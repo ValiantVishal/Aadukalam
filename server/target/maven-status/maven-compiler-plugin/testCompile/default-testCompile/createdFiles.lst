@@ -1,6 +1,10 @@
-com\ludorooms\server\RateLimiterTest.class
+com\ludorooms\server\game\GameRoomTest.class
 com\ludorooms\server\RoomManagerTest$MockClientHandler.class
-com\ludorooms\server\IntegrationTest.class
 com\ludorooms\server\RoomManagerTest.class
 com\ludorooms\server\VoiceRelayTest.class
+com\ludorooms\server\game\GameRoomTest$1.class
+com\ludorooms\server\game\GameRoomTest$2.class
+com\ludorooms\server\RateLimiterTest.class
+com\ludorooms\server\IntegrationTest.class
+com\ludorooms\server\game\RuleEngineTest.class
 com\ludorooms\server\VoiceRelayTest$DummyClientHandler.class

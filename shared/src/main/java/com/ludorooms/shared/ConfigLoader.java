@@ -53,11 +53,15 @@ public final class ConfigLoader {
     }
 
     public static String getString(String key, String defaultValue) {
+        String sysProp = System.getProperty(key);
+        if (sysProp != null && !sysProp.isBlank()) {
+            return sysProp.trim();
+        }
         return properties.getProperty(key, defaultValue);
     }
 
     public static int getInt(String key, int defaultValue) {
-        String val = properties.getProperty(key);
+        String val = getString(key, null);
         if (val != null) {
             try {
                 return Integer.parseInt(val.trim());

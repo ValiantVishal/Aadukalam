@@ -3,6 +3,7 @@ package com.ludorooms.client;
 import com.ludorooms.client.ui.UiEventBus;
 import com.ludorooms.client.ui.UiEventListener;
 import com.ludorooms.shared.Protocol;
+import com.ludorooms.shared.game.PlayerColor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -12,8 +13,7 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -250,6 +250,83 @@ public class ServerConnection {
                     roomEventListener.onVoiceUsersUpdate(users);
                 }
                 eventBus.post(l -> l.onVoiceUsersUpdate(users));
+            }
+            case Protocol.CMD_GAME_STARTED -> {
+                String assignments = parts.length > 1 ? parts[1] : "";
+                System.out.println("\n[Game] Match started! Assignments: " + assignments);
+                Map<String, PlayerColor> colorMap = new LinkedHashMap<>();
+                for (String pair : assignments.split(",")) {
+                    String[] kv = pair.split(":");
+                    if (kv.length == 2) {
+                        PlayerColor c = PlayerColor.fromString(kv[1]);
+                        if (c != null) {
+                            colorMap.put(kv[0].trim(), c);
+                        }
+                    }
+                }
+                eventBus.post(l -> l.onGameStarted(colorMap));
+            }
+            case Protocol.CMD_TURN_CHANGED -> {
+                String turnNick = parts.length > 1 ? parts[1] : "";
+                long deadline = System.currentTimeMillis() + 20000L;
+                if (parts.length > 2) {
+                    try {
+                        deadline = Long.parseLong(parts[2]);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                System.out.println("\n[Game] Turn changed to: " + turnNick);
+                long finalDeadline = deadline;
+                eventBus.post(l -> l.onTurnChanged(turnNick, finalDeadline));
+            }
+            case Protocol.CMD_DICE_RESULT -> {
+                String roller = parts.length > 1 ? parts[1] : "";
+                int val = 1;
+                if (parts.length > 2) {
+                    try {
+                        val = Integer.parseInt(parts[2]);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                System.out.println("\n[Game] " + roller + " rolled a " + val + "!");
+                int finalVal = val;
+                eventBus.post(l -> l.onDiceResult(roller, finalVal));
+            }
+            case Protocol.CMD_VALID_MOVES -> {
+                String movesStr = parts.length > 1 ? parts[1] : "";
+                List<String> validList = new ArrayList<>();
+                if (!movesStr.isBlank()) {
+                    for (String id : movesStr.split(",")) {
+                        if (!id.trim().isEmpty()) {
+                            validList.add(id.trim());
+                        }
+                    }
+                }
+                eventBus.post(l -> l.onValidMoves(validList));
+            }
+            case Protocol.CMD_PAWN_MOVED -> {
+                String pawnId = parts.length > 1 ? parts[1] : "";
+                int newSteps = 0;
+                if (parts.length > 2) {
+                    try {
+                        newSteps = Integer.parseInt(parts[2]);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                System.out.println("\n[Game] Pawn " + pawnId + " moved to step " + newSteps);
+                int finalSteps = newSteps;
+                eventBus.post(l -> l.onPawnMoved(pawnId, finalSteps));
+            }
+            case Protocol.CMD_PAWN_CAPTURED -> {
+                String captured = parts.length > 1 ? parts[1] : "";
+                String by = parts.length > 2 ? parts[2] : "";
+                System.out.println("\n[Game] Pawn " + captured + " was captured by " + by + "!");
+                eventBus.post(l -> l.onPawnCaptured(captured, by));
+            }
+            case Protocol.CMD_GAME_OVER -> {
+                String winner = parts.length > 1 ? parts[1] : "";
+                System.out.println("\n[Game] GAME OVER! Winner: " + winner);
+                eventBus.post(l -> l.onGameOver(winner));
             }
             case Protocol.CMD_PONG -> {
                 // Silently drop heartbeat response

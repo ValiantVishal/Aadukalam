@@ -1,0 +1,129 @@
+package com.ludorooms.server.game;
+
+import com.ludorooms.server.ClientHandler;
+import com.ludorooms.server.Room;
+import com.ludorooms.shared.Protocol;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class GameRoomTest {
+
+    private Room room;
+    private GameRoom gameRoom;
+    private ClientHandler aliceHandler;
+    private ClientHandler bobHandler;
+    private final List<String> sentToAlice = new ArrayList<>();
+    private final List<String> sentToBob = new ArrayList<>();
+
+    @BeforeEach
+    public void setUp() {
+        aliceHandler = new ClientHandler(new Socket(), null, null, null) {
+            @Override
+            public String getNickname() {
+                return "alice";
+            }
+            @Override
+            public synchronized void sendMessage(String msg) {
+                sentToAlice.add(msg);
+            }
+        };
+
+        bobHandler = new ClientHandler(new Socket(), null, null, null) {
+            @Override
+            public String getNickname() {
+                return "bob";
+            }
+            @Override
+            public synchronized void sendMessage(String msg) {
+                sentToBob.add(msg);
+            }
+        };
+
+        room = new Room("TEST01", 4, aliceHandler);
+        room.addMember(aliceHandler);
+        room.addMember(bobHandler);
+
+        gameRoom = new GameRoom(room);
+        room.setActiveGame(gameRoom);
+    }
+
+    @AfterEach
+    public void tearDown() {
+        if (gameRoom != null) {
+            gameRoom.stop();
+        }
+    }
+
+    @Test
+    public void testStartMatchAssignsColorsAndStartsTurn() {
+        gameRoom.startMatch();
+
+        assertEquals(2, gameRoom.getPlayers().size());
+        Player p1 = gameRoom.getPlayers().get(0);
+        Player p2 = gameRoom.getPlayers().get(1);
+
+        assertEquals("alice", p1.getNickname());
+        assertEquals("bob", p2.getNickname());
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+
+        // Verify GAME_STARTED broadcast
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_GAME_STARTED)));
+        assertTrue(sentToBob.stream().anyMatch(m -> m.startsWith(Protocol.CMD_GAME_STARTED)));
+
+        // Verify TURN_CHANGED broadcast
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|alice")));
+    }
+
+    @Test
+    public void testNoLegalMovesAutoPassesTurn() {
+        gameRoom.startMatch();
+        sentToAlice.clear();
+        sentToBob.clear();
+
+        // Alice's turn. Force dice roll to 3 (all pawns in yard, no legal move)
+        gameRoom.getDice().setFixedRoll(3);
+        gameRoom.handleRoll(aliceHandler);
+
+        // Turn should have auto-passed to Bob!
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToBob.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|bob")));
+    }
+
+    @Test
+    public void testThreeSixesForfeitsTurn() {
+        gameRoom.startMatch();
+        gameRoom.getDice().setFixedRoll(6);
+
+        // Alice roll 1 (rolls 6) -> legal moves available (can exit yard)
+        gameRoom.handleRoll(aliceHandler);
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+        // Alice executes move with RED-0
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        // Extra turn granted! Alice still active
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+
+        // Alice roll 2 (rolls 6) -> moves RED-0 again
+        gameRoom.handleRoll(aliceHandler);
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        // Extra turn granted! Alice still active
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+
+        // Alice roll 3 (rolls 6 for 3rd consecutive time) -> forfeited!
+        sentToAlice.clear();
+        sentToBob.clear();
+        gameRoom.handleRoll(aliceHandler);
+
+        // Turn must pass to Bob!
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.contains("Three consecutive 6s")));
+        assertTrue(sentToBob.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|bob")));
+    }
+}

@@ -110,6 +110,9 @@ public class ClientHandler implements Runnable {
                 case Protocol.CMD_KICK -> handleKick(parts);
                 case Protocol.CMD_VOICE_REGISTER -> handleVoiceRegister();
                 case Protocol.CMD_LIST -> handleList();
+                case Protocol.CMD_START_GAME -> handleStartGame();
+                case Protocol.CMD_ROLL_DICE -> handleRollDice();
+                case Protocol.CMD_MOVE_PAWN -> handleMovePawn(parts);
                 case Protocol.CMD_PING -> sendMessage(Protocol.CMD_PONG);
                 case Protocol.CMD_QUIT -> disconnect();
                 default -> sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Unknown command: " + command);
@@ -394,6 +397,63 @@ public class ClientHandler implements Runnable {
             return;
         }
         sendMessage(Protocol.CMD_MEMBERS + Protocol.SEPARATOR + currentRoom.getMemberListString());
+    }
+
+    /**
+     * Handles START_GAME command (room host only).
+     */
+    private synchronized void handleStartGame() {
+        if (currentRoom == null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
+            return;
+        }
+        if (!currentRoom.getHost().equals(this)) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the room host can start the game.");
+            return;
+        }
+        if (currentRoom.getMemberCount() < 2) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 members to start the game.");
+            return;
+        }
+        com.ludorooms.server.game.GameRoom game = new com.ludorooms.server.game.GameRoom(currentRoom);
+        currentRoom.setActiveGame(game);
+        game.startMatch();
+    }
+
+    /**
+     * Handles ROLL_DICE command from the active player.
+     */
+    private void handleRollDice() {
+        if (currentRoom == null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
+            return;
+        }
+        com.ludorooms.server.game.GameRoom game = currentRoom.getActiveGame();
+        if (game == null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Game has not started yet.");
+            return;
+        }
+        game.handleRoll(this);
+    }
+
+    /**
+     * Handles MOVE_PAWN|<pawnId> command from the active player.
+     */
+    private void handleMovePawn(String[] parts) {
+        if (parts.length < 2) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Usage: MOVE_PAWN|<pawnId>");
+            return;
+        }
+        if (currentRoom == null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
+            return;
+        }
+        com.ludorooms.server.game.GameRoom game = currentRoom.getActiveGame();
+        if (game == null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Game has not started yet.");
+            return;
+        }
+        game.handleMove(this, parts[1].trim());
     }
 
     /**

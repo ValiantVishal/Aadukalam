@@ -40,4 +40,19 @@ public interface UiEventListener {
     default void onVoiceUsersUpdate(String usersMapStr) {}
 
     default void onSpeakingChanged(String nickname, boolean speaking) {}
+
+    // Ludo Gameplay Events
+    default void onGameStarted(java.util.Map<String, com.ludorooms.shared.game.PlayerColor> playerColors) {}
+
+    default void onTurnChanged(String currentTurnNickname, long deadlineEpochMillis) {}
+
+    default void onDiceResult(String rollerNickname, int diceValue) {}
+
+    default void onValidMoves(List<String> validPawnIds) {}
+
+    default void onPawnMoved(String pawnId, int newSteps) {}
+
+    default void onPawnCaptured(String capturedPawnId, String byPawnId) {}
+
+    default void onGameOver(String winnerNickname) {}
 }

@@ -28,6 +28,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     public static final String CARD_CREATE = "CREATE";
     public static final String CARD_JOIN = "JOIN";
     public static final String CARD_WAITING = "WAITING";
+    public static final String CARD_GAME = "GAME";
 
     private final CardLayout cardLayout = new CardLayout();
     private final JPanel cardsPanel = new JPanel(cardLayout);
@@ -38,6 +39,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     private CreateRoomPanel createRoomPanel;
     private JoinRoomPanel joinRoomPanel;
     private WaitingRoomPanel waitingRoomPanel;
+    private GamePanel gamePanel;
 
     // Active session state
     private ServerConnection connection;
@@ -68,8 +70,8 @@ public class MainFrame extends JFrame implements UiEventListener {
             }
         });
 
-        setMinimumSize(new Dimension(860, 620));
-        setPreferredSize(new Dimension(920, 680));
+        setMinimumSize(new Dimension(920, 680));
+        setPreferredSize(new Dimension(1020, 740));
         setLocationRelativeTo(null);
 
         // Instantiate cards
@@ -78,12 +80,14 @@ public class MainFrame extends JFrame implements UiEventListener {
         createRoomPanel = new CreateRoomPanel(this);
         joinRoomPanel = new JoinRoomPanel(this);
         waitingRoomPanel = new WaitingRoomPanel(this);
+        gamePanel = new GamePanel(this);
 
         cardsPanel.add(homePanel, CARD_HOME);
         cardsPanel.add(lobbyChoicePanel, CARD_LOBBY);
         cardsPanel.add(createRoomPanel, CARD_CREATE);
         cardsPanel.add(joinRoomPanel, CARD_JOIN);
         cardsPanel.add(waitingRoomPanel, CARD_WAITING);
+        cardsPanel.add(gamePanel, CARD_GAME);
 
         getContentPane().setLayout(new BorderLayout());
         getContentPane().add(cardsPanel, BorderLayout.CENTER);
@@ -138,6 +142,7 @@ public class MainFrame extends JFrame implements UiEventListener {
                 connection.getEventBus().addListener(createRoomPanel);
                 connection.getEventBus().addListener(joinRoomPanel);
                 connection.getEventBus().addListener(waitingRoomPanel);
+                connection.getEventBus().addListener(gamePanel);
 
                 connection.connect();
                 this.currentNickname = nickname;
@@ -280,9 +285,14 @@ public class MainFrame extends JFrame implements UiEventListener {
         currentRoomCode = null;
         currentHost = null;
         currentMembers.clear();
-        if (CARD_WAITING.equals(currentCard)) {
+        if (CARD_WAITING.equals(currentCard) || CARD_GAME.equals(currentCard)) {
             showCard(CARD_LOBBY);
         }
+    }
+
+    @Override
+    public void onGameStarted(java.util.Map<String, com.ludorooms.shared.game.PlayerColor> playerColors) {
+        showCard(CARD_GAME);
     }
 
     @Override

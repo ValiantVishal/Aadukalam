@@ -1,4 +1,6 @@
+com\ludorooms\shared\game\PlayerColor.class
 com\ludorooms\shared\RoomCodeUtil.class
 com\ludorooms\shared\Protocol.class
+com\ludorooms\shared\game\BoardGeometry.class
 com\ludorooms\shared\ConfigLoader.class
 com\ludorooms\shared\MuLawCodec.class
