@@ -7,8 +7,6 @@ import java.util.List;
  */
 public interface UiEventListener {
 
-    default void onConnected() {}
-
     default void onDisconnected(String reason) {}
 
     default void onOk(String message) {}

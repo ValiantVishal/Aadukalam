@@ -9,8 +9,9 @@ import java.io.InputStream;
 import java.util.Properties;
 
 /**
- * Reads config.properties: working directory first, then the classpath.
- * If a key is missing, callers fall back to their own default.
+ * Reads config.properties from the working directory (or the classpath, though
+ * nothing is bundled there now). If a key is missing, callers use their own
+ * default, which match the values in the repo's config.properties.
  * -D system properties override the file for getString/getInt.
  */
 public final class ConfigLoader {

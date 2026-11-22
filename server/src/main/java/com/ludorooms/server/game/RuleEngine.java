@@ -12,28 +12,16 @@ import java.util.List;
 public class RuleEngine {
 
     public static class MoveResult {
-        private final Pawn movedPawn;
-        private final int oldSteps;
         private final int newSteps;
         private final List<Pawn> capturedPawns;
         private final boolean extraTurn;
         private final boolean gameWon;
 
-        public MoveResult(Pawn movedPawn, int oldSteps, int newSteps, List<Pawn> capturedPawns, boolean extraTurn, boolean gameWon) {
-            this.movedPawn = movedPawn;
-            this.oldSteps = oldSteps;
+        public MoveResult(int newSteps, List<Pawn> capturedPawns, boolean extraTurn, boolean gameWon) {
             this.newSteps = newSteps;
             this.capturedPawns = (capturedPawns != null) ? Collections.unmodifiableList(capturedPawns) : Collections.emptyList();
             this.extraTurn = extraTurn;
             this.gameWon = gameWon;
-        }
-
-        public Pawn getMovedPawn() {
-            return movedPawn;
-        }
-
-        public int getOldSteps() {
-            return oldSteps;
         }
 
         public int getNewSteps() {
@@ -91,14 +79,13 @@ public class RuleEngine {
             throw new IllegalArgumentException("Illegal move for pawn " + (pawn != null ? pawn.getId() : "null") + " with roll " + roll);
         }
 
-        int oldSteps = pawn.getSteps();
         int newSteps;
 
         if (pawn.isInYard()) {
             // leaving the yard always lands on the start cell
             newSteps = 1;
         } else {
-            newSteps = oldSteps + roll;
+            newSteps = pawn.getSteps() + roll;
         }
 
         pawn.setSteps(newSteps);
@@ -129,6 +116,6 @@ public class RuleEngine {
         boolean extraTurn = (roll == 6) || !captured.isEmpty() || (newSteps == BoardGeometry.STEPS_TO_FINISH);
         boolean gameWon = player.hasWon();
 
-        return new MoveResult(pawn, oldSteps, newSteps, captured, extraTurn, gameWon);
+        return new MoveResult(newSteps, captured, extraTurn, gameWon);
     }
 }

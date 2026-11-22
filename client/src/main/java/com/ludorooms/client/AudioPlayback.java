@@ -23,7 +23,6 @@ public class AudioPlayback implements Runnable {
 
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final AtomicBoolean deafened = new AtomicBoolean(false);
-    private final Set<Integer> mutedTokens = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     private final Map<Integer, SpeakerStream> speakerStreams = new ConcurrentHashMap<>();
 
@@ -72,23 +71,8 @@ public class AudioPlayback implements Runnable {
         return deafened.get();
     }
 
-    public void muteToken(int token) {
-        mutedTokens.add(token);
-    }
-
-    public void unmuteToken(int token) {
-        mutedTokens.remove(token);
-    }
-
-    public boolean isTokenMuted(int token) {
-        return mutedTokens.contains(token);
-    }
-
     public void enqueueFrame(int token, int seq, byte[] pcmFrame) {
         if (deafened.get()) {
-            return;
-        }
-        if (mutedTokens.contains(token)) {
             return;
         }
 
@@ -131,15 +115,7 @@ public class AudioPlayback implements Runnable {
                 Arrays.fill(sampleSum, 0);
                 boolean hasAudio = false;
 
-                // Collect and sum one frame from each active unmuted speaker
-                for (Map.Entry<Integer, SpeakerStream> entry : speakerStreams.entrySet()) {
-                    int token = entry.getKey();
-                    if (mutedTokens.contains(token)) {
-                        continue;
-                    }
-
-                    SpeakerStream stream = entry.getValue();
-
+                for (SpeakerStream stream : speakerStreams.values()) {
                     // wait for a few frames before playing a speaker
                     if (stream.buffering) {
                         if (stream.frameQueue.size() >= JITTER_BUFFER_TARGET_FRAMES) {

@@ -21,7 +21,6 @@ public class GameRoom {
 
     private final Room room;
     private final List<Player> players = new ArrayList<>();
-    private final Map<String, ClientHandler> playerClients = new ConcurrentHashMap<>();
     private final RuleEngine ruleEngine = new RuleEngine();
     private final Dice dice = new Dice();
 
@@ -76,7 +75,6 @@ public class GameRoom {
 
         PlayerColor[] availableColors = PlayerColor.values();
         players.clear();
-        playerClients.clear();
 
         List<String> assignmentPairs = new ArrayList<>();
         for (int i = 0; i < members.size() && i < availableColors.length; i++) {
@@ -84,7 +82,6 @@ public class GameRoom {
             PlayerColor color = availableColors[i];
             Player player = new Player(member.getNickname(), color);
             players.add(player);
-            playerClients.put(member.getNickname().toLowerCase(), member);
             assignmentPairs.add(member.getNickname() + ":" + color.name());
         }
 
@@ -297,7 +294,6 @@ public class GameRoom {
             boolean isCurrentTurn = (leavingIndex == currentTurnIndex);
 
             players.remove(leavingIndex);
-            playerClients.remove(nickname.toLowerCase());
 
             if (players.size() < 2) {
                 gameOver = true;
