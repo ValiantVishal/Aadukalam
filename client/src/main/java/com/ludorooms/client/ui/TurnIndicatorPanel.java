@@ -3,6 +3,7 @@ package com.ludorooms.client.ui;
 import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
+import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
@@ -15,8 +16,8 @@ public class TurnIndicatorPanel extends JPanel {
     private final JLabel turnPlayerLabel;
     private final JLabel countdownLabel;
     private final JPanel colorBadge;
-    private javax.swing.Timer countdownTimer;
-    private long currentDeadlineEpochMillis = 0;
+    private Timer countdownTimer;
+    private long turnDeadline = 0;
     private PlayerColor currentColor = PlayerColor.RED;
 
     public TurnIndicatorPanel() {
@@ -33,12 +34,7 @@ public class TurnIndicatorPanel extends JPanel {
                 super.paintComponent(g);
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                Color c = switch (currentColor) {
-                    case RED -> new Color(239, 68, 68);
-                    case GREEN -> new Color(16, 185, 129);
-                    case YELLOW -> new Color(245, 158, 11);
-                    case BLUE -> new Color(59, 130, 246);
-                };
+                Color c = UiTheme.colorOf(currentColor);
                 g2.setColor(c);
                 g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 6, 6));
                 g2.dispose();
@@ -64,11 +60,11 @@ public class TurnIndicatorPanel extends JPanel {
     }
 
     private void initTimer() {
-        countdownTimer = new javax.swing.Timer(100, e -> updateCountdown());
+        countdownTimer = new Timer(100, e -> updateCountdown());
     }
 
     public void setTurn(String nickname, PlayerColor color, boolean isMe, long deadlineEpochMillis) {
-        this.currentDeadlineEpochMillis = deadlineEpochMillis;
+        this.turnDeadline = deadlineEpochMillis;
         this.currentColor = color != null ? color : PlayerColor.RED;
         colorBadge.repaint();
 
@@ -94,7 +90,7 @@ public class TurnIndicatorPanel extends JPanel {
     }
 
     private void updateCountdown() {
-        long remainingMs = currentDeadlineEpochMillis - System.currentTimeMillis();
+        long remainingMs = turnDeadline - System.currentTimeMillis();
         int remainingSec = (int) Math.max(0, Math.ceil(remainingMs / 1000.0));
 
         countdownLabel.setText("⏱️ " + remainingSec + "s");

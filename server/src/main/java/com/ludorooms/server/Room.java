@@ -1,5 +1,7 @@
 package com.ludorooms.server;
 
+import com.ludorooms.server.game.GameRoom;
+
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -12,7 +14,7 @@ public class Room {
     private volatile ClientHandler host;
     // join order matters: members.get(0) becomes host when the host leaves
     private final List<ClientHandler> members = new CopyOnWriteArrayList<>();
-    private volatile com.ludorooms.server.game.GameRoom activeGame;
+    private volatile GameRoom activeGame;
 
     public Room(String roomCode, int maxMembers, ClientHandler host) {
         this.roomCode = roomCode;
@@ -20,11 +22,11 @@ public class Room {
         this.host = host;
     }
 
-    public com.ludorooms.server.game.GameRoom getActiveGame() {
+    public GameRoom getActiveGame() {
         return activeGame;
     }
 
-    public void setActiveGame(com.ludorooms.server.game.GameRoom activeGame) {
+    public void setActiveGame(GameRoom activeGame) {
         this.activeGame = activeGame;
     }
 

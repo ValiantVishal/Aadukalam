@@ -1,6 +1,9 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.shared.game.PlayerColor;
+
 import java.util.List;
+import java.util.Map;
 
 /**
  * Server and voice events for the GUI. Always called on the EDT (see UiEventBus).
@@ -38,7 +41,7 @@ public interface UiEventListener {
     default void onSpeakingChanged(String nickname, boolean speaking) {}
 
     // game
-    default void onGameStarted(java.util.Map<String, com.ludorooms.shared.game.PlayerColor> playerColors) {}
+    default void onGameStarted(Map<String, PlayerColor> playerColors) {}
 
     default void onTurnChanged(String currentTurnNickname, long deadlineEpochMillis) {}
 

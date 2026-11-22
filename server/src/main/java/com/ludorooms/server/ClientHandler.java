@@ -1,5 +1,6 @@
 package com.ludorooms.server;
 
+import com.ludorooms.server.game.GameRoom;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.RoomCodeUtil;
 import org.slf4j.Logger;
@@ -75,7 +76,7 @@ public class ClientHandler implements Runnable {
             while (running && (line = reader.readLine()) != null) {
                 lastActiveTime = System.currentTimeMillis();
                 if (!Protocol.isValidLineLength(line)) {
-                    sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Message exceeds maximum length of 512 bytes.");
+                    sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Message too long (max 512 bytes).");
                     continue;
                 }
                 processCommandLine(line.trim());
@@ -128,7 +129,7 @@ public class ClientHandler implements Runnable {
         String targetNick = parts[1].trim();
 
         if (!RoomCodeUtil.isValidNickname(targetNick)) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Invalid nickname. Must be 2-16 characters (alphanumeric, '_', '-').");
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Nicknames are 2-16 letters, digits, _ or -.");
             return;
         }
 
@@ -255,7 +256,7 @@ public class ClientHandler implements Runnable {
 
     private synchronized void handleVoiceRegister() {
         if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Must join a room before registering voice.");
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Join a room first.");
             return;
         }
 
@@ -287,7 +288,7 @@ public class ClientHandler implements Runnable {
         }
 
         if (!rateLimiter.allowRequest()) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Rate limit exceeded (max 5 messages per 10 seconds). Please wait.");
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Slow down, max 5 messages per 10 seconds.");
             return;
         }
 
@@ -309,7 +310,7 @@ public class ClientHandler implements Runnable {
             return;
         }
         if (!this.equals(currentRoom.getHost())) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the room host can kick members.");
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the host can kick people.");
             return;
         }
         if (parts.length < 2 || parts[1].isBlank()) {
@@ -367,14 +368,14 @@ public class ClientHandler implements Runnable {
             return;
         }
         if (!currentRoom.getHost().equals(this)) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the room host can start the game.");
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the host can start the game.");
             return;
         }
         if (currentRoom.getMemberCount() < 2) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 members to start the game.");
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
             return;
         }
-        com.ludorooms.server.game.GameRoom game = new com.ludorooms.server.game.GameRoom(currentRoom);
+        GameRoom game = new GameRoom(currentRoom);
         currentRoom.setActiveGame(game);
         game.startMatch();
     }
@@ -384,7 +385,7 @@ public class ClientHandler implements Runnable {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
             return;
         }
-        com.ludorooms.server.game.GameRoom game = currentRoom.getActiveGame();
+        GameRoom game = currentRoom.getActiveGame();
         if (game == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Game has not started yet.");
             return;
@@ -401,7 +402,7 @@ public class ClientHandler implements Runnable {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
             return;
         }
-        com.ludorooms.server.game.GameRoom game = currentRoom.getActiveGame();
+        GameRoom game = currentRoom.getActiveGame();
         if (game == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Game has not started yet.");
             return;

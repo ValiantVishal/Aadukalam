@@ -19,7 +19,7 @@ public class AudioPlayback implements Runnable {
     private static final Logger logger = LoggerFactory.getLogger(AudioPlayback.class);
 
     private static final int SAMPLES_PER_FRAME = AudioCapture.FRAME_SIZE_BYTES / 2; // 160 samples per 20 ms frame
-    private static final int JITTER_BUFFER_TARGET_FRAMES = 3; // ~60 ms buffer delay
+    private static final int JITTER_FRAMES = 3; // ~60 ms buffer delay
 
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final AtomicBoolean deafened = new AtomicBoolean(false);
@@ -118,7 +118,7 @@ public class AudioPlayback implements Runnable {
                 for (SpeakerStream stream : speakerStreams.values()) {
                     // wait for a few frames before playing a speaker
                     if (stream.buffering) {
-                        if (stream.frameQueue.size() >= JITTER_BUFFER_TARGET_FRAMES) {
+                        if (stream.frameQueue.size() >= JITTER_FRAMES) {
                             stream.buffering = false;
                         } else {
                             continue;

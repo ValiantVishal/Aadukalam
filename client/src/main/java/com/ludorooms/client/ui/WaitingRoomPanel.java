@@ -3,6 +3,7 @@ package com.ludorooms.client.ui;
 import com.ludorooms.shared.Protocol;
 
 import javax.swing.*;
+import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
@@ -406,7 +407,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         if (roomCode != null && !roomCode.isBlank()) {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(roomCode), null);
             copyCodeButton.setText("✓ Copied!");
-            javax.swing.Timer timer = new javax.swing.Timer(1500, e -> copyCodeButton.setText("📋 Copy Code"));
+            Timer timer = new Timer(1500, e -> copyCodeButton.setText("📋 Copy Code"));
             timer.setRepeats(false);
             timer.start();
         }

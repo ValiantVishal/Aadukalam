@@ -37,14 +37,14 @@ public class VoiceClient {
     private Thread captureThread;
     private Thread playbackThread;
     private Thread receiveThread;
-    private ScheduledExecutorService speakingDetectorExecutor;
+    private ScheduledExecutorService silenceChecker;
 
     // from VOICE_USERS
     private final Map<Integer, String> tokenToNickname = new ConcurrentHashMap<>();
     // lower-cased nicknames
     private final Set<String> mutedNicknames = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
-    private final Map<Integer, Long> lastSpokenTimestamps = new ConcurrentHashMap<>();
+    private final Map<Integer, Long> lastHeard = new ConcurrentHashMap<>();
     private final Set<Integer> activeSpeakers = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     public interface SpeakingListener {
@@ -102,12 +102,12 @@ public class VoiceClient {
             this.receiveThread.start();
 
             // someone counts as stopped after 1s without packets
-            this.speakingDetectorExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+            this.silenceChecker = Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "speaking-detector");
                 t.setDaemon(true);
                 return t;
             });
-            this.speakingDetectorExecutor.scheduleAtFixedRate(this::checkSpeakingSilence, 250, 250, TimeUnit.MILLISECONDS);
+            this.silenceChecker.scheduleAtFixedRate(this::checkSpeakingSilence, 250, 250, TimeUnit.MILLISECONDS);
 
             logger.info("VoiceClient started (token: {}, server UDP: {}:{}, local port {})", voiceToken, serverHost, serverUdpPort, udpSocket.getLocalPort());
         } catch (Exception e) {
@@ -200,7 +200,7 @@ public class VoiceClient {
 
     private void handleSpeakingNotice(int senderToken) {
         long now = System.currentTimeMillis();
-        lastSpokenTimestamps.put(senderToken, now);
+        lastHeard.put(senderToken, now);
 
         if (activeSpeakers.add(senderToken)) {
             String name = tokenToNickname.getOrDefault(senderToken, "User#" + senderToken);
@@ -218,7 +218,7 @@ public class VoiceClient {
         long now = System.currentTimeMillis();
 
         for (Integer token : new ArrayList<>(activeSpeakers)) {
-            Long lastTime = lastSpokenTimestamps.get(token);
+            Long lastTime = lastHeard.get(token);
             if (lastTime == null || (now - lastTime) >= 1000) {
                 activeSpeakers.remove(token);
                 String name = tokenToNickname.getOrDefault(token, "User#" + token);
@@ -302,8 +302,8 @@ public class VoiceClient {
         }
         active.set(false);
 
-        if (speakingDetectorExecutor != null) {
-            speakingDetectorExecutor.shutdownNow();
+        if (silenceChecker != null) {
+            silenceChecker.shutdownNow();
         }
         if (audioCapture != null) {
             audioCapture.stop();
@@ -316,7 +316,7 @@ public class VoiceClient {
         }
 
         activeSpeakers.clear();
-        lastSpokenTimestamps.clear();
+        lastHeard.clear();
         logger.info("VoiceClient stopped.");
     }
 }

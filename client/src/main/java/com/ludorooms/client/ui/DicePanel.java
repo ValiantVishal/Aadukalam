@@ -18,7 +18,7 @@ public class DicePanel extends JPanel {
     private final JLabel statusLabel;
     private int currentDiceValue = 1;
     private boolean isMyTurn = false;
-    private boolean hasRolledThisTurn = false;
+    private boolean hasRolled = false;
 
     private final JPanel diceFacePanel;
 
@@ -85,19 +85,19 @@ public class DicePanel extends JPanel {
     }
 
     private void onRollClicked() {
-        if (!isMyTurn || hasRolledThisTurn) {
+        if (!isMyTurn || hasRolled) {
             return;
         }
         // disable right away so it can't be double clicked
         rollButton.setEnabled(false);
-        hasRolledThisTurn = true;
+        hasRolled = true;
         statusLabel.setText("Rolling...");
         mainFrame.send(Protocol.CMD_ROLL_DICE);
     }
 
     public void onTurnChanged(String currentTurnNick, boolean isMe) {
         this.isMyTurn = isMe;
-        this.hasRolledThisTurn = false;
+        this.hasRolled = false;
 
         if (isMe) {
             statusLabel.setText("Your turn! Roll the dice.");
@@ -115,7 +115,7 @@ public class DicePanel extends JPanel {
         diceFacePanel.repaint();
 
         if (isMyTurn) {
-            hasRolledThisTurn = true;
+            hasRolled = true;
             rollButton.setEnabled(false);
             if (value == 6) {
                 statusLabel.setText("You rolled a 6! Select a pawn.");

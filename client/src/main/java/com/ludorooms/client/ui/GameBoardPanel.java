@@ -4,6 +4,7 @@ import com.ludorooms.shared.game.BoardGeometry;
 import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
+import javax.swing.Timer;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -48,7 +49,7 @@ public class GameBoardPanel extends JPanel {
     private final Set<String> validPawnIds = Collections.synchronizedSet(new HashSet<>());
     private Consumer<String> pawnClickListener;
     private String hoveredPawnId = null;
-    private javax.swing.Timer animTimer;
+    private Timer animTimer;
 
     // recomputed on every paint
     private float boardOriginX;
@@ -88,7 +89,7 @@ public class GameBoardPanel extends JPanel {
     }
 
     private void initAnimationTimer() {
-        animTimer = new javax.swing.Timer(16, e -> {
+        animTimer = new Timer(16, e -> {
             boolean stillMoving = false;
             float stepSpeed = 0.25f; // ease 25% of the way each frame
 
@@ -262,7 +263,7 @@ public class GameBoardPanel extends JPanel {
         float y = boardOriginY + gridY * cellSize;
         float size = 6 * cellSize;
 
-        Color baseColor = getColor(color);
+        Color baseColor = UiTheme.colorOf(color);
 
         g2.setColor(baseColor);
         g2.fillRect((int) x, (int) y, (int) size, (int) size);
@@ -294,16 +295,16 @@ public class GameBoardPanel extends JPanel {
 
             // start cells are filled with their color
             if (i == 0) {
-                g2.setColor(getColor(PlayerColor.RED));
+                g2.setColor(UiTheme.colorOf(PlayerColor.RED));
                 g2.fillRect((int) cx, (int) cy, (int) cellSize, (int) cellSize);
             } else if (i == 13) {
-                g2.setColor(getColor(PlayerColor.GREEN));
+                g2.setColor(UiTheme.colorOf(PlayerColor.GREEN));
                 g2.fillRect((int) cx, (int) cy, (int) cellSize, (int) cellSize);
             } else if (i == 26) {
-                g2.setColor(getColor(PlayerColor.YELLOW));
+                g2.setColor(UiTheme.colorOf(PlayerColor.YELLOW));
                 g2.fillRect((int) cx, (int) cy, (int) cellSize, (int) cellSize);
             } else if (i == 39) {
-                g2.setColor(getColor(PlayerColor.BLUE));
+                g2.setColor(UiTheme.colorOf(PlayerColor.BLUE));
                 g2.fillRect((int) cx, (int) cy, (int) cellSize, (int) cellSize);
             } else {
                 g2.setColor(Color.WHITE);
@@ -314,7 +315,7 @@ public class GameBoardPanel extends JPanel {
 
     private void drawHomeColumns(Graphics2D g2) {
         for (PlayerColor color : PlayerColor.values()) {
-            Color c = getColor(color);
+            Color c = UiTheme.colorOf(color);
             Point2D.Float[] col = BoardGeometry.HOME_COLUMNS.get(color);
             for (Point2D.Float pt : col) {
                 float cx = boardOriginX + pt.x * cellSize;
@@ -338,7 +339,7 @@ public class GameBoardPanel extends JPanel {
         redTri.lineTo(midX, midY);
         redTri.lineTo(cx, cy + centerSize);
         redTri.closePath();
-        g2.setColor(getColor(PlayerColor.RED));
+        g2.setColor(UiTheme.colorOf(PlayerColor.RED));
         g2.fill(redTri);
 
         // GREEN top triangle
@@ -347,7 +348,7 @@ public class GameBoardPanel extends JPanel {
         greenTri.lineTo(midX, midY);
         greenTri.lineTo(cx + centerSize, cy);
         greenTri.closePath();
-        g2.setColor(getColor(PlayerColor.GREEN));
+        g2.setColor(UiTheme.colorOf(PlayerColor.GREEN));
         g2.fill(greenTri);
 
         // YELLOW right triangle
@@ -356,7 +357,7 @@ public class GameBoardPanel extends JPanel {
         yellowTri.lineTo(midX, midY);
         yellowTri.lineTo(cx + centerSize, cy + centerSize);
         yellowTri.closePath();
-        g2.setColor(getColor(PlayerColor.YELLOW));
+        g2.setColor(UiTheme.colorOf(PlayerColor.YELLOW));
         g2.fill(yellowTri);
 
         // BLUE bottom triangle
@@ -365,7 +366,7 @@ public class GameBoardPanel extends JPanel {
         blueTri.lineTo(midX, midY);
         blueTri.lineTo(cx + centerSize, cy + centerSize);
         blueTri.closePath();
-        g2.setColor(getColor(PlayerColor.BLUE));
+        g2.setColor(UiTheme.colorOf(PlayerColor.BLUE));
         g2.fill(blueTri);
 
         float cr = cellSize * 0.45f;
@@ -466,7 +467,7 @@ public class GameBoardPanel extends JPanel {
             radius = cellSize * 0.40f;
         }
 
-        Color pawnColor = getColor(p.color);
+        Color pawnColor = UiTheme.colorOf(p.color);
 
         // gold ring = movable
         if (isValid) {
@@ -504,12 +505,4 @@ public class GameBoardPanel extends JPanel {
         g2.drawString(text, cx - textWidth / 2f, cy + textHeight / 2f);
     }
 
-    private Color getColor(PlayerColor color) {
-        return switch (color) {
-            case RED -> new Color(239, 68, 68);
-            case GREEN -> new Color(16, 185, 129);
-            case YELLOW -> new Color(245, 158, 11);
-            case BLUE -> new Color(59, 130, 246);
-        };
-    }
 }

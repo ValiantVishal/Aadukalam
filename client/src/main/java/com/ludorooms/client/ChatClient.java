@@ -1,9 +1,12 @@
 package com.ludorooms.client;
 
+import com.ludorooms.client.ui.MainFrame;
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.RoomCodeUtil;
 
+import javax.swing.SwingUtilities;
+import java.awt.GraphicsEnvironment;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -35,7 +38,7 @@ public class ChatClient {
             }
         }
 
-        if (java.awt.GraphicsEnvironment.isHeadless()) {
+        if (GraphicsEnvironment.isHeadless()) {
             cliMode = true;
         }
 
@@ -43,8 +46,8 @@ public class ChatClient {
             ChatClient client = new ChatClient();
             client.start();
         } else {
-            javax.swing.SwingUtilities.invokeLater(() -> {
-                com.ludorooms.client.ui.MainFrame mainFrame = new com.ludorooms.client.ui.MainFrame();
+            SwingUtilities.invokeLater(() -> {
+                MainFrame mainFrame = new MainFrame();
                 mainFrame.setVisible(true);
             });
         }
@@ -108,10 +111,10 @@ public class ChatClient {
             connection.connect();
             System.out.println("[System] Connected to server successfully!");
 
-            registerNicknameLoop(consoleReader);
+            askNickname(consoleReader);
 
             CommandParser.printHelp();
-            interactiveCommandLoop(consoleReader);
+            commandLoop(consoleReader);
 
         } catch (IOException e) {
             System.err.println("[Error] Could not connect to server: " + e.getMessage());
@@ -127,7 +130,7 @@ public class ChatClient {
     }
 
     // Keep asking until the server accepts a nickname.
-    private void registerNicknameLoop(BufferedReader consoleReader) throws IOException {
+    private void askNickname(BufferedReader consoleReader) throws IOException {
         while (connection.isConnected()) {
             System.out.print("Enter your nickname (2-16 chars, letters/numbers/_/-): ");
             String input = consoleReader.readLine();
@@ -170,7 +173,7 @@ public class ChatClient {
         }
     }
 
-    private void interactiveCommandLoop(BufferedReader consoleReader) throws IOException {
+    private void commandLoop(BufferedReader consoleReader) throws IOException {
         while (connection.isConnected()) {
             System.out.print("> ");
             System.out.flush();

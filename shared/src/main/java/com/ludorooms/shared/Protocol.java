@@ -1,5 +1,7 @@
 package com.ludorooms.shared;
 
+import java.nio.charset.StandardCharsets;
+
 /**
  * Wire protocol constants. Every TCP message is one UTF-8 line ending in '\n',
  * fields separated by '|', e.g. CHAT|alice|12:00:00|hi
@@ -86,6 +88,6 @@ public final class Protocol {
         if (line == null) {
             return false;
         }
-        return line.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= MAX_LINE_BYTES;
+        return line.getBytes(StandardCharsets.UTF_8).length <= MAX_LINE_BYTES;
     }
 }

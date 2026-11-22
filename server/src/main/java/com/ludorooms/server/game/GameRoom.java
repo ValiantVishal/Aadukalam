@@ -33,10 +33,10 @@ public class GameRoom {
     private int currentTurnIndex = 0;
     private int consecutiveSixes = 0;
     private int lastRoll = 0;
-    private boolean rollDoneThisTurn = false;
-    private List<Pawn> currentLegalMoves = new ArrayList<>();
-    private long turnDeadlineEpochMillis = 0;
-    private ScheduledFuture<?> turnTimeoutFuture;
+    private boolean hasRolled = false;
+    private List<Pawn> legalMoves = new ArrayList<>();
+    private long turnDeadline = 0;
+    private ScheduledFuture<?> turnTimer;
     private volatile boolean gameOver = false;
 
     private final int turnTimeoutSeconds;
@@ -69,7 +69,7 @@ public class GameRoom {
     public synchronized void startMatch() {
         List<ClientHandler> members = room.getMembers();
         if (members.size() < 2) {
-            room.broadcast(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 members to start game.");
+            room.broadcast(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
             return;
         }
 
@@ -99,24 +99,24 @@ public class GameRoom {
             return;
         }
 
-        rollDoneThisTurn = false;
+        hasRolled = false;
         lastRoll = 0;
-        currentLegalMoves.clear();
+        legalMoves.clear();
 
         Player current = players.get(currentTurnIndex);
-        turnDeadlineEpochMillis = System.currentTimeMillis() + (turnTimeoutSeconds * 1000L);
+        turnDeadline = System.currentTimeMillis() + (turnTimeoutSeconds * 1000L);
 
-        room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnDeadlineEpochMillis);
+        room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnDeadline);
 
-        if (turnTimeoutFuture != null) {
-            turnTimeoutFuture.cancel(false);
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
         }
-        turnTimeoutFuture = timerExecutor.schedule(this::handleTurnTimeout, turnTimeoutSeconds, TimeUnit.SECONDS);
+        turnTimer = timerExecutor.schedule(this::handleTurnTimeout, turnTimeoutSeconds, TimeUnit.SECONDS);
     }
 
     public synchronized void handleRoll(ClientHandler client) {
         if (gameOver) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game has already ended.");
+            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game is over.");
             return;
         }
 
@@ -126,14 +126,14 @@ public class GameRoom {
             return;
         }
 
-        if (rollDoneThisTurn) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You have already rolled this turn.");
+        if (hasRolled) {
+            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You already rolled.");
             return;
         }
 
         int roll = dice.roll();
         lastRoll = roll;
-        rollDoneThisTurn = true;
+        hasRolled = true;
 
         room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
 
@@ -150,14 +150,14 @@ public class GameRoom {
             consecutiveSixes = 0;
         }
 
-        currentLegalMoves = ruleEngine.getLegalMoves(current, roll, players);
+        legalMoves = ruleEngine.getLegalMoves(current, roll, players);
 
-        if (currentLegalMoves.isEmpty()) {
+        if (legalMoves.isEmpty()) {
             room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
             // nothing to move, pass the turn
             advanceTurn();
         } else {
-            String movesCsv = currentLegalMoves.stream().map(Pawn::getId).collect(Collectors.joining(","));
+            String movesCsv = legalMoves.stream().map(Pawn::getId).collect(Collectors.joining(","));
             room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR + movesCsv);
             // wait for MOVE_PAWN even when there's only one option
         }
@@ -165,7 +165,7 @@ public class GameRoom {
 
     public synchronized void handleMove(ClientHandler client, String pawnId) {
         if (gameOver) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game has already ended.");
+            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game is over.");
             return;
         }
 
@@ -175,13 +175,13 @@ public class GameRoom {
             return;
         }
 
-        if (!rollDoneThisTurn) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You must roll the dice first.");
+        if (!hasRolled) {
+            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Roll the dice first.");
             return;
         }
 
         Pawn targetPawn = null;
-        for (Pawn p : currentLegalMoves) {
+        for (Pawn p : legalMoves) {
             if (p.getId().equalsIgnoreCase(pawnId.trim())) {
                 targetPawn = p;
                 break;
@@ -189,16 +189,16 @@ public class GameRoom {
         }
 
         if (targetPawn == null) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Invalid move for pawn " + pawnId);
+            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Can't move " + pawnId);
             return;
         }
 
-        executeMoveInternal(current, targetPawn);
+        doMove(current, targetPawn);
     }
 
-    private synchronized void executeMoveInternal(Player player, Pawn pawn) {
-        if (turnTimeoutFuture != null) {
-            turnTimeoutFuture.cancel(false);
+    private synchronized void doMove(Player player, Pawn pawn) {
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
         }
 
         RuleEngine.MoveResult result = ruleEngine.applyMove(player, pawn, lastRoll, players);
@@ -229,8 +229,8 @@ public class GameRoom {
     }
 
     private synchronized void advanceTurn() {
-        if (turnTimeoutFuture != null) {
-            turnTimeoutFuture.cancel(false);
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
         }
         consecutiveSixes = 0;
         currentTurnIndex = (currentTurnIndex + 1) % players.size();
@@ -247,10 +247,10 @@ public class GameRoom {
         logger.info("Turn timeout for player {} in room {}", current.getNickname(), room.getRoomCode());
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Turn timed out for " + current.getNickname() + ".");
 
-        if (!rollDoneThisTurn) {
+        if (!hasRolled) {
             int roll = dice.roll();
             lastRoll = roll;
-            rollDoneThisTurn = true;
+            hasRolled = true;
             room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
 
             if (roll == 6) {
@@ -263,14 +263,14 @@ public class GameRoom {
                 consecutiveSixes = 0;
             }
 
-            currentLegalMoves = ruleEngine.getLegalMoves(current, roll, players);
-            if (currentLegalMoves.isEmpty()) {
+            legalMoves = ruleEngine.getLegalMoves(current, roll, players);
+            if (legalMoves.isEmpty()) {
                 advanceTurn();
             } else {
-                executeMoveInternal(current, currentLegalMoves.get(0));
+                doMove(current, legalMoves.get(0));
             }
-        } else if (!currentLegalMoves.isEmpty()) {
-            executeMoveInternal(current, currentLegalMoves.get(0));
+        } else if (!legalMoves.isEmpty()) {
+            doMove(current, legalMoves.get(0));
         } else {
             advanceTurn();
         }
@@ -297,8 +297,8 @@ public class GameRoom {
 
             if (players.size() < 2) {
                 gameOver = true;
-                if (turnTimeoutFuture != null) {
-                    turnTimeoutFuture.cancel(false);
+                if (turnTimer != null) {
+                    turnTimer.cancel(false);
                 }
                 Player winner = !players.isEmpty() ? players.get(0) : null;
                 if (winner != null) {
@@ -318,8 +318,8 @@ public class GameRoom {
 
     public void stop() {
         gameOver = true;
-        if (turnTimeoutFuture != null) {
-            turnTimeoutFuture.cancel(false);
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
         }
         timerExecutor.shutdownNow();
     }

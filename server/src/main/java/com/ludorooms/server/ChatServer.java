@@ -70,7 +70,7 @@ public class ChatServer {
             printServerInfo();
 
             // look for silent clients every 10s
-            cleanupExecutor.scheduleAtFixedRate(this::cleanInactiveConnections, 10, 10, TimeUnit.SECONDS);
+            cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients, 10, 10, TimeUnit.SECONDS);
 
             Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "server-shutdown-hook"));
 
@@ -153,7 +153,7 @@ public class ChatServer {
     }
 
     // Clients ping every 10s, so 30s of silence means they're gone.
-    private void cleanInactiveConnections() {
+    private void dropSilentClients() {
         long now = System.currentTimeMillis();
         long timeoutMillis = Protocol.CONNECTION_TIMEOUT_SECONDS * 1000L;
 

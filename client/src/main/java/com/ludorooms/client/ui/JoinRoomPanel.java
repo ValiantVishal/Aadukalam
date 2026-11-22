@@ -11,6 +11,7 @@ import javax.swing.text.DocumentFilter;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.util.List;
 
 /**
  * Join a room by code.
@@ -174,7 +175,7 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
     }
 
     @Override
-    public void onRoomJoined(String roomCode, String hostName, java.util.List<String> members) {
+    public void onRoomJoined(String roomCode, String hostName, List<String> members) {
         setJoiningState(false);
         errorLabel.setText(" ");
     }

@@ -3,6 +3,7 @@ package com.ludorooms.client.ui;
 import com.ludorooms.client.ServerConnection;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
+import com.ludorooms.shared.game.PlayerColor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -13,6 +14,7 @@ import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Main window. Screens are cards in a CardLayout. Holds the connection, the voice
@@ -278,7 +280,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     }
 
     @Override
-    public void onGameStarted(java.util.Map<String, com.ludorooms.shared.game.PlayerColor> playerColors) {
+    public void onGameStarted(Map<String, PlayerColor> playerColors) {
         showCard(CARD_GAME);
     }
 
