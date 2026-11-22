@@ -165,7 +165,6 @@ public class ServerConnection {
                 String members = parts.length > 3 ? parts[3] : "";
                 System.out.println("\n[Room] Joined room: " + code + " | Host: " + hostName + " | Members: [" + members + "]");
                 // voice gets set up automatically in every room
-                System.out.println("[VOICE-DEBUG:Client] Room joined. Sending VOICE_REGISTER to server...");
                 send(Protocol.CMD_VOICE_REGISTER);
                 if (roomEventListener != null) {
                     roomEventListener.onJoinedRoom(code);
@@ -222,7 +221,6 @@ public class ServerConnection {
                     try {
                         int token = Integer.parseInt(parts[1]);
                         int udpPort = Integer.parseInt(parts[2]);
-                        System.out.println("[VOICE-DEBUG:Client] Received VOICE_READY: token=" + token + ", udpPort=" + udpPort);
                         if (roomEventListener != null) {
                             roomEventListener.onVoiceReady(token, udpPort);
                         }

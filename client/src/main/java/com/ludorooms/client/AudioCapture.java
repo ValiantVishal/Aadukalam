@@ -41,7 +41,7 @@ public class AudioCapture implements Runnable {
     private void initAudioLine() {
         DataLine.Info info = new DataLine.Info(TargetDataLine.class, AUDIO_FORMAT);
         if (!AudioSystem.isLineSupported(info)) {
-            System.out.println("[VOICE-DEBUG:Client] Microphone audio format not supported by system: " + AUDIO_FORMAT);
+            logger.warn("Microphone doesn't support {}", AUDIO_FORMAT);
             return;
         }
 
@@ -50,10 +50,8 @@ public class AudioCapture implements Runnable {
             targetLine.open(AUDIO_FORMAT, FRAME_SIZE_BYTES * 4);
             targetLine.start();
             audioAvailable = true;
-            System.out.println("[VOICE-DEBUG:Client] AudioCapture initialized: format=" + AUDIO_FORMAT 
-                    + ", isOpen=" + targetLine.isOpen() + ", isRunning=" + targetLine.isRunning());
+            logger.debug("Microphone open: {}", AUDIO_FORMAT);
         } catch (LineUnavailableException | SecurityException e) {
-            System.out.println("[VOICE-DEBUG:Client] Microphone not accessible (" + e.getMessage() + ").");
             logger.warn("Microphone line unavailable: {}", e.getMessage());
         }
     }
@@ -64,19 +62,15 @@ public class AudioCapture implements Runnable {
 
     public void setTransmitting(boolean enable) {
         transmitting.set(enable);
-        System.out.println("[VOICE-DEBUG:Client] AudioCapture.setTransmitting: " + enable + " (mic lineRunning=" + (targetLine != null && targetLine.isRunning()) + ")");
     }
 
     public boolean isTransmitting() {
         return transmitting.get();
     }
 
-    private long captureCount = 0;
-
     @Override
     public void run() {
         if (!audioAvailable || targetLine == null) {
-            System.out.println("[VOICE-DEBUG:Client] AudioCapture cannot run: audioAvailable=" + audioAvailable);
             return;
         }
 
@@ -97,15 +91,10 @@ public class AudioCapture implements Runnable {
                 if (bytesRead == FRAME_SIZE_BYTES && transmitting.get()) {
                     byte[] frame = new byte[FRAME_SIZE_BYTES];
                     System.arraycopy(buffer, 0, frame, 0, FRAME_SIZE_BYTES);
-                    captureCount++;
-                    if (captureCount == 1 || captureCount % 50 == 0) {
-                        System.out.println("[VOICE-DEBUG:Client] AudioCapture read frame #" + captureCount + " (" + FRAME_SIZE_BYTES + " bytes) from mic");
-                    }
                     frameConsumer.accept(frame);
                 }
             } catch (Exception e) {
                 if (running.get()) {
-                    System.err.println("[VOICE-DEBUG:Client] Error during audio capture: " + e.getMessage());
                     logger.debug("Error during audio capture: {}", e.getMessage());
                 }
             }

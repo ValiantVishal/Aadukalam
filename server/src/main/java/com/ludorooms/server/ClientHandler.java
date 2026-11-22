@@ -270,7 +270,6 @@ public class ClientHandler implements Runnable {
             server.getVoiceRelay().registerClient(voiceToken, this);
         }
 
-        System.out.println("[VOICE-DEBUG:Server] Handled VOICE_REGISTER for client " + nickname + ": assigned voiceToken=" + voiceToken + ", udpPort=" + udpPort);
         sendMessage(Protocol.CMD_VOICE_READY + Protocol.SEPARATOR + voiceToken + Protocol.SEPARATOR + udpPort);
 
         // Broadcast updated VOICE_USERS map to room members

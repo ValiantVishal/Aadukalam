@@ -44,7 +44,7 @@ public class AudioPlayback implements Runnable {
     private void initAudioLine() {
         DataLine.Info info = new DataLine.Info(SourceDataLine.class, AudioCapture.AUDIO_FORMAT);
         if (!AudioSystem.isLineSupported(info)) {
-            System.out.println("[VOICE-DEBUG:Client] Speaker audio format not supported by system: " + AudioCapture.AUDIO_FORMAT);
+            logger.warn("Speaker doesn't support {}", AudioCapture.AUDIO_FORMAT);
             return;
         }
 
@@ -54,10 +54,8 @@ public class AudioPlayback implements Runnable {
             sourceLine.open(AudioCapture.AUDIO_FORMAT, AudioCapture.FRAME_SIZE_BYTES * 5);
             sourceLine.start();
             audioAvailable = true;
-            System.out.println("[VOICE-DEBUG:Client] AudioPlayback initialized: format=" + AudioCapture.AUDIO_FORMAT 
-                    + ", isOpen=" + sourceLine.isOpen() + ", isRunning=" + sourceLine.isRunning());
+            logger.debug("Speaker open: {}", AudioCapture.AUDIO_FORMAT);
         } catch (LineUnavailableException | SecurityException e) {
-            System.out.println("[VOICE-DEBUG:Client] Speaker device not accessible (" + e.getMessage() + "). Audio playback disabled.");
             logger.warn("Speaker line unavailable: {}", e.getMessage());
         }
     }
@@ -86,15 +84,11 @@ public class AudioPlayback implements Runnable {
         return mutedTokens.contains(token);
     }
 
-    private final java.util.concurrent.atomic.AtomicLong enqueuedCounter = new java.util.concurrent.atomic.AtomicLong(0);
-
     public void enqueueFrame(int token, int seq, byte[] pcmFrame) {
         if (deafened.get()) {
-            System.out.println("[VOICE-DEBUG:Client] AudioPlayback dropped packet: client is deafened");
             return;
         }
         if (mutedTokens.contains(token)) {
-            System.out.println("[VOICE-DEBUG:Client] AudioPlayback dropped packet: token " + token + " is muted");
             return;
         }
 
@@ -102,17 +96,12 @@ public class AudioPlayback implements Runnable {
 
         // drop late or duplicate packets (a big backwards jump means the sender restarted, so let it through)
         if (stream.highestSeq != -1 && seq <= stream.highestSeq && (stream.highestSeq - seq < 10000)) {
-            System.out.println("[VOICE-DEBUG:Client] AudioPlayback DROPPED packet (too late): token=" + token + ", seq=" + seq + " <= highestSeq=" + stream.highestSeq);
+            logger.debug("Late packet from {}: seq {} <= {}", token, seq, stream.highestSeq);
             return;
         }
         stream.highestSeq = seq;
         stream.lastFrameTime = System.currentTimeMillis();
         stream.frameQueue.offer(pcmFrame);
-
-        long eqCount = enqueuedCounter.incrementAndGet();
-        if (eqCount == 1 || eqCount % 50 == 0) {
-            System.out.println("[VOICE-DEBUG:Client] AudioPlayback enqueued frame #" + eqCount + " (token=" + token + ", seq=" + seq + ", qSize=" + stream.frameQueue.size() + ", buffering=" + stream.buffering + ")");
-        }
 
         // cap at ~200ms, drop the oldest
         while (stream.frameQueue.size() > 10) {
@@ -120,12 +109,9 @@ public class AudioPlayback implements Runnable {
         }
     }
 
-    private final java.util.concurrent.atomic.AtomicLong writeCounter = new java.util.concurrent.atomic.AtomicLong(0);
-
     @Override
     public void run() {
         if (!audioAvailable || sourceLine == null) {
-            System.out.println("[VOICE-DEBUG:Client] AudioPlayback cannot run: audioAvailable=" + audioAvailable);
             return;
         }
 
@@ -186,10 +172,6 @@ public class AudioPlayback implements Runnable {
                         mixedBuffer[pcmIndex + 1] = (byte) ((mixed >> 8) & 0xFF);
                     }
                     sourceLine.write(mixedBuffer, 0, AudioCapture.FRAME_SIZE_BYTES);
-                    long w = writeCounter.incrementAndGet();
-                    if (w == 1 || w % 50 == 0) {
-                        System.out.println("[VOICE-DEBUG:Client] AudioPlayback wrote frame #" + w + " (320 bytes) to speaker SourceDataLine");
-                    }
                 } else {
                     // forget speakers that have been quiet for 2s
                     long now = System.currentTimeMillis();
@@ -207,7 +189,6 @@ public class AudioPlayback implements Runnable {
                 break;
             } catch (Exception e) {
                 if (running.get()) {
-                    System.err.println("[VOICE-DEBUG:Client] Error during audio playback write: " + e.getMessage());
                     logger.debug("Error during audio playback: {}", e.getMessage());
                 }
             }

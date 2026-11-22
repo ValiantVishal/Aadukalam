@@ -84,10 +84,6 @@ public class VoiceClient {
             this.udpSocket = new DatagramSocket();
             this.active.set(true);
 
-            System.out.println("[VOICE-DEBUG:Client] VoiceClient.start: stored token=" + voiceToken 
-                    + ", target server=" + serverHost + " (" + serverAddress + "):" + serverUdpPort 
-                    + ", localPort=" + udpSocket.getLocalPort());
-
             // hello ([token][seq 0], no audio) lets the relay learn our UDP address
             sendHelloPacket();
 
@@ -113,7 +109,7 @@ public class VoiceClient {
             });
             this.speakingDetectorExecutor.scheduleAtFixedRate(this::checkSpeakingSilence, 250, 250, TimeUnit.MILLISECONDS);
 
-            logger.info("VoiceClient started (token: {}, server UDP: {}:{})", voiceToken, serverHost, serverUdpPort);
+            logger.info("VoiceClient started (token: {}, server UDP: {}:{}, local port {})", voiceToken, serverHost, serverUdpPort, udpSocket.getLocalPort());
         } catch (Exception e) {
             System.out.println("[Warning] Failed to initialize voice client: " + e.getMessage());
             logger.warn("VoiceClient init failure: {}", e.getMessage());
@@ -126,15 +122,10 @@ public class VoiceClient {
             ByteBuffer.wrap(hello).putInt(voiceToken).putInt(0);
             DatagramPacket packet = new DatagramPacket(hello, hello.length, serverAddress, serverUdpPort);
             udpSocket.send(packet);
-            System.out.println("[VOICE-DEBUG:Client] Sent UDP HELLO packet: token=" + voiceToken + " to " + serverAddress + ":" + serverUdpPort);
         } catch (IOException e) {
-            System.err.println("[VOICE-DEBUG:Client] Failed to send UDP hello: " + e.getMessage());
             logger.debug("Failed to send UDP hello: {}", e.getMessage());
         }
     }
-
-    private final java.util.concurrent.atomic.AtomicLong sentPacketCounter = new java.util.concurrent.atomic.AtomicLong(0);
-    private final java.util.concurrent.atomic.AtomicLong recvPacketCounter = new java.util.concurrent.atomic.AtomicLong(0);
 
     private void sendAudioFrame(byte[] pcmBytes) {
         if (!active.get() || udpSocket == null || udpSocket.isClosed()) {
@@ -156,13 +147,7 @@ public class VoiceClient {
 
             DatagramPacket packet = new DatagramPacket(packetData, packetData.length, serverAddress, serverUdpPort);
             udpSocket.send(packet);
-
-            long count = sentPacketCounter.incrementAndGet();
-            if (count == 1 || count % 50 == 0) {
-                System.out.println("[VOICE-DEBUG:Client] Transmitted audio frame #" + count + " (seq=" + seq + ", token=" + voiceToken + ", len=" + packetData.length + " bytes) to " + serverAddress + ":" + serverUdpPort);
-            }
         } catch (Exception e) {
-            System.err.println("[VOICE-DEBUG:Client] Error transmitting voice frame: " + e.getMessage());
             logger.debug("Error transmitting voice frame: {}", e.getMessage());
         }
     }
@@ -188,11 +173,6 @@ public class VoiceClient {
                 byte[] payload = new byte[payloadLen];
                 bb.get(payload);
 
-                long count = recvPacketCounter.incrementAndGet();
-                if (count == 1 || count % 50 == 0) {
-                    System.out.println("[VOICE-DEBUG:Client] Received UDP audio packet #" + count + " (senderToken=" + senderToken + ", seq=" + seq + ", payloadLen=" + payloadLen + " bytes)");
-                }
-
                 String senderNick = tokenToNickname.get(senderToken);
                 if (senderNick != null && mutedNicknames.contains(senderNick.toLowerCase())) {
                     continue;
@@ -212,7 +192,6 @@ public class VoiceClient {
 
             } catch (IOException e) {
                 if (active.get()) {
-                    System.err.println("[VOICE-DEBUG:Client] UDP voice receive error: " + e.getMessage());
                     logger.debug("UDP voice receive error: {}", e.getMessage());
                 }
             }
