@@ -16,8 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Handles client UDP voice sending, receiving, and terminal speaking state notices.
- * Relies on AudioCapture for microphone recording and AudioPlayback for speaker output.
+ * UDP side of voice chat: sends mic frames, plays other people's audio and tracks who's talking.
  */
 public class VoiceClient {
 
@@ -40,12 +39,11 @@ public class VoiceClient {
     private Thread receiveThread;
     private ScheduledExecutorService speakingDetectorExecutor;
 
-    // Token to nickname mapping received from server VOICE_USERS updates
+    // from VOICE_USERS
     private final Map<Integer, String> tokenToNickname = new ConcurrentHashMap<>();
-    // Muted nicknames
+    // lower-cased nicknames
     private final Set<String> mutedNicknames = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
-    // Speaking indicator state tracking
     private final Map<Integer, Long> lastSpokenTimestamps = new ConcurrentHashMap<>();
     private final Set<Integer> activeSpeakers = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
@@ -69,9 +67,7 @@ public class VoiceClient {
         this.muLawEnabled = ConfigLoader.getBoolean("audio.mulaw.enabled", false);
     }
 
-    /**
-     * Initializes voice client with credentials received from server VOICE_READY.
-     */
+    // Called on VOICE_READY.
     public synchronized void start(int voiceToken, int serverUdpPort) {
         if (active.get() && this.voiceToken == voiceToken && this.serverUdpPort == serverUdpPort && udpSocket != null && !udpSocket.isClosed()) {
             return;
@@ -92,10 +88,9 @@ public class VoiceClient {
                     + ", target server=" + serverHost + " (" + serverAddress + "):" + serverUdpPort 
                     + ", localPort=" + udpSocket.getLocalPort());
 
-            // Send initial UDP "hello" packet so server learns client's UDP port: [4 bytes token][4 bytes seq 0]
+            // hello ([token][seq 0], no audio) lets the relay learn our UDP address
             sendHelloPacket();
 
-            // Initialize capture & playback components
             this.audioPlayback = new AudioPlayback();
             this.playbackThread = new Thread(audioPlayback, "client-voice-playback");
             this.playbackThread.setDaemon(true);
@@ -106,12 +101,11 @@ public class VoiceClient {
             this.captureThread.setDaemon(true);
             this.captureThread.start();
 
-            // Start UDP receiver thread
             this.receiveThread = new Thread(this::receiveLoop, "client-voice-receiver");
             this.receiveThread.setDaemon(true);
             this.receiveThread.start();
 
-            // Start speaking silence detector (checks every 250 ms for 1 second of silence)
+            // someone counts as stopped after 1s without packets
             this.speakingDetectorExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "speaking-detector");
                 t.setDaemon(true);
@@ -142,9 +136,6 @@ public class VoiceClient {
     private final java.util.concurrent.atomic.AtomicLong sentPacketCounter = new java.util.concurrent.atomic.AtomicLong(0);
     private final java.util.concurrent.atomic.AtomicLong recvPacketCounter = new java.util.concurrent.atomic.AtomicLong(0);
 
-    /**
-     * Sends an encoded 20 ms audio frame to the UDP VoiceRelay.
-     */
     private void sendAudioFrame(byte[] pcmBytes) {
         if (!active.get() || udpSocket == null || udpSocket.isClosed()) {
             return;
@@ -176,9 +167,6 @@ public class VoiceClient {
         }
     }
 
-    /**
-     * Receives forwarded audio packets from the server.
-     */
     private void receiveLoop() {
         byte[] receiveBuf = new byte[1024];
 
@@ -205,24 +193,21 @@ public class VoiceClient {
                     System.out.println("[VOICE-DEBUG:Client] Received UDP audio packet #" + count + " (senderToken=" + senderToken + ", seq=" + seq + ", payloadLen=" + payloadLen + " bytes)");
                 }
 
-                // Handle mute check
                 String senderNick = tokenToNickname.get(senderToken);
                 if (senderNick != null && mutedNicknames.contains(senderNick.toLowerCase())) {
                     continue;
                 }
 
-                // Decode MuLaw if applicable
+                // 160 bytes means the sender used µ-law, 320 is raw PCM
                 byte[] pcmData = payload;
                 if (payloadLen == 160) {
                     pcmData = MuLawCodec.decode(payload, 0, payloadLen);
                 }
 
-                // Pass to AudioPlayback
                 if (audioPlayback != null) {
                     audioPlayback.enqueueFrame(senderToken, seq, pcmData);
                 }
 
-                // Track speaking status
                 handleSpeakingNotice(senderToken);
 
             } catch (IOException e) {
@@ -269,9 +254,6 @@ public class VoiceClient {
         }
     }
 
-    /**
-     * Updates the local mapping of tokens to nicknames from server VOICE_USERS message.
-     */
     public void updateVoiceUsers(String voiceUsersStr) {
         tokenToNickname.clear();
         if (voiceUsersStr == null || voiceUsersStr.isBlank()) {

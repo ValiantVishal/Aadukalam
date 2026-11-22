@@ -9,8 +9,7 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 
 /**
- * Screen 1: Home Menu (Connect & Nickname Entry).
- * Prompts for server host, port, and guest nickname.
+ * First screen: server address and nickname.
  */
 public class HomePanel extends JPanel implements UiEventListener {
 
@@ -30,7 +29,6 @@ public class HomePanel extends JPanel implements UiEventListener {
         setLayout(new GridBagLayout());
         setBackground(UiTheme.BG_MAIN);
 
-        // Card Container
         JPanel card = new JPanel(new GridBagLayout());
         card.setBackground(UiTheme.BG_CARD);
         card.setBorder(UiTheme.createCardBorder());
@@ -43,7 +41,6 @@ public class HomePanel extends JPanel implements UiEventListener {
         gbc.gridy = 0;
         gbc.gridwidth = 2;
 
-        // Title
         JLabel titleLabel = new JLabel("🎲 Ludo Rooms", SwingConstants.CENTER);
         titleLabel.setFont(UiTheme.FONT_TITLE);
         titleLabel.setForeground(UiTheme.PRIMARY);
@@ -61,7 +58,6 @@ public class HomePanel extends JPanel implements UiEventListener {
         sep.setForeground(UiTheme.BORDER_COLOR);
         card.add(sep, gbc);
 
-        // Host Input
         gbc.gridy++;
         gbc.insets = new Insets(6, 12, 2, 12);
         JLabel hostLabel = new JLabel("Server Host / IP:");
@@ -76,7 +72,6 @@ public class HomePanel extends JPanel implements UiEventListener {
         hostField.setPreferredSize(new Dimension(380, 36));
         card.add(hostField, gbc);
 
-        // Port Input
         gbc.gridy++;
         JLabel portLabel = new JLabel("Server TCP Port:");
         portLabel.setFont(UiTheme.FONT_BODY_BOLD);
@@ -90,7 +85,6 @@ public class HomePanel extends JPanel implements UiEventListener {
         portField.setPreferredSize(new Dimension(380, 36));
         card.add(portField, gbc);
 
-        // Nickname Input
         gbc.gridy++;
         JLabel nickLabel = new JLabel("Guest Nickname (2–16 characters):");
         nickLabel.setFont(UiTheme.FONT_BODY_BOLD);
@@ -103,7 +97,6 @@ public class HomePanel extends JPanel implements UiEventListener {
         nicknameField.setPreferredSize(new Dimension(380, 36));
         card.add(nicknameField, gbc);
 
-        // Error message label (inline)
         gbc.gridy++;
         gbc.insets = new Insets(4, 12, 4, 12);
         errorLabel = new JLabel(" ");
@@ -111,7 +104,6 @@ public class HomePanel extends JPanel implements UiEventListener {
         errorLabel.setForeground(UiTheme.DANGER);
         card.add(errorLabel, gbc);
 
-        // Connect Button
         gbc.gridy++;
         gbc.insets = new Insets(8, 12, 6, 12);
         connectButton = new JButton("Connect to Server");
@@ -124,14 +116,13 @@ public class HomePanel extends JPanel implements UiEventListener {
         connectButton.addActionListener(e -> attemptConnect());
         card.add(connectButton, gbc);
 
-        // Status Label (spinner/waiting message)
         gbc.gridy++;
         statusLabel = new JLabel(" ", SwingConstants.CENTER);
         statusLabel.setFont(UiTheme.FONT_SMALL);
         statusLabel.setForeground(UiTheme.TEXT_MUTED);
         card.add(statusLabel, gbc);
 
-        // Enter key submits
+        // Enter in any field connects
         KeyAdapter enterSubmit = new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {

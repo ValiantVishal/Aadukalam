@@ -5,9 +5,6 @@ import javax.swing.border.Border;
 import java.awt.Color;
 import java.awt.Font;
 
-/**
- * Styling constants and helpers for the Ludo Rooms Swing GUI.
- */
 public final class UiTheme {
 
     private UiTheme() {

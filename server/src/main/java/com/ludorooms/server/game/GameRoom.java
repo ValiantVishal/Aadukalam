@@ -13,9 +13,7 @@ import java.util.concurrent.*;
 import java.util.stream.Collectors;
 
 /**
- * Manages an active Ludo match for a private room.
- * Handles player color assignments, turn rotation, dice rolls,
- * move validation, turn deadlines, and game-over state.
+ * One Ludo match in a room. The server is the source of truth for turns, dice and moves.
  */
 public class GameRoom {
 
@@ -68,9 +66,7 @@ public class GameRoom {
         return gameOver;
     }
 
-    /**
-     * Initializes player color assignments and broadcasts GAME_STARTED to all room members.
-     */
+    // Colors are handed out in join order, so only the first 4 members get to play.
     public synchronized void startMatch() {
         List<ClientHandler> members = room.getMembers();
         if (members.size() < 2) {
@@ -101,9 +97,6 @@ public class GameRoom {
         startTurn();
     }
 
-    /**
-     * Starts a turn for the player at currentTurnIndex.
-     */
     private synchronized void startTurn() {
         if (gameOver || players.isEmpty()) {
             return;
@@ -118,16 +111,12 @@ public class GameRoom {
 
         room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnDeadlineEpochMillis);
 
-        // Cancel any pending turn timeout and schedule new 20-second timer
         if (turnTimeoutFuture != null) {
             turnTimeoutFuture.cancel(false);
         }
         turnTimeoutFuture = timerExecutor.schedule(this::handleTurnTimeout, turnTimeoutSeconds, TimeUnit.SECONDS);
     }
 
-    /**
-     * Handles ROLL_DICE command from the active player.
-     */
     public synchronized void handleRoll(ClientHandler client) {
         if (gameOver) {
             client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game has already ended.");
@@ -168,18 +157,15 @@ public class GameRoom {
 
         if (currentLegalMoves.isEmpty()) {
             room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
-            // No legal moves available: automatically pass turn to next player
+            // nothing to move, pass the turn
             advanceTurn();
         } else {
             String movesCsv = currentLegalMoves.stream().map(Pawn::getId).collect(Collectors.joining(","));
             room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR + movesCsv);
-            // Wait for player to send MOVE_PAWN (even if exactly 1 legal move, for consistent UI flow)
+            // wait for MOVE_PAWN even when there's only one option
         }
     }
 
-    /**
-     * Handles MOVE_PAWN|<pawnId> command from the active player.
-     */
     public synchronized void handleMove(ClientHandler client, String pawnId) {
         if (gameOver) {
             client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game has already ended.");
@@ -213,9 +199,6 @@ public class GameRoom {
         executeMoveInternal(current, targetPawn);
     }
 
-    /**
-     * Executes pawn movement, broadcasts state updates, and routes next turn or win.
-     */
     private synchronized void executeMoveInternal(Player player, Pawn pawn) {
         if (turnTimeoutFuture != null) {
             turnTimeoutFuture.cancel(false);
@@ -239,18 +222,15 @@ public class GameRoom {
 
         if (result.isExtraTurn()) {
             if (lastRoll != 6) {
-                consecutiveSixes = 0; // Reset streak if extra turn was from capture/finish
+                consecutiveSixes = 0; // extra turn came from a capture/finish, not a 6
             }
             room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " earned an extra turn!");
-            startTurn(); // Same player rolls again
+            startTurn(); // same player goes again
         } else {
             advanceTurn();
         }
     }
 
-    /**
-     * Advances to the next player's turn in circular order.
-     */
     private synchronized void advanceTurn() {
         if (turnTimeoutFuture != null) {
             turnTimeoutFuture.cancel(false);
@@ -260,10 +240,7 @@ public class GameRoom {
         startTurn();
     }
 
-    /**
-     * Handles turn expiration (20s timeout).
-     * If the player hasn't rolled, auto-rolls. If moves exist, auto-picks the first legal move.
-     */
+    // Turn timer ran out: roll for them if needed, then play the first legal move.
     private synchronized void handleTurnTimeout() {
         if (gameOver || players.isEmpty()) {
             return;
@@ -274,7 +251,6 @@ public class GameRoom {
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Turn timed out for " + current.getNickname() + ".");
 
         if (!rollDoneThisTurn) {
-            // Auto-roll on timeout
             int roll = dice.roll();
             lastRoll = roll;
             rollDoneThisTurn = true;
@@ -297,16 +273,12 @@ public class GameRoom {
                 executeMoveInternal(current, currentLegalMoves.get(0));
             }
         } else if (!currentLegalMoves.isEmpty()) {
-            // Auto-pick first legal move
             executeMoveInternal(current, currentLegalMoves.get(0));
         } else {
             advanceTurn();
         }
     }
 
-    /**
-     * Handles player leaving or disconnecting during an active game.
-     */
     public synchronized void handlePlayerLeft(String nickname) {
         if (gameOver || players.isEmpty()) {
             return;

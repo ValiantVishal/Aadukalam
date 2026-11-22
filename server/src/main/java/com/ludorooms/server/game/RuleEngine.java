@@ -7,15 +7,10 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Pure rule evaluation engine for Ludo.
- * Implements movement, yard exits, exact-roll finishes, safe cells, captures,
- * extra-turn rewards, and win conditions.
+ * Ludo rules only, no networking or timers, so it's easy to unit test.
  */
 public class RuleEngine {
 
-    /**
-     * Result of executing a legal move on a pawn.
-     */
     public static class MoveResult {
         private final Pawn movedPawn;
         private final int oldSteps;
@@ -58,9 +53,6 @@ public class RuleEngine {
         }
     }
 
-    /**
-     * Determines all legal pawns the player can move given the current roll.
-     */
     public List<Pawn> getLegalMoves(Player player, int roll, List<Player> allPlayers) {
         if (player == null || roll < 1 || roll > 6) {
             return Collections.emptyList();
@@ -75,33 +67,25 @@ public class RuleEngine {
         return legalPawns;
     }
 
-    /**
-     * Checks if moving a specific pawn by the rolled amount is a valid move.
-     */
     public boolean isMoveLegal(Player player, Pawn pawn, int roll) {
         if (pawn == null || roll < 1 || roll > 6) {
             return false;
         }
 
-        // Already finished pawns cannot move
         if (pawn.isFinished()) {
             return false;
         }
 
-        // Pawns in yard require an exact roll of 6 to enter the track
+        // need a 6 to leave the yard
         if (pawn.isInYard()) {
             return roll == 6;
         }
 
-        // Exact roll required to reach or enter the finish square (steps 58)
+        // can't overshoot the finish
         int targetSteps = pawn.getSteps() + roll;
         return targetSteps <= BoardGeometry.STEPS_TO_FINISH;
     }
 
-    /**
-     * Executes a move on the target pawn, evaluates captures, updates steps,
-     * and calculates extra turn and win conditions.
-     */
     public MoveResult applyMove(Player player, Pawn pawn, int roll, List<Player> allPlayers) {
         if (!isMoveLegal(player, pawn, roll)) {
             throw new IllegalArgumentException("Illegal move for pawn " + (pawn != null ? pawn.getId() : "null") + " with roll " + roll);
@@ -111,7 +95,7 @@ public class RuleEngine {
         int newSteps;
 
         if (pawn.isInYard()) {
-            // Roll 6 brings pawn out of yard to start cell (steps = 1)
+            // leaving the yard always lands on the start cell
             newSteps = 1;
         } else {
             newSteps = oldSteps + roll;
@@ -121,11 +105,10 @@ public class RuleEngine {
 
         List<Pawn> captured = new ArrayList<>();
 
-        // Capture check applies only on shared track cells (1..51)
+        // captures only happen on the shared track
         if (pawn.isOnTrack()) {
             int trackIndex = pawn.getAbsoluteTrackIndex();
 
-            // Safe cells prevent any captures
             if (!BoardGeometry.isSafeCell(trackIndex) && allPlayers != null) {
                 for (Player opponent : allPlayers) {
                     if (opponent.equals(player)) {
@@ -133,7 +116,7 @@ public class RuleEngine {
                     }
                     for (Pawn oppPawn : opponent.getPawns()) {
                         if (oppPawn.isOnTrack() && oppPawn.getAbsoluteTrackIndex() == trackIndex) {
-                            // Capture opponent pawn! Return to yard (steps = 0)
+                            // send it back to the yard
                             oppPawn.setSteps(0);
                             captured.add(oppPawn);
                         }
@@ -142,10 +125,7 @@ public class RuleEngine {
             }
         }
 
-        // An extra turn is granted if:
-        // 1. Rolled a 6
-        // 2. Captured at least one opponent pawn
-        // 3. Reached the finish cell (newSteps == 58)
+        // extra turn for a 6, a capture, or getting a pawn home
         boolean extraTurn = (roll == 6) || !captured.isEmpty() || (newSteps == BoardGeometry.STEPS_TO_FINISH);
         boolean gameWon = player.hasWon();
 

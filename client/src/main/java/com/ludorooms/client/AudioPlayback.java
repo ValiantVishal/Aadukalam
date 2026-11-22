@@ -11,8 +11,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Handles audio playback, jitter buffering, packet ordering, and multi-speaker mixing.
- * Sums 16-bit PCM samples with clipping protection (-32768 to 32767) to prevent audio distortion.
+ * Plays incoming voice. Each speaker gets a small jitter buffer and every 20ms we
+ * take one frame from each speaker and sum them (clamped to 16-bit).
  */
 public class AudioPlayback implements Runnable {
 
@@ -25,7 +25,6 @@ public class AudioPlayback implements Runnable {
     private final AtomicBoolean deafened = new AtomicBoolean(false);
     private final Set<Integer> mutedTokens = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
-    // Per-speaker incoming frame queue & sequence tracker
     private final Map<Integer, SpeakerStream> speakerStreams = new ConcurrentHashMap<>();
 
     private SourceDataLine sourceLine;
@@ -89,9 +88,6 @@ public class AudioPlayback implements Runnable {
 
     private final java.util.concurrent.atomic.AtomicLong enqueuedCounter = new java.util.concurrent.atomic.AtomicLong(0);
 
-    /**
-     * Enqueues an incoming audio frame for a given speaker token with sequence ordering check.
-     */
     public void enqueueFrame(int token, int seq, byte[] pcmFrame) {
         if (deafened.get()) {
             System.out.println("[VOICE-DEBUG:Client] AudioPlayback dropped packet: client is deafened");
@@ -104,7 +100,7 @@ public class AudioPlayback implements Runnable {
 
         SpeakerStream stream = speakerStreams.computeIfAbsent(token, k -> new SpeakerStream());
 
-        // Drop out-of-order or duplicate packets
+        // drop late or duplicate packets (a big backwards jump means the sender restarted, so let it through)
         if (stream.highestSeq != -1 && seq <= stream.highestSeq && (stream.highestSeq - seq < 10000)) {
             System.out.println("[VOICE-DEBUG:Client] AudioPlayback DROPPED packet (too late): token=" + token + ", seq=" + seq + " <= highestSeq=" + stream.highestSeq);
             return;
@@ -118,7 +114,7 @@ public class AudioPlayback implements Runnable {
             System.out.println("[VOICE-DEBUG:Client] AudioPlayback enqueued frame #" + eqCount + " (token=" + token + ", seq=" + seq + ", qSize=" + stream.frameQueue.size() + ", buffering=" + stream.buffering + ")");
         }
 
-        // Keep buffer bounded (drop oldest if growing beyond ~200 ms)
+        // cap at ~200ms, drop the oldest
         while (stream.frameQueue.size() > 10) {
             stream.frameQueue.poll();
         }
@@ -158,7 +154,7 @@ public class AudioPlayback implements Runnable {
 
                     SpeakerStream stream = entry.getValue();
 
-                    // Jitter buffer initial buffering phase
+                    // wait for a few frames before playing a speaker
                     if (stream.buffering) {
                         if (stream.frameQueue.size() >= JITTER_BUFFER_TARGET_FRAMES) {
                             stream.buffering = false;
@@ -176,13 +172,13 @@ public class AudioPlayback implements Runnable {
                             sampleSum[i] += sample;
                         }
                     } else {
-                        // Queue starved; re-enable buffering
+                        // ran dry, buffer up again
                         stream.buffering = true;
                     }
                 }
 
                 if (hasAudio) {
-                    // Clip-protect summed samples into 16-bit signed PCM
+                    // clamp to 16-bit
                     for (int i = 0; i < SAMPLES_PER_FRAME; i++) {
                         int mixed = Math.max(-32768, Math.min(32767, sampleSum[i]));
                         int pcmIndex = i * 2;
@@ -195,13 +191,13 @@ public class AudioPlayback implements Runnable {
                         System.out.println("[VOICE-DEBUG:Client] AudioPlayback wrote frame #" + w + " (320 bytes) to speaker SourceDataLine");
                     }
                 } else {
-                    // Clean streams idle for more than 2 seconds
+                    // forget speakers that have been quiet for 2s
                     long now = System.currentTimeMillis();
                     speakerStreams.entrySet().removeIf(e -> e.getValue().frameQueue.isEmpty() 
                             && (now - e.getValue().lastFrameTime > 2000));
                 }
 
-                // Maintain 20 ms cadence
+                // one frame every 20ms
                 long elapsed = System.currentTimeMillis() - frameStartTime;
                 long sleepTime = 20 - elapsed;
                 if (sleepTime > 0) {

@@ -3,21 +3,20 @@ package com.ludorooms.client;
 import com.ludorooms.shared.Protocol;
 
 /**
- * Parses user terminal input into either local client actions (voice toggle, mute, deafen)
- * or wire protocol messages to send to the server.
+ * CLI input. Voice commands are handled locally, everything else becomes a protocol line.
  */
 public class CommandParser {
 
     public enum ActionType {
-        WIRE_SEND,  // Needs to be sent to server over TCP
-        TALK,       // Enable push-to-talk mic
-        STOP,       // Disable push-to-talk mic
-        MUTE,       // Mute a specific user locally
-        UNMUTE,     // Unmute a specific user locally
-        DEAFEN,     // Toggle deafen locally
-        HELP,       // Show local help
-        QUIT,       // Exit application
-        NONE        // No action / empty line
+        WIRE_SEND, // send wireMessage to the server
+        TALK,
+        STOP,
+        MUTE,
+        UNMUTE,
+        DEAFEN,
+        HELP,
+        QUIT,
+        NONE
     }
 
     public static class ParseResult {
@@ -44,12 +43,6 @@ public class CommandParser {
         }
     }
 
-    /**
-     * Parses terminal user input string.
-     *
-     * @param input line typed by user
-     * @return ParseResult containing the identified action and wire message
-     */
     public ParseResult parseInput(String input) {
         if (input == null || input.isBlank()) {
             return new ParseResult(ActionType.NONE, null, null);
@@ -57,12 +50,11 @@ public class CommandParser {
 
         String trimmed = input.trim();
 
-        // Any line not starting with '/' is treated as text chat
+        // anything without a leading slash is chat
         if (!trimmed.startsWith("/")) {
             return new ParseResult(ActionType.WIRE_SEND, Protocol.CMD_CHAT + Protocol.SEPARATOR + trimmed, null);
         }
 
-        // Parse slash command
         String commandStr = trimmed.substring(1);
         String[] parts = commandStr.split("\\s+", 2);
         String command = parts[0].toLowerCase();
@@ -140,9 +132,6 @@ public class CommandParser {
         }
     }
 
-    /**
-     * Displays available terminal commands.
-     */
     public static void printHelp() {
         System.out.println("""
                 ==================================================

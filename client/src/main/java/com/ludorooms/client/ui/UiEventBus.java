@@ -9,8 +9,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /**
- * Thread-safe event bus that bridges background network and audio threads to the
- * Swing Event Dispatch Thread (EDT) using SwingUtilities.invokeLater.
+ * Hands events from the network/audio threads to listeners on the EDT.
  */
 public class UiEventBus {
 
@@ -31,11 +30,7 @@ public class UiEventBus {
         listeners.clear();
     }
 
-    /**
-     * Dispatches an event action to all registered listeners safely on the Swing EDT.
-     *
-     * @param action event callback action to execute on each listener
-     */
+    // runs inline if we're already on the EDT
     public void post(Consumer<UiEventListener> action) {
         if (action == null || listeners.isEmpty()) {
             return;

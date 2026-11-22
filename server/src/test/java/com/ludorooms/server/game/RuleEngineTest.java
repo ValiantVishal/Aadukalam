@@ -10,9 +10,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Unit tests verifying pure Ludo rules in RuleEngine.
- */
 public class RuleEngineTest {
 
     private RuleEngine ruleEngine;

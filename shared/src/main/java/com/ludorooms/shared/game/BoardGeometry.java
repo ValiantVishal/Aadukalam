@@ -4,19 +4,15 @@ import java.awt.geom.Point2D;
 import java.util.*;
 
 /**
- * Defines the standard 15x15 Ludo board geometry, cell numbering,
- * start offsets, safe cells, and home columns.
+ * 15x15 board layout shared by the server rules and the client renderer.
  *
- * Cell numbering scheme:
- * - steps = 0: In Yard (waiting)
- * - steps = 1..51: On the 52-cell shared outer track.
- *     Absolute track index = (color.startOffset + (steps - 1)) % 52
- * - steps = 52..57: Color-specific Home Column (6 cells leading into center)
- * - steps = 58: Finished! (In the center triangle)
+ * Pawn steps:
+ *   0       in the yard
+ *   1..51   on the shared track, cell = (color.startOffset + steps - 1) % 52
+ *   52..57  the color's home column
+ *   58      finished
  *
- * Safe cells (cannot be captured on):
- * - The 4 start cells: RED (0), GREEN (13), YELLOW (26), BLUE (39)
- * - The 4 star cells: RED star (8), GREEN star (21), YELLOW star (34), BLUE star (47)
+ * Safe cells: the four start cells (0, 13, 26, 39) and the four stars (8, 21, 34, 47).
  */
 public final class BoardGeometry {
 
@@ -42,7 +38,7 @@ public final class BoardGeometry {
     public static final Map<PlayerColor, Point2D.Float> FINISH_POSITIONS = new EnumMap<>(PlayerColor.class);
 
     static {
-        // --- 52 Track Cells ---
+        // track cells 0..51, clockwise from red's start
         // Top-left arm moving right
         TRACK_COORDINATES[0] = new Point2D.Float(1, 6); // RED start
         TRACK_COORDINATES[1] = new Point2D.Float(2, 6);
@@ -119,7 +115,7 @@ public final class BoardGeometry {
         TRACK_COORDINATES[50] = new Point2D.Float(0, 7);
         TRACK_COORDINATES[51] = new Point2D.Float(0, 6);
 
-        // --- Home Columns (Steps 52 to 57) ---
+        // home columns, steps 52..57
         HOME_COLUMNS.put(PlayerColor.RED, new Point2D.Float[]{
                 new Point2D.Float(1, 7), new Point2D.Float(2, 7), new Point2D.Float(3, 7),
                 new Point2D.Float(4, 7), new Point2D.Float(5, 7), new Point2D.Float(6, 7)
@@ -137,7 +133,7 @@ public final class BoardGeometry {
                 new Point2D.Float(7, 10), new Point2D.Float(7, 9), new Point2D.Float(7, 8)
         });
 
-        // --- Yard Positions (4 pawn spots per yard) ---
+        // yard spots, 4 per color
         YARD_POSITIONS.put(PlayerColor.RED, new Point2D.Float[]{
                 new Point2D.Float(1.5f, 1.5f), new Point2D.Float(3.5f, 1.5f),
                 new Point2D.Float(1.5f, 3.5f), new Point2D.Float(3.5f, 3.5f)
@@ -155,7 +151,7 @@ public final class BoardGeometry {
                 new Point2D.Float(1.5f, 12.5f), new Point2D.Float(3.5f, 12.5f)
         });
 
-        // --- Finish Positions (Center Home) ---
+        // finished pawns sit in their color's center triangle
         FINISH_POSITIONS.put(PlayerColor.RED, new Point2D.Float(6.7f, 7.0f));
         FINISH_POSITIONS.put(PlayerColor.GREEN, new Point2D.Float(7.0f, 6.7f));
         FINISH_POSITIONS.put(PlayerColor.YELLOW, new Point2D.Float(7.3f, 7.0f));
@@ -165,9 +161,6 @@ public final class BoardGeometry {
     private BoardGeometry() {
     }
 
-    /**
-     * Converts a pawn's steps (1..51) to its absolute track index on the 52-cell track.
-     */
     public static int getAbsoluteTrackIndex(PlayerColor color, int steps) {
         if (steps < 1 || steps > 51) {
             throw new IllegalArgumentException("Steps must be between 1 and 51 for outer track index, got: " + steps);
@@ -175,16 +168,11 @@ public final class BoardGeometry {
         return (color.getStartOffset() + (steps - 1)) % TRACK_CELL_COUNT;
     }
 
-    /**
-     * Checks if an absolute track index is a safe cell.
-     */
     public static boolean isSafeCell(int trackIndex) {
         return SAFE_CELLS.contains(trackIndex);
     }
 
-    /**
-     * Gets the grid coordinates (x, y in range 0..14) for a pawn given its color, pawn index (0..3), and steps.
-     */
+    // Grid position (0..14, can be fractional) used to draw a pawn.
     public static Point2D.Float getCoordinates(PlayerColor color, int pawnIndex, int steps) {
         if (steps <= 0) {
             Point2D.Float[] yardSpots = YARD_POSITIONS.get(color);

@@ -11,7 +11,7 @@
     <packaging>pom</packaging>
 
     <name>Ludo Rooms Parent</name>
-    <description>Terminal-based multiplayer private room chat and voice app</description>
+    <description>Private Ludo rooms with text and voice chat</description>
 
     <modules>
         <module>shared</module>

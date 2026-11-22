@@ -17,9 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
- * Custom Swing component that renders a crisp, modern 15x15 Ludo board using Graphics2D.
- * Displays yards, track cells, safe cells, home columns, finish center, and active pawns.
- * Movable pawns are highlighted with a glowing gold/emerald ring and respond to clicks.
+ * Draws the 15x15 board and the pawns. Movable pawns get a gold ring and can be clicked.
  */
 public class GameBoardPanel extends JPanel {
 
@@ -28,8 +26,8 @@ public class GameBoardPanel extends JPanel {
         public final PlayerColor color;
         public final int pawnIndex;
         public int steps;
-        public float animX; // Current animated grid X
-        public float animY; // Current animated grid Y
+        public float animX; // where it's drawn right now (grid units)
+        public float animY;
         public float targetX;
         public float targetY;
 
@@ -52,7 +50,7 @@ public class GameBoardPanel extends JPanel {
     private String hoveredPawnId = null;
     private javax.swing.Timer animTimer;
 
-    // Board rendering measurements
+    // recomputed on every paint
     private float boardOriginX;
     private float boardOriginY;
     private float boardSize;
@@ -92,7 +90,7 @@ public class GameBoardPanel extends JPanel {
     private void initAnimationTimer() {
         animTimer = new javax.swing.Timer(16, e -> {
             boolean stillMoving = false;
-            float stepSpeed = 0.25f; // Interpolation factor per frame
+            float stepSpeed = 0.25f; // ease 25% of the way each frame
 
             for (PawnState p : pawns.values()) {
                 float dx = p.targetX - p.animX;
@@ -120,9 +118,6 @@ public class GameBoardPanel extends JPanel {
         this.pawnClickListener = listener;
     }
 
-    /**
-     * Initializes pawns for all assigned player colors.
-     */
     public void setupGame(Map<String, PlayerColor> playerColors) {
         pawns.clear();
         validPawnIds.clear();
@@ -138,9 +133,6 @@ public class GameBoardPanel extends JPanel {
         repaint();
     }
 
-    /**
-     * Sets the set of movable pawns to highlight.
-     */
     public void setValidMoves(List<String> validIds) {
         validPawnIds.clear();
         if (validIds != null) {
@@ -149,9 +141,6 @@ public class GameBoardPanel extends JPanel {
         repaint();
     }
 
-    /**
-     * Updates a pawn's steps and animates its movement to the new cell.
-     */
     public void updatePawnPosition(String pawnId, int newSteps) {
         PawnState p = pawns.get(pawnId);
         if (p != null) {
@@ -167,9 +156,6 @@ public class GameBoardPanel extends JPanel {
         repaint();
     }
 
-    /**
-     * Resets a captured pawn back to the yard.
-     */
     public void capturePawn(String capturedPawnId) {
         updatePawnPosition(capturedPawnId, 0);
     }
@@ -181,9 +167,6 @@ public class GameBoardPanel extends JPanel {
         repaint();
     }
 
-    // ==========================================
-    // MOUSE INTERACTION
-    // ==========================================
 
     private void handleMouseMove(Point pt) {
         String found = findValidPawnAt(pt);
@@ -197,7 +180,7 @@ public class GameBoardPanel extends JPanel {
     private void handleMouseClick(Point pt) {
         String clickedPawnId = findValidPawnAt(pt);
         if (clickedPawnId != null && pawnClickListener != null) {
-            // Clear highlights immediately to prevent double-submits
+            // clear highlights right away so it can't be clicked twice
             validPawnIds.clear();
             hoveredPawnId = null;
             setCursor(Cursor.getDefaultCursor());
@@ -213,7 +196,6 @@ public class GameBoardPanel extends JPanel {
 
         float radius = cellSize * 0.42f;
 
-        // Check valid pawns
         for (String id : validPawnIds) {
             PawnState p = pawns.get(id);
             if (p != null) {
@@ -228,9 +210,6 @@ public class GameBoardPanel extends JPanel {
         return null;
     }
 
-    // ==========================================
-    // DRAWING LOGIC (Graphics2D)
-    // ==========================================
 
     @Override
     protected void paintComponent(Graphics g) {
@@ -253,34 +232,26 @@ public class GameBoardPanel extends JPanel {
         boardOriginX = (w - boardSize) / 2f;
         boardOriginY = (h - boardSize) / 2f;
 
-        // 1. Board Background and Shadow
         g2.setColor(new Color(226, 232, 240));
         g2.fill(new RoundRectangle2D.Float(boardOriginX - 4, boardOriginY - 4, boardSize + 8, boardSize + 8, 16, 16));
         g2.setColor(Color.WHITE);
         g2.fill(new RoundRectangle2D.Float(boardOriginX, boardOriginY, boardSize, boardSize, 12, 12));
 
-        // 2. Yards (4 corners)
         drawYard(g2, 0, 0, PlayerColor.RED);
         drawYard(g2, 9, 0, PlayerColor.GREEN);
         drawYard(g2, 9, 9, PlayerColor.YELLOW);
         drawYard(g2, 0, 9, PlayerColor.BLUE);
 
-        // 3. Track Cells (52 outer cells)
         drawTrackCells(g2);
 
-        // 4. Home Columns
         drawHomeColumns(g2);
 
-        // 5. Center Finish Triangles
         drawCenterFinish(g2);
 
-        // 6. Grid Lines (Subtle)
         drawGridLines(g2);
 
-        // 7. Safe Cell Star Glyphs
         drawSafeStars(g2);
 
-        // 8. Pawns
         drawPawns(g2);
 
         g2.dispose();
@@ -293,17 +264,14 @@ public class GameBoardPanel extends JPanel {
 
         Color baseColor = getColor(color);
 
-        // Colored yard base
         g2.setColor(baseColor);
         g2.fillRect((int) x, (int) y, (int) size, (int) size);
 
-        // Inner white rounded container for pawns
         float margin = cellSize * 0.9f;
         float innerSize = size - (margin * 2);
         g2.setColor(Color.WHITE);
         g2.fill(new RoundRectangle2D.Float(x + margin, y + margin, innerSize, innerSize, 20, 20));
 
-        // 4 Circular pawn base depressions
         Point2D.Float[] spots = BoardGeometry.YARD_POSITIONS.get(color);
         for (Point2D.Float spot : spots) {
             float spotCenterX = boardOriginX + spot.x * cellSize + cellSize / 2f;
@@ -324,7 +292,7 @@ public class GameBoardPanel extends JPanel {
             float cx = boardOriginX + pt.x * cellSize;
             float cy = boardOriginY + pt.y * cellSize;
 
-            // Start cells get player color fill
+            // start cells are filled with their color
             if (i == 0) {
                 g2.setColor(getColor(PlayerColor.RED));
                 g2.fillRect((int) cx, (int) cy, (int) cellSize, (int) cellSize);
@@ -400,7 +368,6 @@ public class GameBoardPanel extends JPanel {
         g2.setColor(getColor(PlayerColor.BLUE));
         g2.fill(blueTri);
 
-        // Golden center circle
         float cr = cellSize * 0.45f;
         g2.setColor(new Color(254, 240, 138));
         g2.fill(new Ellipse2D.Float(midX - cr, midY - cr, cr * 2, cr * 2));
@@ -408,7 +375,6 @@ public class GameBoardPanel extends JPanel {
         g2.setStroke(new BasicStroke(1.5f));
         g2.draw(new Ellipse2D.Float(midX - cr, midY - cr, cr * 2, cr * 2));
 
-        // Trophy / Star in center
         g2.setFont(new Font("Segoe UI Emoji", Font.BOLD, (int) (cellSize * 0.45f)));
         drawCenteredString(g2, "⭐", midX, midY, new Color(180, 83, 9));
     }
@@ -417,7 +383,6 @@ public class GameBoardPanel extends JPanel {
         g2.setColor(new Color(203, 213, 225));
         g2.setStroke(new BasicStroke(1.0f));
 
-        // Draw track cell borders
         for (int i = 0; i < BoardGeometry.TRACK_CELL_COUNT; i++) {
             Point2D.Float pt = BoardGeometry.TRACK_COORDINATES[i];
             float cx = boardOriginX + pt.x * cellSize;
@@ -425,7 +390,6 @@ public class GameBoardPanel extends JPanel {
             g2.drawRect((int) cx, (int) cy, (int) cellSize, (int) cellSize);
         }
 
-        // Draw home column borders
         for (PlayerColor color : PlayerColor.values()) {
             Point2D.Float[] col = BoardGeometry.HOME_COLUMNS.get(color);
             for (Point2D.Float pt : col) {
@@ -435,7 +399,6 @@ public class GameBoardPanel extends JPanel {
             }
         }
 
-        // Outer borders for yards
         g2.setColor(new Color(148, 163, 184));
         g2.setStroke(new BasicStroke(1.5f));
         g2.drawRect((int) boardOriginX, (int) boardOriginY, (int) (6 * cellSize), (int) (6 * cellSize));
@@ -447,7 +410,7 @@ public class GameBoardPanel extends JPanel {
 
     private void drawSafeStars(Graphics2D g2) {
         for (int safeIndex : BoardGeometry.SAFE_CELLS) {
-            // Start cells have their own colored fill, star cells have a prominent star
+            // white star on the colored start cells, gold on the others
             Point2D.Float pt = BoardGeometry.TRACK_COORDINATES[safeIndex];
             float cx = boardOriginX + pt.x * cellSize + cellSize / 2f;
             float cy = boardOriginY + pt.y * cellSize + cellSize / 2f;
@@ -468,7 +431,7 @@ public class GameBoardPanel extends JPanel {
             return;
         }
 
-        // Group pawns by their current cell coordinates to offset overlapping pawns
+        // fan out pawns that share a cell
         Map<String, List<PawnState>> cellGroups = new HashMap<>();
         for (PawnState p : pawns.values()) {
             String key = Math.round(p.animX * 10) + "_" + Math.round(p.animY * 10);
@@ -482,7 +445,6 @@ public class GameBoardPanel extends JPanel {
                 float px = boardOriginX + p.animX * cellSize + cellSize / 2f;
                 float py = boardOriginY + p.animY * cellSize + cellSize / 2f;
 
-                // If multiple pawns share a cell, offset them slightly in a small circle
                 if (count > 1 && p.steps > 0) {
                     double angle = (2 * Math.PI / count) * i;
                     float offsetR = cellSize * 0.22f;
@@ -506,36 +468,30 @@ public class GameBoardPanel extends JPanel {
 
         Color pawnColor = getColor(p.color);
 
-        // 1. Highlight ring for valid moves
+        // gold ring = movable
         if (isValid) {
             g2.setStroke(new BasicStroke(isHovered ? 4.0f : 3.0f));
-            g2.setColor(new Color(251, 191, 36, isHovered ? 255 : 200)); // Glowing gold ring
+            g2.setColor(new Color(251, 191, 36, isHovered ? 255 : 200));
             float ringRadius = radius + 6.0f;
             g2.draw(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
 
-            // Semi-transparent halo
             g2.setColor(new Color(251, 191, 36, 60));
             g2.fill(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
         }
 
-        // 2. Drop Shadow
         g2.setColor(new Color(0, 0, 0, 45));
         g2.fill(new Ellipse2D.Float(px - radius + 2, py - radius + 3, radius * 2, radius * 2));
 
-        // 3. Pawn Outer Rim (White border)
         g2.setColor(Color.WHITE);
         g2.fill(new Ellipse2D.Float(px - radius, py - radius, radius * 2, radius * 2));
 
-        // 4. Pawn Inner Color
         float innerRadius = radius - 2.5f;
         g2.setColor(pawnColor);
         g2.fill(new Ellipse2D.Float(px - innerRadius, py - innerRadius, innerRadius * 2, innerRadius * 2));
 
-        // 5. Specular Highlight (3D feel)
         g2.setColor(new Color(255, 255, 255, 110));
         g2.fill(new Ellipse2D.Float(px - innerRadius + 2, py - innerRadius + 2, innerRadius * 1.1f, innerRadius * 0.7f));
 
-        // 6. Pawn Number (1..4)
         g2.setFont(new Font("Segoe UI", Font.BOLD, (int) (radius * 0.95f)));
         drawCenteredString(g2, String.valueOf(p.pawnIndex + 1), px, py + 1, Color.WHITE);
     }

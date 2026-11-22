@@ -8,8 +8,7 @@ import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 
 /**
- * Displays the current player's turn, color badge, and a real-time countdown timer
- * driven by javax.swing.Timer tracking the turn deadline.
+ * Whose turn it is, and a countdown to the server's turn deadline.
  */
 public class TurnIndicatorPanel extends JPanel {
 
@@ -25,7 +24,6 @@ public class TurnIndicatorPanel extends JPanel {
         setBackground(UiTheme.BG_CARD);
         setBorder(UiTheme.createCardBorder());
 
-        // Top Row: Color badge + Turn Name
         JPanel topRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         topRow.setOpaque(false);
 
@@ -57,7 +55,6 @@ public class TurnIndicatorPanel extends JPanel {
 
         add(topRow, BorderLayout.WEST);
 
-        // Right / Countdown Timer
         countdownLabel = new JLabel("⏱️ 20s", SwingConstants.RIGHT);
         countdownLabel.setFont(UiTheme.FONT_BODY_BOLD);
         countdownLabel.setForeground(UiTheme.PRIMARY);

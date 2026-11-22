@@ -14,21 +14,17 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Screen 6: Active Ludo Game Screen.
- * Hosts the Graphics2D game board, turn indicator, dice panel, player scores,
- * plus docked room chat and UDP voice controls.
+ * In-game screen: board, dice, turn timer and players, plus chat and voice.
  */
 public class GamePanel extends JPanel implements UiEventListener {
 
     private final MainFrame mainFrame;
 
-    // Sub-panels
     private final GameBoardPanel gameBoardPanel;
     private final TurnIndicatorPanel turnIndicatorPanel;
     private final DicePanel dicePanel;
     private final PlayerListPanel playerListPanel;
 
-    // Voice & Chat Controls
     private final JToggleButton micToggleButton;
     private final JToggleButton deafenToggleButton;
     private final JLabel voiceStatusLabel;
@@ -36,11 +32,9 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final JTextField chatInputField;
     private final JButton sendChatButton;
 
-    // Top Header
     private final JLabel roomCodeLabel;
     private final JButton leaveButton;
 
-    // Game state tracking
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
 
@@ -50,9 +44,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         setBackground(UiTheme.BG_MAIN);
         setBorder(new EmptyBorder(10, 12, 10, 12));
 
-        // ==========================================
-        // 1. TOP HEADER BAR
-        // ==========================================
         JPanel headerPanel = new JPanel(new BorderLayout());
         headerPanel.setBackground(UiTheme.BG_CARD);
         headerPanel.setBorder(BorderFactory.createCompoundBorder(
@@ -88,23 +79,18 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         add(headerPanel, BorderLayout.NORTH);
 
-        // ==========================================
-        // 2. MAIN CENTER + RIGHT SIDEBAR SPLIT
-        // ==========================================
         JPanel mainContent = new JPanel(new BorderLayout(10, 0));
         mainContent.setOpaque(false);
 
-        // Center: Game Board
         gameBoardPanel = new GameBoardPanel();
         gameBoardPanel.setOnPawnClickListener(this::handlePawnClicked);
         mainContent.add(gameBoardPanel, BorderLayout.CENTER);
 
-        // Right Sidebar: Controls, Players, Voice, Chat
+        // sidebar: turn, dice, players, voice, chat
         JPanel sidebar = new JPanel(new BorderLayout(0, 8));
         sidebar.setOpaque(false);
         sidebar.setPreferredSize(new Dimension(320, 600));
 
-        // Top Sidebar: Turn Indicator + Dice Panel
         JPanel topSidebar = new JPanel(new BorderLayout(0, 8));
         topSidebar.setOpaque(false);
 
@@ -116,16 +102,13 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         sidebar.add(topSidebar, BorderLayout.NORTH);
 
-        // Middle Sidebar: Player List & Score
         playerListPanel = new PlayerListPanel(mainFrame);
         sidebar.add(playerListPanel, BorderLayout.CENTER);
 
-        // Bottom Sidebar: Voice Controls & Chat
         JPanel bottomSidebar = new JPanel(new BorderLayout(0, 6));
         bottomSidebar.setOpaque(false);
         bottomSidebar.setPreferredSize(new Dimension(320, 260));
 
-        // Voice Bar
         JPanel voiceBar = new JPanel(new BorderLayout(6, 4));
         voiceBar.setBackground(UiTheme.BG_CARD);
         voiceBar.setBorder(BorderFactory.createCompoundBorder(
@@ -163,7 +146,6 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         bottomSidebar.add(voiceBar, BorderLayout.NORTH);
 
-        // Chat Box
         JPanel chatBox = new JPanel(new BorderLayout(0, 4));
         chatBox.setBackground(UiTheme.BG_CARD);
         chatBox.setBorder(BorderFactory.createCompoundBorder(
@@ -181,7 +163,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatScroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
         chatBox.add(chatScroll, BorderLayout.CENTER);
 
-        // Chat Input Row
         JPanel inputRow = new JPanel(new BorderLayout(4, 0));
         inputRow.setOpaque(false);
 
@@ -307,9 +288,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
     }
 
-    // ==========================================
-    // UiEventListener Callbacks
-    // ==========================================
 
     @Override
     public void onGameStarted(Map<String, PlayerColor> colors) {
@@ -342,7 +320,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         pawnSteps.put(pawnId, newSteps);
         gameBoardPanel.updatePawnPosition(pawnId, newSteps);
 
-        // Recalculate finished pawns per player
+        // recount finished pawns for the score column
         for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
             PlayerColor color = entry.getValue();
             int finished = 0;

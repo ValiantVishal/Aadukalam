@@ -17,8 +17,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Map;
 
 /**
- * Handles communication for a single connected client.
- * Runs on a dedicated Java 21 Virtual Thread.
+ * One per TCP connection, runs on its own virtual thread.
  */
 public class ClientHandler implements Runnable {
 
@@ -88,10 +87,7 @@ public class ClientHandler implements Runnable {
         }
     }
 
-    /**
-     * Parses and dispatches incoming protocol command lines.
-     * Format: COMMAND|ARG1|ARG2...
-     */
+    // Lines look like COMMAND|arg1|arg2
     private void processCommandLine(String line) {
         if (line.isEmpty()) {
             return;
@@ -123,9 +119,6 @@ public class ClientHandler implements Runnable {
         }
     }
 
-    /**
-     * Handles NICK|<nickname> command.
-     */
     private synchronized void handleNick(String[] parts) {
         if (parts.length < 2) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Usage: NICK|<nickname>");
@@ -139,13 +132,12 @@ public class ClientHandler implements Runnable {
             return;
         }
 
-        // Check nickname uniqueness on server
         if (nicknameMap.putIfAbsent(targetNick, this) != null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Nickname '" + targetNick + "' is already taken.");
             return;
         }
 
-        // If nickname was previously set, unregister old nickname
+        // renaming, free up the old name
         if (nickname != null) {
             nicknameMap.remove(nickname);
         }
@@ -155,9 +147,6 @@ public class ClientHandler implements Runnable {
         sendMessage(Protocol.CMD_OK + Protocol.SEPARATOR + "Welcome " + nickname);
     }
 
-    /**
-     * Handles CREATE|<maxMembers> command.
-     */
     private synchronized void handleCreate(String[] parts) {
         if (nickname == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Must set a nickname first.");
@@ -186,9 +175,6 @@ public class ClientHandler implements Runnable {
         sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString());
     }
 
-    /**
-     * Handles JOIN|<roomCode> command.
-     */
     private synchronized void handleJoin(String[] parts) {
         if (nickname == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Must set a nickname first.");
@@ -223,18 +209,13 @@ public class ClientHandler implements Runnable {
 
         this.currentRoom = room;
 
-        // Notify existing members
         room.broadcast(Protocol.CMD_MEMBER_JOINED + Protocol.SEPARATOR + nickname, this);
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + nickname + " joined the room.", this);
 
-        // Send confirmation to the joining member
         sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString());
         logger.info("User {} joined room {}", nickname, room.getRoomCode());
     }
 
-    /**
-     * Handles LEAVE command.
-     */
     private synchronized void handleLeave() {
         if (currentRoom == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in any room.");
@@ -244,7 +225,6 @@ public class ClientHandler implements Runnable {
         Room room = currentRoom;
         this.currentRoom = null;
 
-        // Unregister voice if active
         if (voiceToken != 0) {
             if (server != null && server.getVoiceRelay() != null) {
                 server.getVoiceRelay().unregisterClient(voiceToken);
@@ -260,7 +240,6 @@ public class ClientHandler implements Runnable {
         if (room.isEmpty()) {
             roomManager.removeRoom(room.getRoomCode());
         } else {
-            // Notify members
             room.broadcast(Protocol.CMD_MEMBER_LEFT + Protocol.SEPARATOR + nickname, null);
             room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + nickname + " left the room.", null);
 
@@ -270,14 +249,10 @@ public class ClientHandler implements Runnable {
                 logger.info("Host of room {} changed to {}", room.getRoomCode(), newHost.getNickname());
             }
 
-            // Broadcast updated voice users list
             room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString(), null);
         }
     }
 
-    /**
-     * Handles VOICE_REGISTER command.
-     */
     private synchronized void handleVoiceRegister() {
         if (currentRoom == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Must join a room before registering voice.");
@@ -285,7 +260,7 @@ public class ClientHandler implements Runnable {
         }
 
         if (voiceToken == 0) {
-            // Generate a random 32-bit positive integer voice token
+            // random 8 digit token
             voiceToken = 10000000 + RANDOM.nextInt(89999999);
         }
 
@@ -303,9 +278,6 @@ public class ClientHandler implements Runnable {
         logger.info("Client {} registered voice token {}", nickname, voiceToken);
     }
 
-    /**
-     * Handles CHAT|<text> command with rate limiting and sanitization.
-     */
     private void handleChat(String[] parts) {
         if (currentRoom == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
@@ -329,13 +301,9 @@ public class ClientHandler implements Runnable {
         String timestamp = LocalTime.now().format(TIME_FORMATTER);
         String wireChat = Protocol.CMD_CHAT + Protocol.SEPARATOR + nickname + Protocol.SEPARATOR + timestamp + Protocol.SEPARATOR + sanitized;
 
-        // Broadcast to all room members
         currentRoom.broadcast(wireChat, null);
     }
 
-    /**
-     * Handles KICK|<nickname> host command.
-     */
     private synchronized void handleKick(String[] parts) {
         if (currentRoom == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
@@ -371,7 +339,6 @@ public class ClientHandler implements Runnable {
 
         Room room = currentRoom;
 
-        // Unregister target voice if active
         if (targetClient.getVoiceToken() != 0 && server != null && server.getVoiceRelay() != null) {
             server.getVoiceRelay().unregisterClient(targetClient.getVoiceToken());
             targetClient.voiceToken = 0;
@@ -381,16 +348,12 @@ public class ClientHandler implements Runnable {
         targetClient.currentRoom = null;
         room.removeMember(targetClient);
 
-        // Notify remaining members
         room.broadcast(Protocol.CMD_MEMBER_LEFT + Protocol.SEPARATOR + targetClient.getNickname(), null);
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + targetClient.getNickname() + " was kicked by host " + nickname, null);
         room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString(), null);
         logger.info("User {} was kicked from room {} by host {}", targetNick, room.getRoomCode(), nickname);
     }
 
-    /**
-     * Handles LIST / MEMBERS command.
-     */
     private void handleList() {
         if (currentRoom == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
@@ -399,9 +362,6 @@ public class ClientHandler implements Runnable {
         sendMessage(Protocol.CMD_MEMBERS + Protocol.SEPARATOR + currentRoom.getMemberListString());
     }
 
-    /**
-     * Handles START_GAME command (room host only).
-     */
     private synchronized void handleStartGame() {
         if (currentRoom == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
@@ -420,9 +380,6 @@ public class ClientHandler implements Runnable {
         game.startMatch();
     }
 
-    /**
-     * Handles ROLL_DICE command from the active player.
-     */
     private void handleRollDice() {
         if (currentRoom == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
@@ -436,9 +393,6 @@ public class ClientHandler implements Runnable {
         game.handleRoll(this);
     }
 
-    /**
-     * Handles MOVE_PAWN|<pawnId> command from the active player.
-     */
     private void handleMovePawn(String[] parts) {
         if (parts.length < 2) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Usage: MOVE_PAWN|<pawnId>");
@@ -456,18 +410,12 @@ public class ClientHandler implements Runnable {
         game.handleMove(this, parts[1].trim());
     }
 
-    /**
-     * Sends a thread-safe single line message to the client.
-     */
     public synchronized void sendMessage(String message) {
         if (writer != null && !socket.isClosed()) {
             writer.println(message);
         }
     }
 
-    /**
-     * Cleans up client socket and room membership upon disconnection.
-     */
     public synchronized void disconnect() {
         if (!running) {
             return;

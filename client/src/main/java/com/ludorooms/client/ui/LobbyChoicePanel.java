@@ -4,8 +4,7 @@ import javax.swing.*;
 import java.awt.*;
 
 /**
- * Screen 2: Lobby Choice Menu.
- * Presents options to Create a Room, Join an existing Room, or Disconnect.
+ * Create or join a room, or disconnect.
  */
 public class LobbyChoicePanel extends JPanel {
 
@@ -17,7 +16,6 @@ public class LobbyChoicePanel extends JPanel {
         setLayout(new GridBagLayout());
         setBackground(UiTheme.BG_MAIN);
 
-        // Center card
         JPanel card = new JPanel(new GridBagLayout());
         card.setBackground(UiTheme.BG_CARD);
         card.setBorder(UiTheme.createCardBorder());
@@ -29,7 +27,6 @@ public class LobbyChoicePanel extends JPanel {
         gbc.gridx = 0;
         gbc.gridy = 0;
 
-        // Welcome Nickname Header
         welcomeLabel = new JLabel("Welcome!", SwingConstants.CENTER);
         welcomeLabel.setFont(UiTheme.FONT_TITLE);
         welcomeLabel.setForeground(UiTheme.TEXT_PRIMARY);
@@ -47,7 +44,6 @@ public class LobbyChoicePanel extends JPanel {
         sep.setForeground(UiTheme.BORDER_COLOR);
         card.add(sep, gbc);
 
-        // Create Room Button
         gbc.gridy++;
         gbc.insets = new Insets(10, 16, 10, 16);
         JButton createButton = new JButton("➕  Create Private Room");
@@ -60,7 +56,6 @@ public class LobbyChoicePanel extends JPanel {
         createButton.addActionListener(e -> mainFrame.showCard(MainFrame.CARD_CREATE));
         card.add(createButton, gbc);
 
-        // Join Room Button
         gbc.gridy++;
         JButton joinButton = new JButton("🔑  Join Existing Room");
         joinButton.setFont(UiTheme.FONT_HEADER);
@@ -72,7 +67,6 @@ public class LobbyChoicePanel extends JPanel {
         joinButton.addActionListener(e -> mainFrame.showCard(MainFrame.CARD_JOIN));
         card.add(joinButton, gbc);
 
-        // Disconnect Button
         gbc.gridy++;
         gbc.insets = new Insets(18, 16, 8, 16);
         JButton disconnectButton = new JButton("Disconnect & Return to Home");

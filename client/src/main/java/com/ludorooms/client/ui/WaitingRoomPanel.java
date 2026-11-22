@@ -13,21 +13,16 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Screen 5: Game Entry / Waiting Room Screen.
- * Shows room code (with copy button), member list with host crown and speaking indicators,
- * host controls (kick, Start Game button), voice controls (mic toggle, deafen, mute),
- * and live room chat with timestamps.
+ * Room screen before the game: members, voice controls, chat and the host's Start Game button.
  */
 public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
     private final MainFrame mainFrame;
 
-    // Header Components
     private final JLabel codeLabel;
     private final JButton copyCodeButton;
     private final JButton leaveButton;
 
-    // Members & Host Components
     private final JLabel membersHeaderLabel;
     private final DefaultListModel<String> memberListModel = new DefaultListModel<>();
     private final JList<String> memberList = new JList<>(memberListModel);
@@ -35,17 +30,14 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private final JButton muteMemberButton;
     private final JButton startGameButton;
 
-    // Voice Controls
     private final JToggleButton micToggleButton;
     private final JToggleButton deafenToggleButton;
     private final JLabel voiceStatusLabel;
 
-    // Chat Components
     private final JTextArea chatArea;
     private final JTextField chatInputField;
     private final JButton sendChatButton;
 
-    // State
     private String roomCode = "";
     private String hostName = "";
     private int capacity = 4;
@@ -57,9 +49,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         setBackground(UiTheme.BG_MAIN);
         setBorder(new EmptyBorder(12, 14, 12, 14));
 
-        // ==========================================
-        // 1. TOP HEADER BAR
-        // ==========================================
         JPanel headerPanel = new JPanel(new BorderLayout());
         headerPanel.setBackground(UiTheme.BG_CARD);
         headerPanel.setBorder(BorderFactory.createCompoundBorder(
@@ -103,9 +92,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         add(headerPanel, BorderLayout.NORTH);
 
-        // ==========================================
-        // 2. MAIN CONTENT SPLIT (Left: Members/Voice, Right: Chat)
-        // ==========================================
         JPanel contentPanel = new JPanel(new GridBagLayout());
         contentPanel.setOpaque(false);
 
@@ -113,13 +99,12 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         gbc.fill = GridBagConstraints.BOTH;
         gbc.weighty = 1.0;
 
-        // --- LEFT COLUMN: Members, Voice, Start Game ---
+        // left: members, voice, start button
         gbc.gridx = 0;
         gbc.weightx = 0.38;
         JPanel leftColumn = new JPanel(new BorderLayout(0, 10));
         leftColumn.setOpaque(false);
 
-        // Members Box
         JPanel membersCard = new JPanel(new BorderLayout(0, 8));
         membersCard.setBackground(UiTheme.BG_CARD);
         membersCard.setBorder(UiTheme.createCardBorder());
@@ -129,7 +114,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         membersHeaderLabel.setForeground(UiTheme.TEXT_PRIMARY);
         membersCard.add(membersHeaderLabel, BorderLayout.NORTH);
 
-        // Member list with custom renderer
         memberList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         memberList.setCellRenderer(new MemberCellRenderer());
         memberList.addListSelectionListener(e -> updateMemberActionButtons());
@@ -138,7 +122,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         memberScrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
         membersCard.add(memberScrollPane, BorderLayout.CENTER);
 
-        // Member Action Buttons (Mute / Kick)
         JPanel memberActionsRow = new JPanel(new GridLayout(1, 2, 8, 0));
         memberActionsRow.setOpaque(false);
 
@@ -160,11 +143,9 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         membersCard.add(memberActionsRow, BorderLayout.SOUTH);
         leftColumn.add(membersCard, BorderLayout.CENTER);
 
-        // Voice Controls & Start Game Box (South of Left Column)
         JPanel leftBottomPanel = new JPanel(new BorderLayout(0, 8));
         leftBottomPanel.setOpaque(false);
 
-        // Voice Card
         JPanel voiceCard = new JPanel(new GridLayout(2, 1, 6, 6));
         voiceCard.setBackground(UiTheme.BG_CARD);
         voiceCard.setBorder(UiTheme.createCardBorder());
@@ -199,7 +180,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         leftBottomPanel.add(voiceCard, BorderLayout.NORTH);
 
-        // Start Game Button
         startGameButton = new JButton("🎮  Start Game");
         startGameButton.setFont(UiTheme.FONT_HEADER);
         startGameButton.setBackground(UiTheme.PRIMARY);
@@ -216,7 +196,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         leftColumn.add(leftBottomPanel, BorderLayout.SOUTH);
         contentPanel.add(leftColumn, gbc);
 
-        // --- RIGHT COLUMN: Chat Area ---
+        // right: chat
         gbc.gridx = 1;
         gbc.weightx = 0.62;
         gbc.insets = new Insets(0, 10, 0, 0);
@@ -241,7 +221,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         chatScrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
         chatCard.add(chatScrollPane, BorderLayout.CENTER);
 
-        // Bottom input row
         JPanel chatInputRow = new JPanel(new BorderLayout(8, 0));
         chatInputRow.setOpaque(false);
 
@@ -299,8 +278,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         boolean isHost = mainFrame.isCurrentUserHost();
 
-        // Start Game button rules:
-        // Visible and enabled only for host with 2+ members; disabled otherwise with explanatory tooltip
+        // only the host sees Start Game, and it needs 2+ people
         startGameButton.setVisible(isHost);
         if (isHost) {
             if (count >= 2) {
@@ -328,7 +306,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         boolean isSelf = selected.equalsIgnoreCase(mainFrame.getCurrentNickname());
         boolean isHost = mainFrame.isCurrentUserHost();
 
-        // Mute button: only active for other members
         if (isSelf) {
             muteMemberButton.setEnabled(false);
             muteMemberButton.setText("Mute (You)");
@@ -338,7 +315,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             muteMemberButton.setText(muted ? "Unmute " + selected : "Mute " + selected);
         }
 
-        // Kick button: only available for host against other members
         kickButton.setVisible(isHost);
         kickButton.setEnabled(isHost && !isSelf);
     }
@@ -454,7 +430,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
     }
 
-    // --- UiEventListener Implementation for WaitingRoomPanel ---
 
     @Override
     public void onMemberJoined(String nickname) {
@@ -501,7 +476,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         memberList.repaint();
     }
 
-    // --- Custom Member List Cell Renderer ---
 
     private class MemberCellRenderer extends DefaultListCellRenderer {
         @Override

@@ -15,9 +15,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Main application window for the Ludo Rooms Swing GUI.
- * Uses CardLayout to navigate between Home, Lobby Choice, Create Room,
- * Join Room, and Waiting Room screens.
+ * Main window. Screens are cards in a CardLayout. Holds the connection, the voice
+ * client and the current room state.
  */
 public class MainFrame extends JFrame implements UiEventListener {
 
@@ -33,7 +32,6 @@ public class MainFrame extends JFrame implements UiEventListener {
     private final CardLayout cardLayout = new CardLayout();
     private final JPanel cardsPanel = new JPanel(cardLayout);
 
-    // Panels
     private HomePanel homePanel;
     private LobbyChoicePanel lobbyChoicePanel;
     private CreateRoomPanel createRoomPanel;
@@ -41,7 +39,6 @@ public class MainFrame extends JFrame implements UiEventListener {
     private WaitingRoomPanel waitingRoomPanel;
     private GamePanel gamePanel;
 
-    // Active session state
     private ServerConnection connection;
     private VoiceClient voiceClient;
     private String currentNickname;
@@ -74,7 +71,6 @@ public class MainFrame extends JFrame implements UiEventListener {
         setPreferredSize(new Dimension(1020, 740));
         setLocationRelativeTo(null);
 
-        // Instantiate cards
         homePanel = new HomePanel(this);
         lobbyChoicePanel = new LobbyChoicePanel(this);
         createRoomPanel = new CreateRoomPanel(this);
@@ -114,11 +110,8 @@ public class MainFrame extends JFrame implements UiEventListener {
         return currentCard;
     }
 
-    /**
-     * Connects to the server, starts voice client listener, and sends NICK command.
-     */
     public void connect(String host, int port, String nickname) {
-        // Run network connection asynchronously off EDT
+        // don't block the EDT while connecting
         Thread.ofVirtual().name("gui-connect-worker").start(() -> {
             try {
                 if (connection != null) {
@@ -147,7 +140,6 @@ public class MainFrame extends JFrame implements UiEventListener {
                 connection.connect();
                 this.currentNickname = nickname;
 
-                // Send NICK registration command
                 connection.send(Protocol.CMD_NICK + Protocol.SEPARATOR + nickname);
 
             } catch (Exception e) {
@@ -157,9 +149,6 @@ public class MainFrame extends JFrame implements UiEventListener {
         });
     }
 
-    /**
-     * Sends a raw command line to the server.
-     */
     public void send(String message) {
         if (connection != null && connection.isConnected()) {
             connection.send(message);
@@ -193,7 +182,6 @@ public class MainFrame extends JFrame implements UiEventListener {
         System.exit(0);
     }
 
-    // --- Accessors ---
 
     public ServerConnection getConnection() {
         return connection;
@@ -223,7 +211,6 @@ public class MainFrame extends JFrame implements UiEventListener {
         return new ArrayList<>(currentMembers);
     }
 
-    // --- UiEventListener Implementation for Global Frame State ---
 
     @Override
     public void onDisconnected(String reason) {

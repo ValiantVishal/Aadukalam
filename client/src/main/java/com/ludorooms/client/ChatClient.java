@@ -11,9 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Main Terminal Client class for Ludo Rooms.
- * Handles server connection setup, guest nickname registration, room participation,
- * and live voice controls (push-to-talk, mute, deafen).
+ * Client entry point. Opens the Swing GUI by default. --cli (or a headless box)
+ * gets the terminal client, which lives in this class. The CLI only does rooms, chat
+ * and voice, there are no game commands.
  */
 public class ChatClient {
 
@@ -35,7 +35,6 @@ public class ChatClient {
             }
         }
 
-        // If running in a headless environment, fallback to terminal CLI
         if (java.awt.GraphicsEnvironment.isHeadless()) {
             cliMode = true;
         }
@@ -58,7 +57,6 @@ public class ChatClient {
         System.out.println("==================================================");
 
         try {
-            // 1. Prompt for Host & Port
             System.out.print("Enter server host [" + DEFAULT_HOST + "]: ");
             String hostInput = consoleReader.readLine();
             String host = (hostInput != null && !hostInput.isBlank()) ? hostInput.trim() : DEFAULT_HOST;
@@ -74,10 +72,8 @@ public class ChatClient {
                 }
             }
 
-            // 2. Initialize Voice Client
             voiceClient = new VoiceClient(host);
 
-            // 3. Connect to Server
             connection = new ServerConnection(host, port);
             connection.setRoomEventListener(new ServerConnection.RoomEventListener() {
                 @Override
@@ -112,10 +108,8 @@ public class ChatClient {
             connection.connect();
             System.out.println("[System] Connected to server successfully!");
 
-            // 4. Guest Nickname Registration Loop
             registerNicknameLoop(consoleReader);
 
-            // 5. Interactive Command Loop
             CommandParser.printHelp();
             interactiveCommandLoop(consoleReader);
 
@@ -132,9 +126,7 @@ public class ChatClient {
         }
     }
 
-    /**
-     * Synchronously prompts the user for a valid, available guest nickname.
-     */
+    // Keep asking until the server accepts a nickname.
     private void registerNicknameLoop(BufferedReader consoleReader) throws IOException {
         while (connection.isConnected()) {
             System.out.print("Enter your nickname (2-16 chars, letters/numbers/_/-): ");
@@ -149,7 +141,7 @@ public class ChatClient {
                 continue;
             }
 
-            // Synchronously wait for server OK or ERR response
+            // block until the server answers OK or ERR
             CompletableFuture<Boolean> resultFuture = new CompletableFuture<>();
             connection.setResponseListener(line -> {
                 if (line.startsWith(Protocol.CMD_OK)) {
@@ -165,7 +157,6 @@ public class ChatClient {
 
             try {
                 Boolean success = resultFuture.get();
-                // Clear response listener after registration completes
                 connection.setResponseListener(null);
                 if (Boolean.TRUE.equals(success)) {
                     this.nickname = candidate;
@@ -179,9 +170,6 @@ public class ChatClient {
         }
     }
 
-    /**
-     * Interactive terminal loop reading commands and chat messages from user input.
-     */
     private void interactiveCommandLoop(BufferedReader consoleReader) throws IOException {
         while (connection.isConnected()) {
             System.out.print("> ");
@@ -229,7 +217,7 @@ public class ChatClient {
                     return;
                 }
                 case HELP, NONE -> {
-                    // Handled internally in CommandParser
+                    // already handled by CommandParser
                 }
             }
         }

@@ -5,8 +5,7 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 /**
- * Modal dialog presented when a player wins the Ludo game.
- * Displays celebratory message and a "Back to Lobby" button.
+ * Shown when the match ends. Only way out is back to the lobby.
  */
 public class GameOverDialog extends JDialog {
 
@@ -19,7 +18,6 @@ public class GameOverDialog extends JDialog {
         content.setBackground(UiTheme.BG_CARD);
         content.setBorder(new EmptyBorder(24, 32, 24, 32));
 
-        // Center: Trophy & Message
         JPanel centerPanel = new JPanel(new GridLayout(3, 1, 6, 8));
         centerPanel.setOpaque(false);
 
@@ -42,7 +40,6 @@ public class GameOverDialog extends JDialog {
 
         content.add(centerPanel, BorderLayout.CENTER);
 
-        // Bottom Button
         JButton lobbyButton = new JButton("Back to Lobby");
         lobbyButton.setFont(UiTheme.FONT_HEADER);
         lobbyButton.setBackground(UiTheme.PRIMARY);

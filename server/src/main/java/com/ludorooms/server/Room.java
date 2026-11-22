@@ -5,16 +5,12 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
-/**
- * Represents a private room on the server.
- * Manages member membership, host designation, and room-level message broadcasting.
- */
 public class Room {
 
     private final String roomCode;
     private final int maxMembers;
     private volatile ClientHandler host;
-    // CopyOnWriteArrayList maintains join order thread-safely
+    // join order matters: members.get(0) becomes host when the host leaves
     private final List<ClientHandler> members = new CopyOnWriteArrayList<>();
     private volatile com.ludorooms.server.game.GameRoom activeGame;
 
@@ -64,12 +60,7 @@ public class Room {
         return members.isEmpty();
     }
 
-    /**
-     * Synchronized addition of a member to prevent race conditions on capacity.
-     *
-     * @param client client handler joining the room
-     * @return true if successfully added, false if room is full or member already present
-     */
+    // synchronized so two joins can't both take the last slot
     public synchronized boolean addMember(ClientHandler client) {
         if (members.size() >= maxMembers || members.contains(client)) {
             return false;
@@ -78,20 +69,13 @@ public class Room {
         return true;
     }
 
-    /**
-     * Synchronized removal of a member. If the host leaves, transfers host role
-     * to the longest-present remaining member (index 0).
-     *
-     * @param client client handler leaving the room
-     * @return new host ClientHandler if host changed, null otherwise
-     */
+    // Returns the new host if the host left and someone is still here, otherwise null.
     public synchronized ClientHandler removeMember(ClientHandler client) {
         boolean removed = members.remove(client);
         if (!removed) {
             return null;
         }
 
-        // Host transfer logic if host left and members remain
         if (client.equals(host)) {
             if (!members.isEmpty()) {
                 this.host = members.get(0); // Longest-present member is at index 0
@@ -112,13 +96,7 @@ public class Room {
         return null;
     }
 
-    /**
-     * Broadcasts a protocol message to all members in the room,
-     * optionally excluding a specific client (e.g. sender).
-     *
-     * @param message text line to send
-     * @param exclude client handler to skip, or null to send to all
-     */
+    // exclude can be null
     public void broadcast(String message, ClientHandler exclude) {
         for (ClientHandler member : members) {
             if (exclude == null || !member.equals(exclude)) {
@@ -127,27 +105,17 @@ public class Room {
         }
     }
 
-    /**
-     * Broadcasts a protocol message to all members in the room.
-     *
-     * @param message text line to send
-     */
     public void broadcast(String message) {
         broadcast(message, null);
     }
 
-    /**
-     * Returns a comma-separated list of member nicknames in the room.
-     */
     public String getMemberListString() {
         return members.stream()
                 .map(ClientHandler::getNickname)
                 .collect(Collectors.joining(","));
     }
 
-    /**
-     * Returns a comma-separated list of token:nickname pairs for all voice-registered room members.
-     */
+    // token:nickname for members that registered voice
     public String getVoiceUsersMapString() {
         return members.stream()
                 .filter(m -> m.getVoiceToken() != 0)

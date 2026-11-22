@@ -9,9 +9,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
- * Captures microphone audio using javax.sound.sampled.
- * Generates 20 ms PCM frames (8000 Hz, 16-bit, mono, signed, little-endian = 320 bytes per frame).
- * Supports push-to-talk gating with an AtomicBoolean flag.
+ * Reads 20ms frames from the mic (8kHz 16-bit mono = 320 bytes). Frames only get
+ * passed on while transmitting is on (push-to-talk).
  */
 public class AudioCapture implements Runnable {
 
