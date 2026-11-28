@@ -11,8 +11,6 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.ActionEvent;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
@@ -30,7 +28,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final GameBoardPanel gameBoardPanel;
     private final TurnIndicatorPanel turnIndicatorPanel;
     private final DicePanel dicePanel;
-    private final PlayerListPanel playerListPanel;
+    private final BoardArea boardArea;
 
     private final JToggleButton micToggleButton;
     private final JToggleButton deafenToggleButton;
@@ -120,9 +118,11 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         gameBoardPanel = new GameBoardPanel();
         gameBoardPanel.setOnPawnClickListener(this::handlePawnClicked);
-        mainContent.add(gameBoardPanel, BorderLayout.CENTER);
+        // each player's card sits beside their own yard, outside the board
+        boardArea = new BoardArea(mainFrame, gameBoardPanel);
+        mainContent.add(boardArea, BorderLayout.CENTER);
 
-        // sidebar, top to bottom: turn, dice, players, voice, chat (chat takes what's left)
+        // sidebar, top to bottom: turn, dice, voice, chat (chat takes what's left)
         JPanel sidebar = new JPanel(new GridBagLayout());
         sidebar.setOpaque(false);
         sidebar.setPreferredSize(new Dimension(330, 600));
@@ -140,9 +140,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         dicePanel = new DicePanel(mainFrame);
         sidebar.add(dicePanel, sc);
 
-        sc.gridy++;
-        playerListPanel = new PlayerListPanel(mainFrame);
-        sidebar.add(playerListPanel, sc);
 
         sc.gridy++;
         voiceBar = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
@@ -199,14 +196,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatBox.add(inputRow, BorderLayout.SOUTH);
         sidebar.add(chatBox, sc);
 
-        // fit as many player rows as the height allows (2 to 4) and give the chat the rest
-        sidebar.addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentResized(ComponentEvent e) {
-                fitSidebar(sidebar.getHeight());
-            }
-        });
-
         mainContent.add(sidebar, BorderLayout.EAST);
         add(mainContent, BorderLayout.CENTER);
 
@@ -216,17 +205,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         add(shortcutsLabel, BorderLayout.SOUTH);
 
         installShortcuts();
-    }
-
-    private void fitSidebar(int height) {
-        int gaps = 4 * 10;
-        int fixed = turnIndicatorPanel.getPreferredSize().height + dicePanel.getPreferredSize().height
-                + voiceBar.getPreferredSize().height + gaps;
-        int rows = 4;
-        while (rows > 2 && fixed + PlayerListPanel.heightForRows(rows) + CHAT_MIN_HEIGHT > height) {
-            rows--;
-        }
-        playerListPanel.setVisibleRows(rows);
     }
 
     private void installShortcuts() {
@@ -323,7 +301,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         roomCodeLabel.setText(mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------");
 
         gameBoardPanel.setupGame(assignments);
-        playerListPanel.setupPlayers(assignments);
+        boardArea.setupPlayers(assignments);
 
         boolean spectating = isSpectating();
         spectatorBadge.setVisible(spectating);
@@ -371,7 +349,7 @@ public class GamePanel extends JPanel implements UiEventListener {
                     finished++;
                 }
             }
-            playerListPanel.updateFinishedCount(color, finished);
+            boardArea.setFinished(color, finished);
         }
     }
 
@@ -384,6 +362,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         if (ConfirmDialog.ask(this, "Leave the match?",
                 "You'll leave the room too. The others keep playing without you.", "Leave", true)) {
             turnIndicatorPanel.stopTimer();
+            boardArea.stopTimer();
             mainFrame.send(Protocol.CMD_LEAVE);
             mainFrame.showCard(MainFrame.CARD_LOBBY);
         }
@@ -464,7 +443,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         gameBoardPanel.setTurnColor(c);
         turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, localDeadlineMillis);
         dicePanel.onTurnChanged(currentTurnNick, isMe);
-        playerListPanel.setTurn(currentTurnNick);
+        boardArea.setTurn(c, localDeadlineMillis);
         gameBoardPanel.clearValidMoves();
     }
 
@@ -514,6 +493,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         matchActive = false;
         gameBoardPanel.clearToasts();
         turnIndicatorPanel.stopTimer();
+        boardArea.stopTimer();
         gameBoardPanel.setTurnColor(null);
         dicePanel.onGameOver();
         gameBoardPanel.clearValidMoves();
@@ -615,7 +595,7 @@ public class GamePanel extends JPanel implements UiEventListener {
             if (entry.getKey().equalsIgnoreCase(nickname)) {
                 gameBoardPanel.showToast(entry.getKey() + " left the match", UiTheme.GOLD, false);
                 leftPlayers.add(entry.getKey());
-                playerListPanel.markLeft(entry.getKey());
+                boardArea.markLeft(entry.getKey());
                 gameBoardPanel.removePawnsOf(entry.getValue());
             }
         }
@@ -684,6 +664,11 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onSpeakingChanged(String nickname, boolean speaking) {
-        playerListPanel.setSpeaking(nickname, speaking);
+        boardArea.setSpeaking(nickname, speaking);
+    }
+
+    @Override
+    public void onHostChanged(String newHost) {
+        boardArea.repaintCards(); // HOST tag moves
     }
 }

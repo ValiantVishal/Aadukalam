@@ -397,6 +397,19 @@ public class GameBoardPanel extends JPanel {
     }
 
 
+    private static final int FRAME = 12; // dark frame around the light board
+
+    // Where the board's dark frame sits inside a panel of this size. BoardArea uses the same
+    // numbers to line the player cards up with the yards. The event strip is reserved on top.
+    public static Rectangle frameBounds(int panelWidth, int panelHeight) {
+        int strip = BoardToasts.stripHeight();
+        int h = panelHeight - strip;
+        int boardSize = Math.max(0, Math.min(panelWidth, h) - 32);
+        int x = (panelWidth - boardSize) / 2 - FRAME;
+        int y = strip + (h - boardSize) / 2 - FRAME;
+        return new Rectangle(x, y, boardSize + FRAME * 2, boardSize + FRAME * 2);
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -405,19 +418,16 @@ public class GameBoardPanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
-        int w = getWidth();
-        int strip = BoardToasts.stripHeight(); // reserved above the board for event messages
-        int h = getHeight() - strip;
-        int minDim = Math.min(w, h) - 32;
-        if (minDim <= 0) {
+        Rectangle frame = frameBounds(getWidth(), getHeight());
+        if (frame.width <= FRAME * 2) {
             g2.dispose();
             return;
         }
 
-        boardSize = minDim;
+        boardSize = frame.width - FRAME * 2;
         cellSize = boardSize / BoardGeometry.GRID_SIZE;
-        boardOriginX = (w - boardSize) / 2f;
-        boardOriginY = strip + (h - boardSize) / 2f;
+        boardOriginX = frame.x + FRAME;
+        boardOriginY = frame.y + FRAME;
 
         // dark rounded frame, light board inside
         g2.setColor(UiTheme.BOARD_FRAME);

@@ -163,10 +163,6 @@ public class TurnIndicatorPanel extends JPanel {
         countdownLabel.setText(remainingSec + "s");
         boolean low = remainingMs > 0 && remainingSec <= LOW_TIME_SECONDS;
         countdownLabel.setForeground(low ? UiTheme.DANGER : UiTheme.TEXT_PRIMARY);
-        if (low && myTurn && !lowTimeWarned) {
-            lowTimeWarned = true;
-            SoundEffects.play(SoundEffects.Sound.TIME_LOW); // one tick, only on your own turn
-        }
         timerBar.repaint();
 
         if (remainingMs <= 0) {
