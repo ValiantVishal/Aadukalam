@@ -11,14 +11,7 @@ import java.awt.*;
  */
 public class ToastStrip extends JComponent {
 
-    private final BoardToasts toasts = new BoardToasts();
-    private final Timer timer = new Timer(40, e -> {
-        boolean active = toasts.tick();
-        repaint();
-        if (!active) {
-            ((Timer) e.getSource()).stop();
-        }
-    });
+    private final BoardToasts toasts = new BoardToasts(this::repaint);
 
     public ToastStrip() {
         setOpaque(false);
@@ -27,10 +20,6 @@ public class ToastStrip extends JComponent {
     public void show(String text, Color accent) {
         toasts.setFades(!ClientPrefs.isReduceMotion());
         toasts.add(text, accent, false);
-        toasts.tick();
-        if (!timer.isRunning()) {
-            timer.start();
-        }
         repaint();
     }
 

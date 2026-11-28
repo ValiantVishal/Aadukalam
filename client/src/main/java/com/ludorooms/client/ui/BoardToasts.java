@@ -2,6 +2,7 @@ package com.ludorooms.client.ui;
 
 import com.ludorooms.client.ClientPrefs;
 
+import javax.swing.Timer;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayDeque;
@@ -23,6 +24,7 @@ final class BoardToasts {
     private static final long FADE_OUT_MS = 400;
     private static final int HEIGHT = 28;
     private static final int GAP = 8;
+    private static final int FRAME_MS = 40;
 
     private static final class Toast {
         final String text;
@@ -40,6 +42,18 @@ final class BoardToasts {
     private final List<Toast> visible = new ArrayList<>();
     private final Deque<Toast> queue = new ArrayDeque<>();
     private boolean fades = !ClientPrefs.isReduceMotion();
+    // runs only while a toast is on screen; repaint redraws just the strip
+    private final Timer timer;
+
+    BoardToasts(Runnable repaint) {
+        timer = new Timer(FRAME_MS, e -> {
+            boolean active = tick();
+            repaint.run();
+            if (!active) {
+                ((Timer) e.getSource()).stop();
+            }
+        });
+    }
 
     void setFades(boolean fades) {
         this.fades = fades;
@@ -58,15 +72,17 @@ final class BoardToasts {
                 visible.remove(0);
             }
             show(toast);
-            return;
-        }
-        if (visible.size() < MAX_VISIBLE && queue.isEmpty()) {
+        } else if (visible.size() < MAX_VISIBLE && queue.isEmpty()) {
             show(toast);
         } else {
             if (queue.size() >= MAX_QUEUED) {
                 queue.pollFirst(); // drop the oldest waiting one
             }
             queue.addLast(toast);
+        }
+        tick();
+        if (!timer.isRunning()) {
+            timer.start();
         }
     }
 

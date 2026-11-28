@@ -71,15 +71,8 @@ public class GameBoardPanel extends JPanel {
     private final Timer pulseTimer = new Timer(60, e -> repaintTurnYard());
 
     // event messages in a strip above the board (never over pawns); only the strip is repainted
-    private final BoardToasts toasts = new BoardToasts();
+    private final BoardToasts toasts = new BoardToasts(() -> repaint(toastStripBounds()));
     private boolean reduceMotion = ClientPrefs.isReduceMotion();
-    private final Timer toastTimer = new Timer(40, e -> {
-        boolean active = toasts.tick();
-        repaint(toastStripBounds());
-        if (!active) {
-            ((Timer) e.getSource()).stop();
-        }
-    });
 
     // recomputed on every paint
     private float boardOriginX;
@@ -209,10 +202,6 @@ public class GameBoardPanel extends JPanel {
 
     public void showToast(String text, Color accent, boolean priority) {
         toasts.add(text, accent, priority);
-        toasts.tick();
-        if (!toastTimer.isRunning()) {
-            toastTimer.start();
-        }
         repaint(toastStripBounds());
     }
 
