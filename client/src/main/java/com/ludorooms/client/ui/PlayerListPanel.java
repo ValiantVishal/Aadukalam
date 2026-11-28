@@ -1,10 +1,13 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.util.*;
 import java.util.List;
@@ -47,11 +50,53 @@ public class PlayerListPanel extends JPanel {
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer(new PlayerCellRenderer());
         list.setOpaque(false);
+        list.setToolTipText("Right-click a player to mute or unmute them");
+        list.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                maybeShowMuteMenu(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                maybeShowMuteMenu(e); // popup trigger comes on release on Windows
+            }
+        });
 
         JScrollPane scrollPane = new JScrollPane(list);
         scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
         scrollPane.setPreferredSize(new Dimension(220, 140));
         add(scrollPane, BorderLayout.CENTER);
+    }
+
+    private void maybeShowMuteMenu(MouseEvent e) {
+        if (!e.isPopupTrigger()) {
+            return;
+        }
+        int index = list.locationToIndex(e.getPoint());
+        if (index < 0 || !list.getCellBounds(index, index).contains(e.getPoint())) {
+            return;
+        }
+        list.setSelectedIndex(index);
+        String nick = listModel.get(index).nickname;
+        VoiceClient voice = mainFrame.getVoiceClient();
+        if (voice == null || nick.equalsIgnoreCase(mainFrame.getCurrentNickname())) {
+            return;
+        }
+
+        boolean muted = voice.isUserMuted(nick);
+        JMenuItem item = new JMenuItem(muted ? "Unmute " + nick : "Mute " + nick);
+        item.addActionListener(a -> {
+            if (muted) {
+                voice.unmuteUser(nick);
+            } else {
+                voice.muteUser(nick);
+            }
+            list.repaint();
+        });
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(item);
+        menu.show(list, e.getX(), e.getY());
     }
 
     public void setupPlayers(Map<String, PlayerColor> playerColors) {
@@ -183,6 +228,10 @@ public class PlayerListPanel extends JPanel {
             }
             if (p.left) {
                 sb.append(" (left)");
+            }
+            VoiceClient voice = mainFrame.getVoiceClient();
+            if (voice != null && voice.isUserMuted(p.nickname)) {
+                sb.append(" [muted]");
             }
             nameLabel.setText(sb.toString());
             nameLabel.setFont(p.isTurn ? UiTheme.FONT_BODY_BOLD : UiTheme.FONT_BODY);
