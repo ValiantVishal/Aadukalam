@@ -29,6 +29,7 @@ public class PlayerCard extends JComponent {
     private boolean left = false;
     private boolean speaking = false;
     private boolean turn = false;
+    private int place = 0; // 1 = finished 1st; 0 = still playing
     private long turnDeadline = 0;
     private long turnLengthMs = 1;
 
@@ -97,12 +98,18 @@ public class PlayerCard extends JComponent {
         this.left = false;
         this.speaking = false;
         this.turn = false;
+        this.place = 0;
         setVisible(nickname != null);
         repaint();
     }
 
     public void setFinished(int finished) {
         this.finished = finished;
+        repaint();
+    }
+
+    public void setPlace(int place) {
+        this.place = place;
         repaint();
     }
 
@@ -264,10 +271,23 @@ public class PlayerCard extends JComponent {
         // row 3: pawns home
         rowY += 22;
         Icons.homePips(finished, playerColor).paintIcon(this, g2, (int) cx, (int) rowY + 2);
-        g2.setFont(UiTheme.FONT_SMALL);
-        fm = g2.getFontMetrics();
-        g2.setColor(UiTheme.TEXT_MUTED);
-        g2.drawString("home", cx + 58, rowY + fm.getAscent() - 1);
+        if (place > 0) {
+            // finished: a gold "1st" pill where "home" was, so the name keeps its full width
+            String placeText = GameOverDialog.placeText(place);
+            g2.setFont(UiTheme.FONT_SMALL_BOLD);
+            fm = g2.getFontMetrics();
+            float badgeW = fm.stringWidth(placeText) + 14;
+            float bx = cx + 58;
+            g2.setColor(UiTheme.GOLD);
+            g2.fill(new RoundRectangle2D.Float(bx, rowY - 3, badgeW, 18, 18, 18));
+            g2.setColor(UiTheme.TEXT_ON_PLAYER);
+            g2.drawString(placeText, bx + 7, rowY + 6 + (fm.getAscent() - fm.getDescent()) / 2f);
+        } else {
+            g2.setFont(UiTheme.FONT_SMALL);
+            fm = g2.getFontMetrics();
+            g2.setColor(UiTheme.TEXT_MUTED);
+            g2.drawString("home", cx + 58, rowY + fm.getAscent() - 1);
+        }
 
         // row 4: the draining turn timer, only on the current player's card
         rowY += 22;

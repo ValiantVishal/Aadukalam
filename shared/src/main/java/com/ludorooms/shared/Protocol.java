@@ -66,9 +66,12 @@ public final class Protocol {
     public static final String CMD_VALID_MOVES = "VALID_MOVES";
     public static final String CMD_PAWN_MOVED = "PAWN_MOVED";
     public static final String CMD_PAWN_CAPTURED = "PAWN_CAPTURED";
+    // GAME_OVER|<1st place>; sent once every place is decided
     public static final String CMD_GAME_OVER = "GAME_OVER";
+    // PLAYER_FINISHED|nick|place: all 4 pawns home (1 = 1st); the last player left also gets one
+    public static final String CMD_PLAYER_FINISHED = "PLAYER_FINISHED";
     // snapshot for someone joining mid-game:
-    // GAME_STATE|nick:COLOR,...|pawnId:steps,...|turnNick|millisLeft|lastRoll (0 = not rolled yet)
+    // GAME_STATE|nick:COLOR,...|pawnId:steps,...|turnNick|millisLeft|lastRoll (0 = not rolled yet)|nick:place,...
     public static final String CMD_GAME_STATE = "GAME_STATE";
 
     // Strip '|' and newlines so user text can't add fields or extra messages.

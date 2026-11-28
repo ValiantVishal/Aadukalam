@@ -162,6 +162,13 @@ public class BoardArea extends JPanel {
         cards.get(color).setFinished(finished);
     }
 
+    public void setPlace(String nickname, int place) {
+        PlayerCard card = find(nickname);
+        if (card != null) {
+            card.setPlace(place);
+        }
+    }
+
     public void markLeft(String nickname) {
         PlayerCard card = find(nickname);
         if (card != null) {

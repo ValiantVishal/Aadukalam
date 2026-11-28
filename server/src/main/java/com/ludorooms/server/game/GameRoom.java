@@ -21,6 +21,8 @@ public class GameRoom {
 
     private final Room room;
     private final List<Player> players = new ArrayList<>();
+    // players in the order they got all 4 pawns home: index 0 = 1st place
+    private final List<Player> finishOrder = new ArrayList<>();
     private final RuleEngine ruleEngine = new RuleEngine();
     private final Dice dice = new Dice();
 
@@ -131,11 +133,53 @@ public class GameRoom {
         long millisLeft = Math.max(0, turnDeadline - System.currentTimeMillis());
         int roll = hasRolled ? lastRoll : 0;
 
+        String places = finishOrder.stream()
+                .map(p -> p.getNickname() + ":" + (finishOrder.indexOf(p) + 1))
+                .collect(Collectors.joining(","));
+
         return Protocol.CMD_GAME_STATE + Protocol.SEPARATOR + assignments
                 + Protocol.SEPARATOR + pawnSteps
                 + Protocol.SEPARATOR + turnNick
                 + Protocol.SEPARATOR + millisLeft
-                + Protocol.SEPARATOR + roll;
+                + Protocol.SEPARATOR + roll
+                + Protocol.SEPARATOR + places;
+    }
+
+    public synchronized List<String> getFinishOrder() {
+        return finishOrder.stream().map(Player::getNickname).toList();
+    }
+
+    // still playing: not finished (players who left are removed from the list)
+    private boolean isActive(Player p) {
+        return !finishOrder.contains(p);
+    }
+
+    private long activeCount() {
+        return players.stream().filter(this::isActive).count();
+    }
+
+    private void recordFinish(Player p) {
+        finishOrder.add(p);
+        room.broadcast(Protocol.CMD_PLAYER_FINISHED + Protocol.SEPARATOR + p.getNickname() + Protocol.SEPARATOR + finishOrder.size());
+        logger.info("Room {}: {} finished in place {}", room.getRoomCode(), p.getNickname(), finishOrder.size());
+    }
+
+    // only one (or no) player still playing: they take the last place and the game ends
+    private void endWithRanking() {
+        gameOver = true;
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
+        }
+        for (Player p : players) {
+            if (isActive(p)) {
+                recordFinish(p);
+            }
+        }
+        if (!finishOrder.isEmpty()) {
+            String winner = finishOrder.get(0).getNickname();
+            room.broadcast(Protocol.CMD_GAME_OVER + Protocol.SEPARATOR + winner);
+            logger.info("Game over in room {}: {} won", room.getRoomCode(), winner);
+        }
     }
 
     public synchronized void handleRoll(ClientHandler client) {
@@ -231,10 +275,14 @@ public class GameRoom {
             room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " captured " + captured.getColor().getDisplayName() + "'s pawn (" + captured.getId() + ")!");
         }
 
-        if (result.isGameWon()) {
-            gameOver = true;
-            room.broadcast(Protocol.CMD_GAME_OVER + Protocol.SEPARATOR + player.getNickname());
-            logger.info("Game over in room {}: {} won!", room.getRoomCode(), player.getNickname());
+        // all 4 home: they get a place and sit out from now on; the game goes on until one is left
+        if (result.isGameWon() && isActive(player)) {
+            recordFinish(player);
+            if (activeCount() <= 1) {
+                endWithRanking();
+            } else {
+                advanceTurn(); // no extra turn once you're finished
+            }
             return;
         }
 
@@ -254,7 +302,13 @@ public class GameRoom {
             turnTimer.cancel(false);
         }
         consecutiveSixes = 0;
-        currentTurnIndex = (currentTurnIndex + 1) % players.size();
+        // next player clockwise, skipping anyone who has already finished
+        for (int i = 0; i < players.size(); i++) {
+            currentTurnIndex = (currentTurnIndex + 1) % players.size();
+            if (isActive(players.get(currentTurnIndex))) {
+                break;
+            }
+        }
         startTurn();
     }
 
@@ -323,21 +377,21 @@ public class GameRoom {
 
             players.remove(leavingIndex);
 
-            if (players.size() < 2) {
-                gameOver = true;
-                if (turnTimer != null) {
-                    turnTimer.cancel(false);
-                }
-                Player winner = !players.isEmpty() ? players.get(0) : null;
-                if (winner != null) {
-                    room.broadcast(Protocol.CMD_GAME_OVER + Protocol.SEPARATOR + winner.getNickname());
-                }
+            // one (or no) player still playing: rank them last and end
+            if (activeCount() <= 1) {
+                endWithRanking();
                 return;
             }
 
             if (isCurrentTurn) {
+                // the next seat clockwise now has this index; skip it too if it's finished
                 currentTurnIndex = currentTurnIndex % players.size();
-                startTurn();
+                if (!isActive(players.get(currentTurnIndex))) {
+                    currentTurnIndex = (currentTurnIndex - 1 + players.size()) % players.size();
+                    advanceTurn();
+                } else {
+                    startTurn();
+                }
             } else if (leavingIndex < currentTurnIndex) {
                 currentTurnIndex--;
             }

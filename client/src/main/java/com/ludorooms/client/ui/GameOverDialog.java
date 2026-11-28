@@ -14,13 +14,24 @@ import java.util.List;
  */
 public class GameOverDialog extends JDialog {
 
-    // one row of the final standings
-    public record Standing(String nickname, PlayerColor color, int finished, boolean left) {
+    // one row of the final ranking; place 0 = no place (left before the end)
+    public record Standing(String nickname, PlayerColor color, int finished, boolean left, int place) {
+    }
+
+    // 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th"
+    public static String placeText(int place) {
+        return place + switch (place) {
+            case 1 -> "st";
+            case 2 -> "nd";
+            case 3 -> "rd";
+            default -> "th";
+        };
     }
 
     private boolean closed = false;
 
-    public GameOverDialog(Frame owner, String winnerNickname, boolean isLocalWinner, List<Standing> standings,
+    // myPlace: 0 when watching
+    public GameOverDialog(Frame owner, String winnerNickname, boolean isLocalWinner, int myPlace, List<Standing> standings,
                           Runnable onBackToRoom, Runnable onLeaveRoom) {
         super(owner, "Game Over", true);
         // the X button does the same as "Back to Room", otherwise we'd be stuck on a dead game screen
@@ -46,8 +57,8 @@ public class GameOverDialog extends JDialog {
         centerPanel.add(starLabel);
         centerPanel.add(Box.createVerticalStrut(14));
 
-        JLabel titleLabel = UiTheme.label(isLocalWinner ? "Victory!" : "Game Over", UiTheme.FONT_TITLE,
-                isLocalWinner ? UiTheme.SUCCESS : UiTheme.TEXT_PRIMARY);
+        String title = isLocalWinner ? "Victory!" : myPlace > 0 ? "You finished " + placeText(myPlace) : "Game Over";
+        JLabel titleLabel = UiTheme.label(title, UiTheme.FONT_TITLE, isLocalWinner ? UiTheme.SUCCESS : UiTheme.TEXT_PRIMARY);
         titleLabel.setAlignmentX(CENTER_ALIGNMENT);
         centerPanel.add(titleLabel);
         centerPanel.add(Box.createVerticalStrut(6));
@@ -59,27 +70,34 @@ public class GameOverDialog extends JDialog {
         if (byForfeit) {
             desc = isLocalWinner ? "Everyone else left, so you win!" : "Everyone else left, so " + winnerNickname + " wins.";
         } else {
-            desc = isLocalWinner ? "Congratulations! You moved all 4 pawns home!" : winnerNickname + " moved all 4 pawns home!";
+            desc = isLocalWinner ? "You got all 4 pawns home first!" : winnerNickname + " got all 4 pawns home first.";
         }
         JLabel messageLabel = UiTheme.label(desc, UiTheme.FONT_BODY, UiTheme.TEXT_MUTED);
         messageLabel.setAlignmentX(CENTER_ALIGNMENT);
         centerPanel.add(messageLabel);
         centerPanel.add(Box.createVerticalStrut(18));
 
-        // final standings: most pawns home first
+        // full ranking 1st -> 4th; players who left at the bottom
         JPanel table = UiTheme.card(new JPanel(new GridLayout(0, 1, 0, 6)), 12, 16);
         table.setBackground(UiTheme.BG_RAISED);
         for (Standing st : standings) {
             JPanel row = new JPanel(new BorderLayout(10, 0));
             row.setOpaque(false);
+            JLabel placeLabel = UiTheme.label(st.place() > 0 ? placeText(st.place()) : "-", UiTheme.FONT_BODY_BOLD,
+                    st.place() == 1 ? UiTheme.GOLD : UiTheme.TEXT_MUTED);
+            placeLabel.setPreferredSize(new Dimension(36, 20));
+            row.add(placeLabel, BorderLayout.LINE_START);
+            JPanel nameAndPips = new JPanel(new BorderLayout(10, 0));
+            nameAndPips.setOpaque(false);
             JLabel name = UiTheme.label(st.nickname() + (st.left() ? "  (left)" : ""), UiTheme.FONT_BODY_BOLD,
                     st.left() ? UiTheme.TEXT_DISABLED : UiTheme.TEXT_PRIMARY);
             name.setIcon(Icons.playerMark(st.color(), UiTheme.colorOf(st.color()), 14));
             name.setIconTextGap(10);
-            row.add(name, BorderLayout.WEST);
+            nameAndPips.add(name, BorderLayout.WEST);
             JLabel home = new JLabel(Icons.homePips(st.finished(), UiTheme.colorOf(st.color())));
             home.setToolTipText(st.finished() + " of 4 pawns home");
-            row.add(home, BorderLayout.EAST);
+            nameAndPips.add(home, BorderLayout.EAST);
+            row.add(nameAndPips, BorderLayout.CENTER);
             table.add(row);
         }
         table.setAlignmentX(CENTER_ALIGNMENT);

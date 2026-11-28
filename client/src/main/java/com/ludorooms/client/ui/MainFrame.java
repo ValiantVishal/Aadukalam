@@ -426,7 +426,8 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     @Override
     public void onGameState(Map<String, PlayerColor> playerColors, Map<String, Integer> pawnSteps,
-                            String currentTurnNickname, long localDeadlineMillis, int lastRoll) {
+                            String currentTurnNickname, long localDeadlineMillis, int lastRoll,
+                            Map<String, Integer> places) {
         showCard(CARD_GAME);
     }
 

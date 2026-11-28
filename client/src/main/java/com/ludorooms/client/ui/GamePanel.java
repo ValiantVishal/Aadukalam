@@ -57,6 +57,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
     private String lastRoller = "";
     private final Set<String> leftPlayers = new HashSet<>();
+    private final Map<String, Integer> places = new LinkedHashMap<>(); // nick -> 1st, 2nd...
     private String lastTurnNick = "";
     private int lastRoll = 0;
     // while the die rolls, what happens next (highlights, moves, next turn...) waits for it to land
@@ -297,6 +298,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         matchActive = true;
         afterLanding.clear();
         leftPlayers.clear();
+        places.clear();
         lastTurnNick = "";
         gameBoardPanel.clearToasts();
         roomCodeLabel.setText(mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------");
@@ -345,9 +347,15 @@ public class GamePanel extends JPanel implements UiEventListener {
                     finished++;
                 }
             }
-            standings.add(new GameOverDialog.Standing(entry.getKey(), color, finished, leftPlayers.contains(entry.getKey())));
+            boolean left = leftPlayers.contains(entry.getKey());
+            int place = left ? 0 : places.getOrDefault(entry.getKey(), 0);
+            standings.add(new GameOverDialog.Standing(entry.getKey(), color, finished, left, place));
         }
-        standings.sort((a, b) -> Integer.compare(b.finished(), a.finished()));
+        // 1st, 2nd, 3rd...; anyone without a place after that; players who left at the bottom
+        standings.sort(Comparator
+                .comparing(GameOverDialog.Standing::left)
+                .thenComparing(st -> st.place() == 0 ? Integer.MAX_VALUE : st.place())
+                .thenComparing(st -> -st.finished()));
         return standings;
     }
 
@@ -430,8 +438,13 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onGameState(Map<String, PlayerColor> colors, Map<String, Integer> steps,
-                            String currentTurnNick, long localDeadlineMillis, int lastRoll) {
+                            String currentTurnNick, long localDeadlineMillis, int lastRoll,
+                            Map<String, Integer> finishedPlaces) {
         setupMatch(colors);
+        finishedPlaces.forEach((nick, place) -> {
+            places.put(nick, place);
+            boardArea.setPlace(nick, place);
+        });
         for (Map.Entry<String, Integer> entry : steps.entrySet()) {
             pawnSteps.put(entry.getKey(), entry.getValue());
             gameBoardPanel.placePawn(entry.getKey(), entry.getValue());
@@ -442,6 +455,26 @@ public class GamePanel extends JPanel implements UiEventListener {
             diceView.onDiceResult(currentTurnNick, lastRoll, false);
         }
         gameBoardPanel.showToast("You joined mid-match: watching until the next one", UiTheme.PRIMARY, false);
+    }
+
+    @Override
+    public void onPlayerFinished(String nickname, int place) {
+        afterDice(() -> applyPlayerFinished(nickname, place));
+    }
+
+    // everyone sees the place on the card and in the strip; finishing 1st plays the win sound
+    private void applyPlayerFinished(String nickname, int place) {
+        places.put(nickname, place);
+        boardArea.setPlace(nickname, place);
+        String text = GameOverDialog.placeText(place);
+        if (isMe(nickname)) {
+            gameBoardPanel.showToast("You finished " + text + "!", UiTheme.SUCCESS, true);
+            if (place == 1) {
+                SoundEffects.play(SoundEffects.Sound.WIN);
+            }
+        } else {
+            gameBoardPanel.showToast(nickname + " finished " + text, UiTheme.SUCCESS, false);
+        }
     }
 
     @Override
@@ -543,13 +576,17 @@ public class GamePanel extends JPanel implements UiEventListener {
         myTurn = false;
 
         boolean isMe = winnerNickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
-        if (isMe) {
-            SoundEffects.play(SoundEffects.Sound.WIN);
+        int myPlace = 0; // stays 0 when watching
+        for (Map.Entry<String, Integer> e : places.entrySet()) {
+            if (isMe(e.getKey())) {
+                myPlace = e.getValue();
+            }
         }
         GameOverDialog dialog = new GameOverDialog(
                 (Frame) SwingUtilities.getWindowAncestor(this),
                 winnerNickname,
                 isMe,
+                myPlace,
                 buildStandings(),
                 () -> {
                     gameOverDialog = null;

@@ -281,8 +281,33 @@ public class ServerConnection {
                 }
                 long deadline = System.currentTimeMillis() + millisLeft;
                 int roll = lastRoll;
+                // places decided so far: nick:place,...
+                Map<String, Integer> places = new LinkedHashMap<>();
+                if (parts.length > 6 && !parts[6].isBlank()) {
+                    for (String pair : parts[6].split(",")) {
+                        String[] kv = pair.split(":");
+                        if (kv.length == 2) {
+                            try {
+                                places.put(kv[0].trim(), Integer.parseInt(kv[1].trim()));
+                            } catch (NumberFormatException ignored) {
+                            }
+                        }
+                    }
+                }
                 System.out.println("\n[Game] A match is in progress. You're watching.");
-                eventBus.post(l -> l.onGameState(colorMap, steps, turnNick, deadline, roll));
+                eventBus.post(l -> l.onGameState(colorMap, steps, turnNick, deadline, roll, places));
+            }
+            case Protocol.CMD_PLAYER_FINISHED -> {
+                // PLAYER_FINISHED|nick|place
+                String who = parts.length > 1 ? parts[1] : "";
+                int place = 0;
+                try {
+                    place = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
+                } catch (NumberFormatException ignored) {
+                }
+                System.out.println("\n[Game] " + who + " finished in place " + place);
+                int finalPlace = place;
+                eventBus.post(l -> l.onPlayerFinished(who, finalPlace));
             }
             case Protocol.CMD_TURN_CHANGED -> {
                 // TURN_CHANGED|<nickname>|<millis left>, turned into a deadline on our own clock

@@ -71,5 +71,9 @@ public interface UiEventListener {
 
     // joined while a match was running: full board snapshot, we watch until the next match
     default void onGameState(Map<String, PlayerColor> playerColors, Map<String, Integer> pawnSteps,
-                             String currentTurnNickname, long localDeadlineMillis, int lastRoll) {}
+                             String currentTurnNickname, long localDeadlineMillis, int lastRoll,
+                             Map<String, Integer> places) {}
+
+    // a player got all 4 pawns home (or was the last one left) and took this place, 1 = 1st
+    default void onPlayerFinished(String nickname, int place) {}
 }
