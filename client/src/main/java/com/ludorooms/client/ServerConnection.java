@@ -27,6 +27,7 @@ public class ServerConnection {
 
     private static final Logger logger = LoggerFactory.getLogger(ServerConnection.class);
     private static final int CONNECT_TIMEOUT_MS = 5000;
+    private static final long DEFAULT_TURN_MS = 15000L; // the server's default, if TURN_CHANGED has no time
 
     private final String host;
     private final int port;
@@ -165,48 +166,27 @@ public class ServerConnection {
                 eventBus.post(l -> l.onError(errMsg));
             }
             case Protocol.CMD_ROOM_CREATED -> {
-                String code = parts.length > 1 ? parts[1] : "";
-                int cap = 8;
-                if (parts.length > 2) {
-                    try {
-                        cap = Integer.parseInt(parts[2]);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
+                String code = field(parts, 1, "");
+                int cap = intField(parts, 2, Protocol.MAX_ROOM_CAPACITY);
                 console("[Room] Room created! Code: " + code + " (Capacity: " + cap + ")");
                 if (roomEventListener != null) {
                     roomEventListener.onJoinedRoom(code);
                 }
-                int finalCap = cap;
-                eventBus.post(l -> l.onRoomCreated(code, finalCap));
+                eventBus.post(l -> l.onRoomCreated(code, cap));
             }
             case Protocol.CMD_ROOM_JOINED -> {
-                String code = parts.length > 1 ? parts[1] : "";
-                String hostName = parts.length > 2 ? parts[2] : "";
-                String members = parts.length > 3 ? parts[3] : "";
-                int capacity = Protocol.MAX_ROOM_CAPACITY;
-                if (parts.length > 4) {
-                    try {
-                        capacity = Integer.parseInt(parts[4]);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
+                String code = field(parts, 1, "");
+                String hostName = field(parts, 2, "");
+                String members = field(parts, 3, "");
+                int capacity = intField(parts, 4, Protocol.MAX_ROOM_CAPACITY);
                 console("[Room] Joined room: " + code + " | Host: " + hostName + " | Members: [" + members + "]");
                 // voice gets set up automatically in every room
                 send(Protocol.CMD_VOICE_REGISTER);
                 if (roomEventListener != null) {
                     roomEventListener.onJoinedRoom(code);
                 }
-                List<String> memberList = new ArrayList<>();
-                if (!members.isBlank()) {
-                    for (String m : members.split(",")) {
-                        if (!m.trim().isEmpty()) {
-                            memberList.add(m.trim());
-                        }
-                    }
-                }
-                int finalCapacity = capacity;
-                eventBus.post(l -> l.onRoomJoined(code, hostName, memberList, finalCapacity));
+                List<String> memberList = csv(members);
+                eventBus.post(l -> l.onRoomJoined(code, hostName, memberList, capacity));
             }
             case Protocol.CMD_MEMBER_JOINED -> {
                 String member = parts.length > 1 ? parts[1] : "";
@@ -272,121 +252,51 @@ public class ServerConnection {
                 eventBus.post(l -> l.onGameStarted(colorMap));
             }
             case Protocol.CMD_GAME_STATE -> {
-                // GAME_STATE|nick:COLOR,...|pawnId:steps,...|turnNick|millisLeft|lastRoll
-                Map<String, PlayerColor> colorMap = parseAssignments(parts.length > 1 ? parts[1] : "");
-                Map<String, Integer> steps = new HashMap<>();
-                if (parts.length > 2 && !parts[2].isBlank()) {
-                    for (String pair : parts[2].split(",")) {
-                        String[] kv = pair.split(":");
-                        if (kv.length == 2) {
-                            try {
-                                steps.put(kv[0].trim(), Integer.parseInt(kv[1].trim()));
-                            } catch (NumberFormatException ignored) {
-                            }
-                        }
-                    }
-                }
-                String turnNick = parts.length > 3 ? parts[3] : "";
-                long millisLeft = 0;
-                int lastRoll = 0;
-                try {
-                    millisLeft = parts.length > 4 ? Long.parseLong(parts[4]) : 0;
-                    lastRoll = parts.length > 5 ? Integer.parseInt(parts[5]) : 0;
-                } catch (NumberFormatException ignored) {
-                }
-                long deadline = System.currentTimeMillis() + millisLeft;
-                int roll = lastRoll;
-                // places decided so far: nick:place,...
-                Map<String, Integer> places = new LinkedHashMap<>();
-                if (parts.length > 6 && !parts[6].isBlank()) {
-                    for (String pair : parts[6].split(",")) {
-                        String[] kv = pair.split(":");
-                        if (kv.length == 2) {
-                            try {
-                                places.put(kv[0].trim(), Integer.parseInt(kv[1].trim()));
-                            } catch (NumberFormatException ignored) {
-                            }
-                        }
-                    }
-                }
+                // GAME_STATE|nick:COLOR,...|pawnId:steps,...|turnNick|millisLeft|lastRoll|nick:place,...
+                Map<String, PlayerColor> colorMap = parseAssignments(field(parts, 1, ""));
+                Map<String, Integer> steps = intPairs(field(parts, 2, ""));
+                String turnNick = field(parts, 3, "");
+                long deadline = System.currentTimeMillis() + longField(parts, 4, 0);
+                int roll = intField(parts, 5, 0);
+                Map<String, Integer> places = intPairs(field(parts, 6, ""));
                 console("[Game] A match is in progress. You're watching.");
                 eventBus.post(l -> l.onGameState(colorMap, steps, turnNick, deadline, roll, places));
             }
             case Protocol.CMD_TEST_DICE -> {
                 // TEST_DICE|value
-                int value = 0;
-                try {
-                    value = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
-                } catch (NumberFormatException ignored) {
-                }
+                int value = intField(parts, 1, 0);
                 console("[Game] Test dice: the server rolls " + value + " every time.");
-                int finalValue = value;
-                eventBus.post(l -> l.onTestDice(finalValue));
+                eventBus.post(l -> l.onTestDice(value));
             }
             case Protocol.CMD_PLAYER_FINISHED -> {
                 // PLAYER_FINISHED|nick|place
-                String who = parts.length > 1 ? parts[1] : "";
-                int place = 0;
-                try {
-                    place = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
-                } catch (NumberFormatException ignored) {
-                }
+                String who = field(parts, 1, "");
+                int place = intField(parts, 2, 0);
                 console("[Game] " + who + " finished in place " + place);
-                int finalPlace = place;
-                eventBus.post(l -> l.onPlayerFinished(who, finalPlace));
+                eventBus.post(l -> l.onPlayerFinished(who, place));
             }
             case Protocol.CMD_TURN_CHANGED -> {
                 // TURN_CHANGED|<nickname>|<millis left>, turned into a deadline on our own clock
-                String turnNick = parts.length > 1 ? parts[1] : "";
-                long remainingMs = 15000L; // the server's default turn length
-                if (parts.length > 2) {
-                    try {
-                        remainingMs = Long.parseLong(parts[2]);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-                long deadline = System.currentTimeMillis() + remainingMs;
+                String turnNick = field(parts, 1, "");
+                long deadline = System.currentTimeMillis() + longField(parts, 2, DEFAULT_TURN_MS);
                 console("[Game] Turn changed to: " + turnNick);
-                long finalDeadline = deadline;
-                eventBus.post(l -> l.onTurnChanged(turnNick, finalDeadline));
+                eventBus.post(l -> l.onTurnChanged(turnNick, deadline));
             }
             case Protocol.CMD_DICE_RESULT -> {
-                String roller = parts.length > 1 ? parts[1] : "";
-                int val = 1;
-                if (parts.length > 2) {
-                    try {
-                        val = Integer.parseInt(parts[2]);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
+                String roller = field(parts, 1, "");
+                int val = intField(parts, 2, 1);
                 console("[Game] " + roller + " rolled a " + val + "!");
-                int finalVal = val;
-                eventBus.post(l -> l.onDiceResult(roller, finalVal));
+                eventBus.post(l -> l.onDiceResult(roller, val));
             }
             case Protocol.CMD_VALID_MOVES -> {
-                String movesStr = parts.length > 1 ? parts[1] : "";
-                List<String> validList = new ArrayList<>();
-                if (!movesStr.isBlank()) {
-                    for (String id : movesStr.split(",")) {
-                        if (!id.trim().isEmpty()) {
-                            validList.add(id.trim());
-                        }
-                    }
-                }
+                List<String> validList = csv(field(parts, 1, ""));
                 eventBus.post(l -> l.onValidMoves(validList));
             }
             case Protocol.CMD_PAWN_MOVED -> {
-                String pawnId = parts.length > 1 ? parts[1] : "";
-                int newSteps = 0;
-                if (parts.length > 2) {
-                    try {
-                        newSteps = Integer.parseInt(parts[2]);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
+                String pawnId = field(parts, 1, "");
+                int newSteps = intField(parts, 2, 0);
                 console("[Game] Pawn " + pawnId + " moved to step " + newSteps);
-                int finalSteps = newSteps;
-                eventBus.post(l -> l.onPawnMoved(pawnId, finalSteps));
+                eventBus.post(l -> l.onPawnMoved(pawnId, newSteps));
             }
             case Protocol.CMD_PAWN_CAPTURED -> {
                 String captured = parts.length > 1 ? parts[1] : "";
@@ -404,6 +314,53 @@ public class ServerConnection {
             }
             default -> console("[" + command + "] " + line);
         }
+    }
+
+    // parts[index], or the fallback when the message is shorter
+    private static String field(String[] parts, int index, String fallback) {
+        return parts.length > index ? parts[index] : fallback;
+    }
+
+    private static int intField(String[] parts, int index, int fallback) {
+        try {
+            return parts.length > index ? Integer.parseInt(parts[index]) : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static long longField(String[] parts, int index, long fallback) {
+        try {
+            return parts.length > index ? Long.parseLong(parts[index]) : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    // "a, b,,c" -> [a, b, c]
+    private static List<String> csv(String text) {
+        List<String> items = new ArrayList<>();
+        for (String item : text.split(",")) {
+            if (!item.isBlank()) {
+                items.add(item.trim());
+            }
+        }
+        return items;
+    }
+
+    // "RED-0:12,RED-1:0" -> {RED-0=12, RED-1=0}, in order; malformed pairs are skipped
+    private static Map<String, Integer> intPairs(String text) {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        for (String pair : csv(text)) {
+            String[] kv = pair.split(":");
+            if (kv.length == 2) {
+                try {
+                    map.put(kv[0].trim(), Integer.parseInt(kv[1].trim()));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return map;
     }
 
     // "alice:RED,bob:GREEN" in join order
