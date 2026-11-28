@@ -50,6 +50,10 @@ public class MainFrame extends JFrame implements UiEventListener {
     private final List<String> currentMembers = Collections.synchronizedList(new ArrayList<>());
     private String currentCard = CARD_HOME;
 
+    // one copy of the voice toggles, shared by the waiting room and game screens
+    private boolean micOn = false;
+    private boolean deafened = false;
+
     public MainFrame() {
         super("Ludo Rooms");
         initUI();
@@ -125,6 +129,8 @@ public class MainFrame extends JFrame implements UiEventListener {
 
                 voiceClient = new VoiceClient(host);
                 voiceClient.setLocalNickname(nickname);
+                voiceClient.setDeafened(deafened);
+                micOn = false;
                 voiceClient.setSpeakingListener((speakerNick, speaking) -> {
                     if (connection != null) {
                         connection.getEventBus().post(l -> l.onSpeakingChanged(speakerNick, speaking));
@@ -195,6 +201,38 @@ public class MainFrame extends JFrame implements UiEventListener {
         return voiceClient;
     }
 
+    public boolean isMicOn() {
+        return micOn;
+    }
+
+    public boolean isDeafened() {
+        return deafened;
+    }
+
+    public void setMicOn(boolean on) {
+        this.micOn = on;
+        if (voiceClient != null) {
+            voiceClient.setTransmitting(on);
+        }
+        postVoiceState();
+    }
+
+    public void setDeafened(boolean deafen) {
+        this.deafened = deafen;
+        if (voiceClient != null) {
+            voiceClient.setDeafened(deafen);
+        }
+        postVoiceState();
+    }
+
+    private void postVoiceState() {
+        if (connection != null) {
+            boolean mic = micOn;
+            boolean deaf = deafened;
+            connection.getEventBus().post(l -> l.onVoiceStateChanged(mic, deaf));
+        }
+    }
+
     public String getCurrentNickname() {
         return currentNickname;
     }
@@ -259,6 +297,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     @Override
     public void onKicked(String reason) {
         JOptionPane.showMessageDialog(this, "You have been kicked from the room by the host (" + reason + ").", "Kicked", JOptionPane.INFORMATION_MESSAGE);
+        setMicOn(false);
         if (voiceClient != null) {
             voiceClient.stop();
         }
@@ -270,6 +309,7 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     @Override
     public void onLeftRoom() {
+        setMicOn(false);
         if (voiceClient != null) {
             voiceClient.stop();
         }

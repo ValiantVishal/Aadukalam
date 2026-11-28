@@ -269,6 +269,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         }
 
         updateRoomState();
+        applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         appendSystemMessage("Joined room " + roomCode + " (Host: " + hostName + ")");
         appendSystemMessage("Push-to-talk is OFF. Click 'Mic' to speak, or type chat below.");
     }
@@ -321,11 +322,16 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
     private void toggleMic() {
-        boolean transmit = micToggleButton.isSelected();
-        if (mainFrame.getVoiceClient() != null) {
-            mainFrame.getVoiceClient().setTransmitting(transmit);
-        }
-        if (transmit) {
+        mainFrame.setMicOn(micToggleButton.isSelected());
+    }
+
+    private void toggleDeafen() {
+        mainFrame.setDeafened(deafenToggleButton.isSelected());
+    }
+
+    private void applyVoiceState(boolean micOn, boolean deafened) {
+        micToggleButton.setSelected(micOn);
+        if (micOn) {
             micToggleButton.setText("🎙️ Mic: ON (Speaking)");
             micToggleButton.setBackground(UiTheme.SUCCESS);
             micToggleButton.setForeground(Color.WHITE);
@@ -334,14 +340,9 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             micToggleButton.setBackground(Color.WHITE);
             micToggleButton.setForeground(UiTheme.TEXT_MUTED);
         }
-    }
 
-    private void toggleDeafen() {
-        boolean deafen = deafenToggleButton.isSelected();
-        if (mainFrame.getVoiceClient() != null) {
-            mainFrame.getVoiceClient().toggleDeafen();
-        }
-        if (deafen) {
+        deafenToggleButton.setSelected(deafened);
+        if (deafened) {
             deafenToggleButton.setText("🔇 Deafen: ON");
             deafenToggleButton.setBackground(UiTheme.DANGER);
             deafenToggleButton.setForeground(Color.WHITE);
@@ -465,6 +466,11 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     @Override
     public void onSystemMessage(String message) {
         appendSystemMessage(message);
+    }
+
+    @Override
+    public void onVoiceStateChanged(boolean micOn, boolean deafened) {
+        applyVoiceState(micOn, deafened);
     }
 
     @Override

@@ -215,6 +215,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         gameBoardPanel.setupGame(assignments);
         playerListPanel.setupPlayers(assignments);
+        applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
     }
 
     private void handlePawnClicked(String pawnId) {
@@ -237,12 +238,16 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void toggleMic() {
-        if (mainFrame.getVoiceClient() == null) {
-            return;
-        }
-        boolean active = micToggleButton.isSelected();
-        mainFrame.getVoiceClient().setTransmitting(active);
-        if (active) {
+        mainFrame.setMicOn(micToggleButton.isSelected());
+    }
+
+    private void toggleDeafen() {
+        mainFrame.setDeafened(deafenToggleButton.isSelected());
+    }
+
+    private void applyVoiceState(boolean micOn, boolean deafened) {
+        micToggleButton.setSelected(micOn);
+        if (micOn) {
             micToggleButton.setText("🎙️ Mic: ON");
             micToggleButton.setBackground(UiTheme.PRIMARY);
             micToggleButton.setForeground(Color.WHITE);
@@ -251,14 +256,8 @@ public class GamePanel extends JPanel implements UiEventListener {
             micToggleButton.setBackground(Color.WHITE);
             micToggleButton.setForeground(UiTheme.TEXT_MUTED);
         }
-    }
 
-    private void toggleDeafen() {
-        if (mainFrame.getVoiceClient() == null) {
-            return;
-        }
-        boolean deafened = deafenToggleButton.isSelected();
-        mainFrame.getVoiceClient().toggleDeafen();
+        deafenToggleButton.setSelected(deafened);
         if (deafened) {
             deafenToggleButton.setText("🔇 Deafen: ON");
             deafenToggleButton.setBackground(UiTheme.DANGER);
@@ -361,6 +360,11 @@ public class GamePanel extends JPanel implements UiEventListener {
     public void onChatMessage(String sender, String timestamp, String text) {
         chatArea.append("[" + timestamp + "] " + sender + ": " + text + "\n");
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
+    }
+
+    @Override
+    public void onVoiceStateChanged(boolean micOn, boolean deafened) {
+        applyVoiceState(micOn, deafened);
     }
 
     @Override

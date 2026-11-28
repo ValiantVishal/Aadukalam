@@ -40,6 +40,9 @@ public interface UiEventListener {
 
     default void onSpeakingChanged(String nickname, boolean speaking) {}
 
+    // local mic/deafen state changed (posted by MainFrame, not the server)
+    default void onVoiceStateChanged(boolean micOn, boolean deafened) {}
+
     // game
     default void onGameStarted(Map<String, PlayerColor> playerColors) {}
 

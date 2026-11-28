@@ -54,6 +54,10 @@ public class VoiceClient {
     private volatile SpeakingListener speakingListener;
     private volatile String localNickname;
 
+    // kept here so they survive the capture/playback objects being recreated on start()
+    private volatile boolean transmitting = false;
+    private volatile boolean deafened = false;
+
     public void setSpeakingListener(SpeakingListener listener) {
         this.speakingListener = listener;
     }
@@ -88,11 +92,13 @@ public class VoiceClient {
             sendHelloPacket();
 
             this.audioPlayback = new AudioPlayback();
+            this.audioPlayback.setDeafened(deafened);
             this.playbackThread = new Thread(audioPlayback, "client-voice-playback");
             this.playbackThread.setDaemon(true);
             this.playbackThread.start();
 
             this.audioCapture = new AudioCapture(this::sendAudioFrame);
+            this.audioCapture.setTransmitting(transmitting);
             this.captureThread = new Thread(audioCapture, "client-voice-capture");
             this.captureThread.setDaemon(true);
             this.captureThread.start();
@@ -254,6 +260,7 @@ public class VoiceClient {
     }
 
     public void setTransmitting(boolean enable) {
+        this.transmitting = enable;
         if (audioCapture != null) {
             audioCapture.setTransmitting(enable);
         }
@@ -264,20 +271,23 @@ public class VoiceClient {
     }
 
     public boolean isTransmitting() {
-        return audioCapture != null && audioCapture.isTransmitting();
+        return transmitting;
+    }
+
+    public void setDeafened(boolean deafen) {
+        this.deafened = deafen;
+        if (audioPlayback != null) {
+            audioPlayback.setDeafened(deafen);
+        }
     }
 
     public boolean toggleDeafen() {
-        if (audioPlayback != null) {
-            boolean newState = !audioPlayback.isDeafened();
-            audioPlayback.setDeafened(newState);
-            return newState;
-        }
-        return false;
+        setDeafened(!deafened);
+        return deafened;
     }
 
     public boolean isDeafened() {
-        return audioPlayback != null && audioPlayback.isDeafened();
+        return deafened;
     }
 
     public void muteUser(String nickname) {
