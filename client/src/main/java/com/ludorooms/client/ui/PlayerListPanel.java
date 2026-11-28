@@ -4,8 +4,14 @@ import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
+import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.*;
@@ -31,6 +37,9 @@ public class PlayerListPanel extends JPanel {
     }
 
     private static final int ROW_HEIGHT = 32;
+    private static final Border NORMAL_ROW = new EmptyBorder(2, 8, 2, 8);
+    private static final Border FOCUSED_ROW = BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(UiTheme.PRIMARY, 2, true), new EmptyBorder(0, 6, 0, 6));
     private static final Icon SPEAKING_DOT = Icons.dot(UiTheme.SUCCESS, 10, true);
     private static final Icon EMPTY_MARKER = Icons.dot(UiTheme.TRANSPARENT, 10, true);
 
@@ -55,7 +64,7 @@ public class PlayerListPanel extends JPanel {
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer(new PlayerCellRenderer());
         list.setBackground(UiTheme.BG_CARD);
-        list.setToolTipText("Right-click a player to mute or unmute them");
+        list.setToolTipText("Right-click a player to mute or unmute them (keyboard: select and press M, or Shift+F10)");
         list.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -67,6 +76,8 @@ public class PlayerListPanel extends JPanel {
                 maybeShowMuteMenu(e); // popup trigger comes on release on Windows
             }
         });
+
+        installKeyboardMute();
 
         JScrollPane scrollPane = new JScrollPane(list);
         UiTheme.styleScroll(scrollPane);
@@ -89,6 +100,57 @@ public class PlayerListPanel extends JPanel {
         return rows * ROW_HEIGHT + 60;
     }
 
+    // Keyboard mute. Bound WHEN_FOCUSED on the list only, so M never fires while typing in chat.
+    private void installKeyboardMute() {
+        InputMap im = list.getInputMap(JComponent.WHEN_FOCUSED);
+        ActionMap am = list.getActionMap();
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_M, 0), "toggleMute");
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F10, InputEvent.SHIFT_DOWN_MASK), "muteMenu");
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_CONTEXT_MENU, 0), "muteMenu");
+        am.put("toggleMute", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                toggleMute(list.getSelectedIndex());
+            }
+        });
+        am.put("muteMenu", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                int index = list.getSelectedIndex();
+                Rectangle cell = index >= 0 ? list.getCellBounds(index, index) : null;
+                if (cell != null) {
+                    showMuteMenu(index, cell.x + 24, cell.y + cell.height);
+                }
+            }
+        });
+        // tabbing in with nothing selected: start on the first player so M has a target
+        list.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent e) {
+                if (list.getSelectedIndex() < 0 && !listModel.isEmpty()) {
+                    list.setSelectedIndex(0);
+                }
+            }
+        });
+    }
+
+    private void toggleMute(int index) {
+        if (index < 0 || index >= listModel.size()) {
+            return;
+        }
+        String nick = listModel.get(index).nickname;
+        VoiceClient voice = mainFrame.getVoiceClient();
+        if (voice == null || nick.equalsIgnoreCase(mainFrame.getCurrentNickname())) {
+            return;
+        }
+        if (voice.isUserMuted(nick)) {
+            voice.unmuteUser(nick);
+        } else {
+            voice.muteUser(nick);
+        }
+        list.repaint();
+    }
+
     private void maybeShowMuteMenu(MouseEvent e) {
         if (!e.isPopupTrigger()) {
             return;
@@ -98,6 +160,10 @@ public class PlayerListPanel extends JPanel {
             return;
         }
         list.setSelectedIndex(index);
+        showMuteMenu(index, e.getX(), e.getY());
+    }
+
+    private void showMuteMenu(int index, int x, int y) {
         String nick = listModel.get(index).nickname;
         VoiceClient voice = mainFrame.getVoiceClient();
         if (voice == null || nick.equalsIgnoreCase(mainFrame.getCurrentNickname())) {
@@ -116,7 +182,7 @@ public class PlayerListPanel extends JPanel {
         });
         JPopupMenu menu = new JPopupMenu();
         menu.add(item);
-        menu.show(list, e.getX(), e.getY());
+        menu.show(list, x, y);
     }
 
     public void setupPlayers(Map<String, PlayerColor> playerColors) {
@@ -177,7 +243,7 @@ public class PlayerListPanel extends JPanel {
 
         PlayerCellRenderer() {
             setLayout(new BorderLayout(8, 0));
-            setBorder(new EmptyBorder(0, 8, 0, 8));
+            setBorder(NORMAL_ROW);
             setPreferredSize(new Dimension(10, ROW_HEIGHT));
 
             JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -204,6 +270,8 @@ public class PlayerListPanel extends JPanel {
                 return this;
             }
             setBackground(p.isTurn || isSelected ? UiTheme.BG_RAISED : UiTheme.BG_CARD);
+            // keyboard focus: an outline, not just a background change
+            setBorder(cellHasFocus && list.isFocusOwner() ? FOCUSED_ROW : NORMAL_ROW);
 
             Color c = UiTheme.colorOf(p.color);
             Color chip = p.left ? UiTheme.mix(c, UiTheme.BG_CARD, 0.7) : c;

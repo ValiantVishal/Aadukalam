@@ -210,7 +210,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         mainContent.add(sidebar, BorderLayout.EAST);
         add(mainContent, BorderLayout.CENTER);
 
-        JLabel shortcutsLabel = UiTheme.label("Hold Space: talk     R: roll     1-4: move pawn     Esc: leave chat box",
+        JLabel shortcutsLabel = UiTheme.label("Hold Space: talk     R: roll     1-4: move pawn     M: mute selected player     Esc: leave chat box",
                 UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
         shortcutsLabel.setHorizontalAlignment(SwingConstants.CENTER);
         add(shortcutsLabel, BorderLayout.SOUTH);

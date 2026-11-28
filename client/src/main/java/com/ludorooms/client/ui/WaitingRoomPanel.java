@@ -6,6 +6,7 @@ import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
 import javax.swing.Timer;
+import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
@@ -537,6 +538,10 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
 
+    private static final Border NORMAL_ROW = new EmptyBorder(6, 8, 6, 8);
+    private static final Border FOCUSED_ROW = BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(UiTheme.PRIMARY, 2, true), new EmptyBorder(4, 6, 4, 6));
+
     // one row: avatar with the initial (in the color they'd get if they play), name and tags
     private class MemberCellRenderer extends JPanel implements ListCellRenderer<String> {
 
@@ -546,7 +551,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         MemberCellRenderer() {
             setLayout(new BorderLayout(10, 0));
-            setBorder(new EmptyBorder(6, 8, 6, 8));
+            setBorder(NORMAL_ROW);
             add(new JLabel(avatar), BorderLayout.WEST);
             nameLabel.setFont(UiTheme.FONT_BODY_BOLD);
             add(nameLabel, BorderLayout.CENTER);
@@ -559,6 +564,8 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         @Override
         public Component getListCellRendererComponent(JList<? extends String> list, String nick, int index, boolean isSelected, boolean cellHasFocus) {
             setBackground(isSelected ? UiTheme.BG_RAISED : UiTheme.BG_CARD);
+            // keyboard focus: an outline, not just a background change
+            setBorder(cellHasFocus && list.isFocusOwner() ? FOCUSED_ROW : NORMAL_ROW);
             if (nick == null) {
                 return this;
             }
