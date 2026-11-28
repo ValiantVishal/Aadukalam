@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -58,7 +59,8 @@ public class ClientHandler implements Runnable {
 
     private volatile String nickname;
     private volatile Room currentRoom;
-    private volatile int voiceToken = 0; // 0 means not registered for voice
+    private volatile int voiceToken = 0; // secret, only sent to this client; 0 = not registered for voice
+    private volatile int speakerId = 0; // public id other members see in VOICE_USERS and on audio packets
     private volatile boolean running = true;
     private volatile long lastActiveTime = System.currentTimeMillis();
 
@@ -79,6 +81,15 @@ public class ClientHandler implements Runnable {
 
     public int getVoiceToken() {
         return voiceToken;
+    }
+
+    public int getSpeakerId() {
+        return speakerId;
+    }
+
+    // IP of the TCP connection; the voice relay only learns UDP addresses from this host
+    public InetAddress getRemoteAddress() {
+        return socket.getInetAddress();
     }
 
     public long getLastActiveTime() {
@@ -308,6 +319,7 @@ public class ClientHandler implements Runnable {
                 server.getVoiceRelay().unregisterClient(voiceToken);
             }
             voiceToken = 0;
+            speakerId = 0;
         }
 
         ClientHandler newHost = room.removeMember(this);
@@ -345,14 +357,13 @@ public class ClientHandler implements Runnable {
         int udpPort = (server != null && server.getVoiceRelay() != null) ? server.getVoiceRelay().getUdpPort() : 5001;
 
         if (server != null && server.getVoiceRelay() != null) {
-            server.getVoiceRelay().registerClient(voiceToken, this);
+            speakerId = server.getVoiceRelay().registerClient(voiceToken, this);
         }
 
+        // the token goes to this client only; the room sees the public speaker id
         sendMessage(Protocol.CMD_VOICE_READY + Protocol.SEPARATOR + voiceToken + Protocol.SEPARATOR + udpPort);
-
-        // Broadcast updated VOICE_USERS map to room members
         currentRoom.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + currentRoom.getVoiceUsersMapString(), null);
-        logger.info("Client {} registered voice token {}", nickname, voiceToken);
+        logger.info("Client {} registered voice (speaker {})", nickname, speakerId);
     }
 
     private void handleChat(String[] parts) {
@@ -419,6 +430,7 @@ public class ClientHandler implements Runnable {
         if (targetClient.getVoiceToken() != 0 && server != null && server.getVoiceRelay() != null) {
             server.getVoiceRelay().unregisterClient(targetClient.getVoiceToken());
             targetClient.voiceToken = 0;
+            targetClient.speakerId = 0;
         }
 
         targetClient.sendMessage(Protocol.CMD_KICKED + Protocol.SEPARATOR + "Kicked by room host " + nickname);

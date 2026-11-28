@@ -181,11 +181,12 @@ public class Room {
                 .collect(Collectors.joining(","));
     }
 
-    // token:nickname for members that registered voice
+    // speakerId:nickname for members that registered voice. Public ids only: the secret
+    // voice tokens must never go out here, or any member could send as someone else.
     public String getVoiceUsersMapString() {
         return members.stream()
                 .filter(m -> m.getVoiceToken() != 0)
-                .map(m -> m.getVoiceToken() + ":" + m.getNickname())
+                .map(m -> m.getSpeakerId() + ":" + m.getNickname())
                 .collect(Collectors.joining(","));
     }
 }

@@ -6,40 +6,48 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * UDP voice relay. Packets are [int token][int seq][audio].
+ * UDP voice relay. Clients send [int token][int seq][audio]; the token is secret, only its
+ * owner gets it (VOICE_READY). Forwarded packets are [int speakerId][int seq][audio], where
+ * speakerId is the public id that VOICE_USERS maps to a nickname.
  *
  * A packet with seq 0 and no audio is a "hello": it tells us which address the
  * client's UDP socket shows up as (NAT changes it), so we know where to forward to.
+ * An address is only learned from the same IP as the client's TCP connection.
  * Audio is forwarded to everyone else in the sender's room who registered voice.
  */
 public class VoiceRelay implements Runnable {
 
     private static final Logger logger = LoggerFactory.getLogger(VoiceRelay.class);
     private static final int BUFFER_SIZE = 1024; // 8 byte header + 320 byte frame
+    private static final int HEADER_BYTES = 8;
 
     private final int udpPort;
     private final Map<Integer, VoiceClientInfo> registeredClients = new ConcurrentHashMap<>();
+    private final AtomicInteger nextSpeakerId = new AtomicInteger(1);
     private DatagramSocket socket;
     private volatile boolean running = true;
 
     public static class VoiceClientInfo {
-        private final int voiceToken;
+        private final int speakerId;
         private final ClientHandler clientHandler;
         private volatile InetSocketAddress udpAddress;
 
-        public VoiceClientInfo(int voiceToken, ClientHandler clientHandler) {
-            this.voiceToken = voiceToken;
+        public VoiceClientInfo(int speakerId, ClientHandler clientHandler) {
+            this.speakerId = speakerId;
             this.clientHandler = clientHandler;
         }
 
-        public int getVoiceToken() {
-            return voiceToken;
+        public int getSpeakerId() {
+            return speakerId;
         }
 
         public ClientHandler getClientHandler() {
@@ -63,15 +71,29 @@ public class VoiceRelay implements Runnable {
         return udpPort;
     }
 
-    public void registerClient(int voiceToken, ClientHandler clientHandler) {
-        registeredClients.put(voiceToken, new VoiceClientInfo(voiceToken, clientHandler));
-        logger.info("Registered voice token {} for client {}", voiceToken, clientHandler.getNickname());
+    // returns the public speaker id for VOICE_USERS
+    public int registerClient(int voiceToken, ClientHandler clientHandler) {
+        int speakerId = nextSpeakerId.getAndIncrement();
+        registeredClients.put(voiceToken, new VoiceClientInfo(speakerId, clientHandler));
+        logger.info("Registered voice for client {} (speaker {})", clientHandler.getNickname(), speakerId);
+        return speakerId;
+    }
+
+    // the UDP packet must come from the machine that holds the TCP connection
+    static boolean isSameHost(InetAddress udpSender, InetAddress tcpPeer) {
+        if (udpSender == null || tcpPeer == null) {
+            return false;
+        }
+        if (udpSender.isLoopbackAddress() && tcpPeer.isLoopbackAddress()) {
+            return true; // 127.0.0.1 and ::1 are the same machine
+        }
+        return udpSender.equals(tcpPeer);
     }
 
     public void unregisterClient(int voiceToken) {
         VoiceClientInfo removed = registeredClients.remove(voiceToken);
         if (removed != null && removed.getClientHandler() != null) {
-            logger.info("Unregistered voice token {} for client {}", voiceToken, removed.getClientHandler().getNickname());
+            logger.info("Unregistered voice for client {} (speaker {})", removed.getClientHandler().getNickname(), removed.getSpeakerId());
         }
     }
 
@@ -104,25 +126,34 @@ public class VoiceRelay implements Runnable {
                 }
 
                 InetSocketAddress senderAddress = (InetSocketAddress) packet.getSocketAddress();
+                ClientHandler sender = senderInfo.getClientHandler();
+                boolean hello = seq == 0 && length == HEADER_BYTES;
 
                 // first packet, or a hello: (re)learn the client's address
-                if (senderInfo.getUdpAddress() == null || (seq == 0 && length == 8)) {
+                if (senderInfo.getUdpAddress() == null || hello) {
+                    if (!isSameHost(senderAddress.getAddress(), sender.getRemoteAddress())) {
+                        logger.debug("Ignored voice packet for {} from {}: not the client's TCP host", sender.getNickname(), senderAddress);
+                        continue;
+                    }
                     senderInfo.setUdpAddress(senderAddress);
-                    logger.info("Learned/Updated UDP address {} for voice token {} ({})",
-                            senderAddress, voiceToken, senderInfo.getClientHandler().getNickname());
+                    logger.debug("Learned UDP address {} for {}", senderAddress, sender.getNickname());
                 } else if (!senderAddress.equals(senderInfo.getUdpAddress())) {
-                    logger.debug("Token {} sent from {} but is registered to {}", voiceToken, senderAddress, senderInfo.getUdpAddress());
+                    logger.debug("Voice packet for {} from {} but registered to {}", sender.getNickname(), senderAddress, senderInfo.getUdpAddress());
                     continue;
                 }
 
-                if (seq == 0 && length == 8) {
+                if (hello) {
                     continue;
                 }
 
-                Room currentRoom = senderInfo.getClientHandler().getCurrentRoom();
+                Room currentRoom = sender.getCurrentRoom();
                 if (currentRoom == null) {
                     continue;
                 }
+
+                // same audio, but the secret token swapped for the public speaker id
+                byte[] forward = Arrays.copyOfRange(data, packet.getOffset(), packet.getOffset() + length);
+                ByteBuffer.wrap(forward).putInt(0, senderInfo.getSpeakerId());
 
                 for (ClientHandler member : currentRoom.getMembers()) {
                     if (member.equals(senderInfo.getClientHandler())) {
@@ -134,11 +165,7 @@ public class VoiceRelay implements Runnable {
                             // no address yet means their hello hasn't arrived
                             if (recipientInfo.getUdpAddress() != null) {
                                 DatagramPacket forwardPacket = new DatagramPacket(
-                                        data,
-                                        packet.getOffset(),
-                                        length,
-                                        recipientInfo.getUdpAddress()
-                                );
+                                        forward, forward.length, recipientInfo.getUdpAddress());
                                 socket.send(forwardPacket);
                             }
                             break;

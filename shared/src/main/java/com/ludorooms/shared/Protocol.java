@@ -54,7 +54,9 @@ public final class Protocol {
     public static final String CMD_HOST_CHANGED = "HOST_CHANGED";
     public static final String CMD_KICKED = "KICKED";
     public static final String CMD_SYSTEM = "SYSTEM";
+    // VOICE_READY|secretToken|udpPort: only to the client that registered; it puts the token on its UDP packets
     public static final String CMD_VOICE_READY = "VOICE_READY";
+    // VOICE_USERS|speakerId:nick,...: public ids; the relay puts the sender's speakerId on forwarded packets
     public static final String CMD_VOICE_USERS = "VOICE_USERS";
     public static final String CMD_MEMBERS = "MEMBERS";
     public static final String CMD_PONG = "PONG";
