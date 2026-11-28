@@ -286,8 +286,9 @@ public class MainFrame extends JFrame implements UiEventListener {
     }
 
     @Override
-    public void onRoomJoined(String roomCode, String hostName, List<String> members) {
+    public void onRoomJoined(String roomCode, String hostName, List<String> members, int capacity) {
         this.currentRoomCode = roomCode;
+        this.currentCapacity = capacity;
         this.currentHost = hostName;
         this.currentMembers.clear();
         this.currentMembers.addAll(members);

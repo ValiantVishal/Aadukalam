@@ -163,6 +163,13 @@ public class ServerConnection {
                 String code = parts.length > 1 ? parts[1] : "";
                 String hostName = parts.length > 2 ? parts[2] : "";
                 String members = parts.length > 3 ? parts[3] : "";
+                int capacity = Protocol.MAX_ROOM_CAPACITY;
+                if (parts.length > 4) {
+                    try {
+                        capacity = Integer.parseInt(parts[4]);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
                 System.out.println("\n[Room] Joined room: " + code + " | Host: " + hostName + " | Members: [" + members + "]");
                 // voice gets set up automatically in every room
                 send(Protocol.CMD_VOICE_REGISTER);
@@ -177,7 +184,8 @@ public class ServerConnection {
                         }
                     }
                 }
-                eventBus.post(l -> l.onRoomJoined(code, hostName, memberList));
+                int finalCapacity = capacity;
+                eventBus.post(l -> l.onRoomJoined(code, hostName, memberList, finalCapacity));
             }
             case Protocol.CMD_MEMBER_JOINED -> {
                 String member = parts.length > 1 ? parts[1] : "";

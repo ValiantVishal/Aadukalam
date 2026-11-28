@@ -19,7 +19,7 @@ public interface UiEventListener {
 
     default void onRoomCreated(String roomCode, int capacity) {}
 
-    default void onRoomJoined(String roomCode, String hostName, List<String> members) {}
+    default void onRoomJoined(String roomCode, String hostName, List<String> members, int capacity) {}
 
     default void onMemberJoined(String nickname) {}
 

@@ -175,7 +175,7 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
     }
 
     @Override
-    public void onRoomJoined(String roomCode, String hostName, List<String> members) {
+    public void onRoomJoined(String roomCode, String hostName, List<String> members, int capacity) {
         setJoiningState(false);
         errorLabel.setText(" ");
     }

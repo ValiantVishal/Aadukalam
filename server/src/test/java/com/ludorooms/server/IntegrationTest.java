@@ -56,6 +56,10 @@ class IntegrationTest {
 
             String joinedResp = in.readLine();
             assertTrue(joinedResp.startsWith(Protocol.CMD_ROOM_JOINED));
+            // ROOM_JOINED|code|host|members|capacity
+            String[] joinedParts = joinedResp.split(Protocol.SEPARATOR_REGEX, -1);
+            assertEquals(5, joinedParts.length);
+            assertEquals("8", joinedParts[4]);
         }
     }
 
