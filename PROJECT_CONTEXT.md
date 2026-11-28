@@ -169,7 +169,7 @@ Aadukalam/
 | `Pawn` | `id` (`RED-0`…`BLUE-3`), `color`, `index`, `steps` | `steps`: 0 = yard, 1–51 = shared track, 52–57 = home column, 58 = finished. |
 | `VoiceRelay.VoiceClientInfo` | `voiceToken`, `clientHandler`, learned `udpAddress` | Map key is `voiceToken`. Points to a `ClientHandler`. |
 
-Board math lives in `BoardGeometry`. A pawn's absolute track cell is `(color.startOffset + steps − 1) % 52`. The safe cells are `{0, 8, 13, 21, 26, 34, 39, 47}`.
+Board math lives in `BoardGeometry`. A pawn's absolute track cell is `(color.startOffset + steps − 1) % 52`. The safe cells are `{0, 8, 13, 21, 26, 34, 39, 47}` (the four start squares and the four stars).
 
 ### 3.4 "API" — TCP protocol commands
 
@@ -215,8 +215,9 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 | `VALID_MOVES` | `id,id,…` (may be empty) | Legal pawns for the current roll (broadcast to **everyone**) |
 | `PAWN_MOVED` | `pawnId|newSteps` | Pawn moved |
 | `PAWN_CAPTURED` | `capturedId|byId` | Capture |
-| `GAME_OVER` | `winnerNick` | Match ended |
-| `GAME_STATE` | `nick:COLOR,…|pawnId:steps,…|turnNick|millisLeft|lastRoll` | Sent only to someone who joins **during** a match: full snapshot; they watch as a spectator. `lastRoll` 0 = not rolled yet. |
+| `PLAYER_FINISHED` | `nick|place` | A player got all 4 pawns home (or is the last one left) and takes this place, 1 = 1st |
+| `GAME_OVER` | `winnerNick` | Match ended: every place is decided; names 1st place |
+| `GAME_STATE` | `nick:COLOR,…|pawnId:steps,…|turnNick|millisLeft|lastRoll|nick:place,…` | Sent only to someone who joins **during** a match: full snapshot; they watch as a spectator. `lastRoll` 0 = not rolled yet. The last field lists places decided so far. |
 | `PONG` | — | Heartbeat reply |
 
 **UDP voice packet** (`VoiceRelay`, `VoiceClient`):
@@ -289,7 +290,7 @@ Keys the code **actually reads**:
 | `audio.sample.rate` / `audio.sample.size.bits` / `audio.channels` / `audio.signed` / `audio.big.endian` | 8000 / 16 / 1 / true / false | Audio format |
 | `audio.frame.bytes` | `320` | 20 ms frame size |
 | `audio.mulaw.enabled` | `false` | Sender-side µ-law compression |
-| `game.turn.timeout.seconds` | `20` | Turn timer (not in config.properties; default used) |
+| `game.turn.timeout.seconds` | `15` | Turn timer (`GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS`) |
 | `game.dice.fixed.value` | `0` (off) | **Debug:** forces every dice roll (not in config.properties) |
 
 Keys that appear in `config.properties` but are **ignored** because the values are hard-coded in `Protocol`, `ClientHandler` or `RateLimiter`: `room.default.capacity`, `room.min.capacity`, `room.max.capacity`, `room.code.length`, `chat.max.length`, `chat.rate.limit.messages`, `chat.rate.limit.seconds`, `protocol.max.line.bytes`, `audio.frame.ms`.
@@ -341,14 +342,14 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 - Heartbeat: clients send `PING`, and registered clients silent for more than 30 s are disconnected.
 - UDP voice relay: token lookup, address learning from a hello packet, address-mismatch rejection, and forwarding only to voice-registered room peers.
 - **Ludo engine:**
-  - 2–4 players with fixed color order.
-  - Exit the yard only on a 6. The exact roll is needed to finish.
-  - Captures on non-safe track cells send the captured pawn back to its yard.
+  - Seats by player count (`PlayerColor.seatsFor`): 2 players RED + YELLOW (diagonal), 3 players RED, GREEN, YELLOW, 4 players all. Turns go clockwise RED → GREEN → YELLOW → BLUE, skipping unused colors.
+  - Exit the yard only on a 6, onto the color's own start square. The exact roll is needed to finish.
+  - Captures on non-safe track cells send every opponent pawn there back to its yard (two opponent tokens on one square are both captured).
+  - **No sharing with your own token except on safe squares:** a pawn may not land on a square already holding a pawn of its own color, on the track or in the home column, unless that square is a start or star square. The final home (step 58) holds all 4. Blocked pawns are left out of `VALID_MOVES` and a `MOVE_PAWN` for them is rejected. Opponents never block: on a normal square they are captured, on a safe square anyone can share.
   - Extra turn on a 6, a capture, or a finish. Three 6s in a row forfeit the turn.
   - If there are no legal moves, the turn passes automatically.
-  - 20 s turn timeout with auto-roll and auto-move.
-  - If a player leaves mid-game, the turn index is fixed up. If fewer than 2 players remain, the last one wins.
-  - Win detection when all 4 pawns finish.
+  - 15 s turn timeout with auto-roll and auto-move.
+  - **Rankings:** a player with all 4 pawns home gets the next place (`PLAYER_FINISHED`), gets no extra turn, and is skipped from then on. When one player is still playing, they get the last place and `GAME_OVER` is sent (with 2 players, at the first finish). If leavers bring the active count to one, the same happens.
 - `Dice` test hook (`setFixedRoll`) and config override.
 
 ### Client: networking and voice
@@ -379,7 +380,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: CLI
 - Full chat, room and voice command set (see 3.5 G), with help text.
 
-### Tests (all passing, 33 total)
+### Tests (all passing, 58 total)
 | Module | Test class | Covers |
 |---|---|---|
 | shared | `MuLawCodecTest` (2) | Round-trip accuracy, buffer sizes |
@@ -390,7 +391,33 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | server | `IntegrationTest` (4) | Real TCP: NICK → CREATE (+ capacity in ROOM_JOINED); chat and kick; START_GAME rejected while running; GAME_STATE on mid-game join |
 | server | `VoiceRelayTest` (1) | Real UDP: hello, then forward to a peer |
 | server | `RuleEngineTest` (6) | Yard exit, exact finish, safe cell, capture, no moves, win |
-| server | `GameRoomTest` (6) | Start, auto-pass on no move, three-sixes forfeit, TURN_CHANGED millis, GAME_STATE snapshot, three-6s on timeout announced |
+| server | `GameRoomTest` (7) | Start, auto-pass on no move, three-sixes forfeit, TURN_CHANGED millis, GAME_STATE snapshot, three-6s on timeout announced, 15 s default |
+| server | `GameSeatingTest` (4) | Seats for 2/3/4 players, clockwise turns, 5th member watches |
+| server | `GameRankingTest` (6) | Places, finished players skipped, last player ranked, leavers, places in GAME_STATE |
+| server | `RuleAuditTest` (13) | One test per rule below that had no test |
+| shared | `PlayerColorTest` (1) | `seatsFor` |
+
+### Rule audit
+| Rule | Where | Test |
+|---|---|---|
+| Need a 6 to leave the yard | `RuleEngine.isMoveLegal` | `RuleEngineTest.testLeavingYardNeedsSix` |
+| Leaving lands on own start square | `RuleEngine.applyMove` + `PlayerColor.startOffset` | `RuleAuditTest.testLeavingYardLandsOnOwnStart` |
+| Extra turn on 6 / capture / reaching home | `RuleEngine.applyMove` → `GameRoom.doMove` | `RuleEngineTest.testLeavingYardNeedsSix`, `testCaptureSendsPawnToYardAndGrantsExtraTurn`, `testExactRollRequiredToFinish` |
+| Three 6s forfeit | `GameRoom.handleRoll`, `handleTurnTimeout` | `GameRoomTest.testThreeSixesForfeitsTurn`, `testTimeoutThirdSixAnnouncesForfeit` |
+| Clockwise along own path into own home column | `BoardGeometry` | `RuleAuditTest.testPathIsClockwiseIntoOwnHomeColumn` |
+| Exact roll to finish | `RuleEngine.isMoveLegal` | `RuleEngineTest.testExactRollRequiredToFinish` |
+| Finished tokens can't be selected | `RuleEngine.isMoveLegal` | `RuleAuditTest.testFinishedTokenCannotMove` |
+| Capture only on non-safe squares; captured token to its yard | `RuleEngine.applyMove` | `RuleEngineTest.testCaptureSendsPawnToYardAndGrantsExtraTurn`, `testSafeCellBlocksCapture` |
+| Start and star squares are safe | `BoardGeometry.SAFE_CELLS` | `RuleAuditTest.testStartsAndStarsAreSafe` |
+| Two opponent tokens on a normal square: both captured | `RuleEngine.applyMove` | `RuleAuditTest.testTwoOpponentTokensBothCaptured` |
+| Own token blocks a normal square | `RuleEngine.isBlockedByOwnToken` | `RuleAuditTest.testOwnTokenBlocksNormalSquare` |
+| Own tokens may share a star | same | `RuleAuditTest.testOwnTokensShareStar` |
+| Own tokens may share a start square | same | `RuleAuditTest.testOwnTokensShareStart` |
+| Own token blocks a home column square | same | `RuleAuditTest.testOwnTokenBlocksHomeColumn` |
+| Final home holds all 4 | same | `RuleAuditTest.testFinalHomeHoldsFour` |
+| Opponents still captured on normal squares, share safe squares | `RuleEngine.applyMove` | `RuleAuditTest.testOpponentsStillCapturedAndShareSafe` |
+| Only the current player can roll and move | `GameRoom.handleRoll`, `handleMove` | `RuleAuditTest.testServerRejectsOutOfTurnActions` |
+| Blocked move rejected by the server; no legal move → auto-pass | `GameRoom.handleMove`, `handleRoll` | `RuleAuditTest.testBlockedMoveRejectedAndAutoPass`, `GameRoomTest.testNoLegalMovesAutoPassesTurn` |
 | client | `CommandParserTest` (3) | Chat, room and voice command parsing |
 
 ---

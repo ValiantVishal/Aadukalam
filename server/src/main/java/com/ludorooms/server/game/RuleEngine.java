@@ -64,14 +64,38 @@ public class RuleEngine {
             return false;
         }
 
-        // need a 6 to leave the yard
+        // need a 6 to leave the yard (the start square is safe, so it never blocks)
         if (pawn.isInYard()) {
             return roll == 6;
         }
 
         // can't overshoot the finish
         int targetSteps = pawn.getSteps() + roll;
-        return targetSteps <= BoardGeometry.STEPS_TO_FINISH;
+        if (targetSteps > BoardGeometry.STEPS_TO_FINISH) {
+            return false;
+        }
+
+        // no sharing with your own token, except on a safe square or in the final home
+        return !isBlockedByOwnToken(player, pawn, targetSteps);
+    }
+
+    // true when another of this player's tokens already stands on the target square
+    // and that square is neither safe (start/star) nor the final home
+    private boolean isBlockedByOwnToken(Player player, Pawn pawn, int targetSteps) {
+        if (player == null || targetSteps >= BoardGeometry.STEPS_TO_FINISH) {
+            return false;
+        }
+        boolean onTrack = targetSteps <= 51;
+        if (onTrack && BoardGeometry.isSafeCell(BoardGeometry.getAbsoluteTrackIndex(player.getColor(), targetSteps))) {
+            return false;
+        }
+        // same colour, same steps = same square (track or home column)
+        for (Pawn other : player.getPawns()) {
+            if (other != pawn && other.getSteps() == targetSteps) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public MoveResult applyMove(Player player, Pawn pawn, int roll, List<Player> allPlayers) {
