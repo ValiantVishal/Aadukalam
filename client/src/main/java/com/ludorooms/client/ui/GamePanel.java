@@ -7,7 +7,10 @@ import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.text.JTextComponent;
 import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.util.*;
@@ -215,6 +218,77 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         mainContent.add(sidebar, BorderLayout.EAST);
         add(mainContent, BorderLayout.CENTER);
+
+        JLabel shortcutsLabel = new JLabel("Hold Space: talk    R: roll    1-4: move pawn    Esc: leave chat box", SwingConstants.CENTER);
+        shortcutsLabel.setFont(UiTheme.FONT_SMALL);
+        shortcutsLabel.setForeground(UiTheme.TEXT_MUTED);
+        add(shortcutsLabel, BorderLayout.SOUTH);
+
+        installShortcuts();
+    }
+
+    private void installShortcuts() {
+        InputMap inputMap = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actionMap = getActionMap();
+
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_R, 0), "roll");
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK), "rollAlways");
+        actionMap.put("roll", shortcut(() -> {
+            if (!isTyping()) {
+                dicePanel.requestRoll();
+            }
+        }));
+        actionMap.put("rollAlways", shortcut(dicePanel::requestRoll));
+
+        for (int i = 0; i < 4; i++) {
+            int pawnIndex = i;
+            inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_1 + i, 0), "pawn" + i);
+            inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_NUMPAD1 + i, 0), "pawn" + i);
+            actionMap.put("pawn" + i, shortcut(() -> {
+                if (!isTyping()) {
+                    movePawnByNumber(pawnIndex);
+                }
+            }));
+        }
+
+        // Esc out of the chat box so Space and the letter shortcuts work again
+        chatInputField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "leaveChat");
+        chatInputField.getActionMap().put("leaveChat", shortcut(gameBoardPanel::requestFocusInWindow));
+        gameBoardPanel.setFocusable(true);
+    }
+
+    private static Action shortcut(Runnable runnable) {
+        return new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                runnable.run();
+            }
+        };
+    }
+
+    private boolean isTyping() {
+        return KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent;
+    }
+
+    // pawn number as drawn on the board (1-4) -> our pawn id, if it's a legal move right now
+    private void movePawnByNumber(int pawnIndex) {
+        if (!myTurn || movePending) {
+            return;
+        }
+        PlayerColor myColor = null;
+        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(mainFrame.getCurrentNickname())) {
+                myColor = entry.getValue();
+            }
+        }
+        if (myColor == null) {
+            return;
+        }
+        String pawnId = myColor.name() + "-" + pawnIndex;
+        if (lastValidMoves.contains(pawnId)) {
+            gameBoardPanel.clearValidMoves();
+            handlePawnClicked(pawnId);
+        }
     }
 
     public void onMatchStarted(Map<String, PlayerColor> assignments) {

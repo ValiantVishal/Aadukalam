@@ -9,6 +9,7 @@ import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.util.*;
@@ -261,6 +262,16 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         contentPanel.add(chatCard, gbc);
 
         add(contentPanel, BorderLayout.CENTER);
+
+        // Esc out of the chat box so hold-Space push-to-talk works
+        chatInputField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "leaveChat");
+        chatInputField.getActionMap().put("leaveChat", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                memberList.requestFocusInWindow();
+            }
+        });
+        chatInputField.setToolTipText("Enter to send, Esc to leave the chat box (then hold Space to talk)");
     }
 
     public void onEntered(String roomCode, String hostName, int capacity, List<String> members) {

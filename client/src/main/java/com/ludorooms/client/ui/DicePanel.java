@@ -77,12 +77,20 @@ public class DicePanel extends JPanel {
         rollButton.setPreferredSize(new Dimension(200, 42));
         rollButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
         rollButton.setEnabled(false);
+        rollButton.setToolTipText("Shortcut: R");
         rollButton.addActionListener(e -> onRollClicked());
 
         JPanel buttonWrapper = new JPanel(new BorderLayout());
         buttonWrapper.setOpaque(false);
         buttonWrapper.add(rollButton, BorderLayout.CENTER);
         add(buttonWrapper, BorderLayout.SOUTH);
+    }
+
+    // keyboard shortcut; same rules as the button
+    public void requestRoll() {
+        if (rollButton.isVisible() && rollButton.isEnabled()) {
+            onRollClicked();
+        }
     }
 
     private void onRollClicked() {
