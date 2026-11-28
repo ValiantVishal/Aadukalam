@@ -11,7 +11,9 @@ import javax.swing.text.DocumentFilter;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.awt.font.TextAttribute;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Join a room by code.
@@ -31,47 +33,37 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
         setLayout(new GridBagLayout());
         setBackground(UiTheme.BG_MAIN);
 
-        JPanel card = new JPanel(new GridBagLayout());
-        card.setBackground(UiTheme.BG_CARD);
-        card.setBorder(UiTheme.createCardBorder());
-        card.setPreferredSize(new Dimension(480, 420));
+        JPanel card = UiTheme.card(new JPanel(new GridBagLayout()), 28, 32);
 
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(8, 16, 8, 16);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.gridx = 0;
         gbc.gridy = 0;
-        gbc.gridwidth = 2;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.weightx = 1;
 
-        JLabel titleLabel = new JLabel("Join a Private Room", SwingConstants.CENTER);
-        titleLabel.setFont(UiTheme.FONT_TITLE);
-        titleLabel.setForeground(UiTheme.SUCCESS);
+        gbc.insets = new Insets(0, 0, 4, 0);
+        JLabel titleLabel = UiTheme.label("Join a Room", UiTheme.FONT_TITLE, UiTheme.TEXT_PRIMARY);
+        titleLabel.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(titleLabel, gbc);
 
         gbc.gridy++;
-        JLabel subtitle = new JLabel("Enter the 6-character code shared by the host:", SwingConstants.CENTER);
-        subtitle.setFont(UiTheme.FONT_SUBTITLE);
-        subtitle.setForeground(UiTheme.TEXT_MUTED);
+        gbc.insets = new Insets(0, 0, 24, 0);
+        JLabel subtitle = UiTheme.label("Enter the 6-character code from the host.", UiTheme.FONT_SUBTITLE, UiTheme.TEXT_MUTED);
+        subtitle.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(subtitle, gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(16, 16, 16, 16);
-        JSeparator sep = new JSeparator();
-        sep.setForeground(UiTheme.BORDER_COLOR);
-        card.add(sep, gbc);
+        gbc.insets = new Insets(0, 0, 8, 0);
+        card.add(UiTheme.label("Room code", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED), gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(8, 16, 4, 16);
-        JLabel codeLabel = new JLabel("Room Code (6 characters):");
-        codeLabel.setFont(UiTheme.FONT_BODY_BOLD);
-        codeLabel.setForeground(UiTheme.TEXT_PRIMARY);
-        card.add(codeLabel, gbc);
-
-        gbc.gridy++;
+        gbc.insets = new Insets(0, 0, 8, 0);
         codeField = new JTextField();
-        codeField.setFont(UiTheme.FONT_CODE);
+        UiTheme.styleField(codeField);
+        // big monospace with wide letter spacing so the code is easy to check
+        codeField.setFont(UiTheme.FONT_CODE_INPUT.deriveFont(Map.of(TextAttribute.TRACKING, 0.3f)));
         codeField.setHorizontalAlignment(JTextField.CENTER);
-        codeField.setPreferredSize(new Dimension(400, 46));
+        codeField.setPreferredSize(new Dimension(360, 60));
 
         // uppercase as you type, max 6 chars
         ((AbstractDocument) codeField.getDocument()).setDocumentFilter(new DocumentFilter() {
@@ -93,36 +85,25 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
                 }
             }
         });
-
         card.add(codeField, gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(6, 16, 6, 16);
-        errorLabel = new JLabel(" ", SwingConstants.CENTER);
-        errorLabel.setFont(UiTheme.FONT_SMALL);
-        errorLabel.setForeground(UiTheme.DANGER);
+        gbc.insets = new Insets(0, 0, 8, 0);
+        errorLabel = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.DANGER);
         card.add(errorLabel, gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(8, 16, 8, 16);
-        joinButton = new JButton("Join Room");
+        gbc.insets = new Insets(4, 0, 10, 0);
+        joinButton = ThemedButtonUI.primary("Join Room");
         joinButton.setFont(UiTheme.FONT_HEADER);
-        joinButton.setBackground(UiTheme.SUCCESS);
-        joinButton.setForeground(Color.WHITE);
-        joinButton.setFocusPainted(false);
-        joinButton.setPreferredSize(new Dimension(400, 44));
-        joinButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        joinButton.setPreferredSize(new Dimension(360, 46));
         joinButton.addActionListener(e -> attemptJoin());
         card.add(joinButton, gbc);
 
         gbc.gridy++;
-        backButton = new JButton("Back to Lobby");
-        backButton.setFont(UiTheme.FONT_BODY);
-        backButton.setBackground(Color.WHITE);
-        backButton.setForeground(UiTheme.TEXT_MUTED);
-        backButton.setFocusPainted(false);
-        backButton.setPreferredSize(new Dimension(400, 36));
-        backButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        backButton = ThemedButtonUI.link("Back to Lobby");
         backButton.addActionListener(e -> {
             if (!joining) {
                 mainFrame.showCard(MainFrame.CARD_LOBBY);
@@ -184,7 +165,7 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
     public void onError(String errorMessage) {
         if (joining) {
             setJoiningState(false);
-            errorLabel.setText(errorMessage);
+            errorLabel.setText(UiTheme.wrap(errorMessage, 340));
         }
     }
 }

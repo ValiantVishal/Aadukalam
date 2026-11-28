@@ -10,8 +10,10 @@ import java.awt.*;
  */
 public class CreateRoomPanel extends JPanel implements UiEventListener {
 
+    private static final int[] CAPACITIES = {2, 3, 4};
+
     private final MainFrame mainFrame;
-    private final JSpinner capacitySpinner;
+    private final JToggleButton[] capacityButtons = new JToggleButton[CAPACITIES.length];
     private final JLabel errorLabel;
     private final JButton createButton;
     private final JButton backButton;
@@ -23,76 +25,62 @@ public class CreateRoomPanel extends JPanel implements UiEventListener {
         setLayout(new GridBagLayout());
         setBackground(UiTheme.BG_MAIN);
 
-        JPanel card = new JPanel(new GridBagLayout());
-        card.setBackground(UiTheme.BG_CARD);
-        card.setBorder(UiTheme.createCardBorder());
-        card.setPreferredSize(new Dimension(480, 420));
+        JPanel card = UiTheme.card(new JPanel(new GridBagLayout()), 28, 32);
 
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(8, 16, 8, 16);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.gridx = 0;
         gbc.gridy = 0;
-        gbc.gridwidth = 2;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.weightx = 1;
 
-        JLabel titleLabel = new JLabel("Create a Private Room", SwingConstants.CENTER);
-        titleLabel.setFont(UiTheme.FONT_TITLE);
-        titleLabel.setForeground(UiTheme.PRIMARY);
+        gbc.insets = new Insets(0, 0, 4, 0);
+        JLabel titleLabel = UiTheme.label("Create a Room", UiTheme.FONT_TITLE, UiTheme.TEXT_PRIMARY);
+        titleLabel.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(titleLabel, gbc);
 
         gbc.gridy++;
-        JLabel subtitle = new JLabel("Choose the maximum number of players for this room:", SwingConstants.CENTER);
-        subtitle.setFont(UiTheme.FONT_SUBTITLE);
-        subtitle.setForeground(UiTheme.TEXT_MUTED);
+        gbc.insets = new Insets(0, 0, 24, 0);
+        JLabel subtitle = UiTheme.label("You'll get a code to share with friends.", UiTheme.FONT_SUBTITLE, UiTheme.TEXT_MUTED);
+        subtitle.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(subtitle, gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(16, 16, 16, 16);
-        JSeparator sep = new JSeparator();
-        sep.setForeground(UiTheme.BORDER_COLOR);
-        card.add(sep, gbc);
+        gbc.insets = new Insets(0, 0, 8, 0);
+        card.add(UiTheme.label("Players", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED), gbc);
+
+        // segmented 2 / 3 / 4 choice
+        gbc.gridy++;
+        gbc.insets = new Insets(0, 0, 8, 0);
+        JPanel segments = new JPanel(new GridLayout(1, CAPACITIES.length, 8, 0));
+        segments.setOpaque(false);
+        ButtonGroup group = new ButtonGroup();
+        for (int i = 0; i < CAPACITIES.length; i++) {
+            JToggleButton b = ThemedButtonUI.toggle(String.valueOf(CAPACITIES[i]), ThemedButtonUI.Variant.PRIMARY);
+            b.setFont(UiTheme.FONT_HEADER);
+            b.setPreferredSize(new Dimension(110, 48));
+            group.add(b);
+            segments.add(b);
+            capacityButtons[i] = b;
+        }
+        card.add(segments, gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(8, 16, 4, 16);
-        JLabel capacityLabel = new JLabel("Maximum Players (2 to 4):");
-        capacityLabel.setFont(UiTheme.FONT_BODY_BOLD);
-        capacityLabel.setForeground(UiTheme.TEXT_PRIMARY);
-        card.add(capacityLabel, gbc);
-
-        gbc.gridy++;
-        SpinnerNumberModel spinnerModel = new SpinnerNumberModel(4, 2, 4, 1);
-        capacitySpinner = new JSpinner(spinnerModel);
-        capacitySpinner.setFont(UiTheme.FONT_HEADER);
-        capacitySpinner.setPreferredSize(new Dimension(400, 38));
-        card.add(capacitySpinner, gbc);
-
-        gbc.gridy++;
-        gbc.insets = new Insets(6, 16, 6, 16);
-        errorLabel = new JLabel(" ", SwingConstants.CENTER);
-        errorLabel.setFont(UiTheme.FONT_SMALL);
-        errorLabel.setForeground(UiTheme.DANGER);
+        gbc.insets = new Insets(0, 0, 8, 0);
+        errorLabel = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.DANGER);
         card.add(errorLabel, gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(8, 16, 8, 16);
-        createButton = new JButton("Create Room & Enter");
+        gbc.insets = new Insets(4, 0, 10, 0);
+        createButton = ThemedButtonUI.primary("Create Room");
         createButton.setFont(UiTheme.FONT_HEADER);
-        createButton.setBackground(UiTheme.PRIMARY);
-        createButton.setForeground(Color.WHITE);
-        createButton.setFocusPainted(false);
-        createButton.setPreferredSize(new Dimension(400, 44));
-        createButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        createButton.setPreferredSize(new Dimension(360, 46));
         createButton.addActionListener(e -> attemptCreate());
         card.add(createButton, gbc);
 
         gbc.gridy++;
-        backButton = new JButton("Back to Lobby");
-        backButton.setFont(UiTheme.FONT_BODY);
-        backButton.setBackground(Color.WHITE);
-        backButton.setForeground(UiTheme.TEXT_MUTED);
-        backButton.setFocusPainted(false);
-        backButton.setPreferredSize(new Dimension(400, 36));
-        backButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        backButton = ThemedButtonUI.link("Back to Lobby");
         backButton.addActionListener(e -> {
             if (!creating) {
                 mainFrame.showCard(MainFrame.CARD_LOBBY);
@@ -106,32 +94,32 @@ public class CreateRoomPanel extends JPanel implements UiEventListener {
     public void onEntered() {
         errorLabel.setText(" ");
         setCreatingState(false);
-        capacitySpinner.setValue(4);
+        capacityButtons[capacityButtons.length - 1].setSelected(true);
+    }
+
+    private int selectedCapacity() {
+        for (int i = 0; i < capacityButtons.length; i++) {
+            if (capacityButtons[i].isSelected()) {
+                return CAPACITIES[i];
+            }
+        }
+        return 4;
     }
 
     private void attemptCreate() {
         errorLabel.setText(" ");
-        int capacity = (Integer) capacitySpinner.getValue();
-        if (capacity < 2 || capacity > 4) {
-            errorLabel.setText("Room capacity must be between 2 and 4 players.");
-            return;
-        }
-
         setCreatingState(true);
-        mainFrame.send(Protocol.CMD_CREATE + Protocol.SEPARATOR + capacity);
+        mainFrame.send(Protocol.CMD_CREATE + Protocol.SEPARATOR + selectedCapacity());
     }
 
     private void setCreatingState(boolean isCreating) {
         this.creating = isCreating;
         createButton.setEnabled(!isCreating);
         backButton.setEnabled(!isCreating);
-        capacitySpinner.setEnabled(!isCreating);
-
-        if (isCreating) {
-            createButton.setText("Creating Room...");
-        } else {
-            createButton.setText("Create Room & Enter");
+        for (JToggleButton b : capacityButtons) {
+            b.setEnabled(!isCreating);
         }
+        createButton.setText(isCreating ? "Creating Room..." : "Create Room");
     }
 
     @Override
@@ -144,7 +132,7 @@ public class CreateRoomPanel extends JPanel implements UiEventListener {
     public void onError(String errorMessage) {
         if (creating) {
             setCreatingState(false);
-            errorLabel.setText(errorMessage);
+            errorLabel.setText(UiTheme.wrap(errorMessage, 340));
         }
     }
 }
