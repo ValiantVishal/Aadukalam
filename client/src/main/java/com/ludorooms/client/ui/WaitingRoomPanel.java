@@ -446,12 +446,12 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
 
+    // the server also sends a SYSTEM line for joins, leaves and host changes, so we don't add our own
     @Override
     public void onMemberJoined(String nickname) {
         if (!memberListModel.contains(nickname)) {
             memberListModel.addElement(nickname);
             updateRoomState();
-            appendSystemMessage(nickname + " joined the room.");
         }
     }
 
@@ -460,7 +460,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         if (memberListModel.removeElement(nickname)) {
             speakingUsers.remove(nickname.toLowerCase());
             updateRoomState();
-            appendSystemMessage(nickname + " left the room.");
         }
     }
 
@@ -468,7 +467,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     public void onHostChanged(String newHost) {
         this.hostName = newHost;
         updateRoomState();
-        appendSystemMessage("Room host is now " + newHost + ".");
     }
 
     @Override
