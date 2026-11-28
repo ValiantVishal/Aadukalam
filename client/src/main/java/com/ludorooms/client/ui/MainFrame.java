@@ -162,6 +162,8 @@ public class MainFrame extends JFrame implements UiEventListener {
             voiceClient.stop();
         }
         if (connection != null) {
+            // we're leaving on purpose, so nobody should react to the close as a lost connection
+            connection.getEventBus().clearListeners();
             connection.send(Protocol.CMD_QUIT);
             connection.close();
             connection = null;
