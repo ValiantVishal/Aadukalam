@@ -26,6 +26,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private final JLabel codeLabel;
     private final JButton copyCodeButton;
     private final JButton leaveButton;
+    private final JToggleButton soundToggleButton;
 
     private final JLabel membersHeaderLabel;
     private final DefaultListModel<String> memberListModel = new DefaultListModel<>();
@@ -94,7 +95,19 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         leaveButton.setPreferredSize(new Dimension(130, 34));
         leaveButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
         leaveButton.addActionListener(e -> leaveRoom());
-        headerPanel.add(leaveButton, BorderLayout.EAST);
+        soundToggleButton = new JToggleButton();
+        soundToggleButton.setFont(UiTheme.FONT_BODY);
+        soundToggleButton.setFocusPainted(false);
+        soundToggleButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        soundToggleButton.setToolTipText("Game sounds (dice, turns, captures)");
+        soundToggleButton.addActionListener(e -> mainFrame.setSoundOn(soundToggleButton.isSelected()));
+        applySoundState(mainFrame.isSoundOn());
+
+        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightHeader.setOpaque(false);
+        rightHeader.add(soundToggleButton);
+        rightHeader.add(leaveButton);
+        headerPanel.add(rightHeader, BorderLayout.EAST);
 
         add(headerPanel, BorderLayout.NORTH);
 
@@ -544,6 +557,17 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     @Override
     public void onVoiceStatusChanged(VoiceClient.Status status) {
         applyVoiceStatus(status);
+    }
+
+    private void applySoundState(boolean soundOn) {
+        soundToggleButton.setSelected(soundOn);
+        soundToggleButton.setText(soundOn ? "Sound: ON" : "Sound: OFF");
+        soundToggleButton.setForeground(soundOn ? UiTheme.TEXT_PRIMARY : UiTheme.TEXT_MUTED);
+    }
+
+    @Override
+    public void onSoundChanged(boolean soundOn) {
+        applySoundState(soundOn);
     }
 
     @Override

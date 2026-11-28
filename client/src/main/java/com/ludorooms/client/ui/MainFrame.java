@@ -1,6 +1,7 @@
 package com.ludorooms.client.ui;
 
 import com.ludorooms.client.ServerConnection;
+import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.game.PlayerColor;
@@ -251,6 +252,17 @@ public class MainFrame extends JFrame implements UiEventListener {
         postVoiceState();
     }
 
+    public boolean isSoundOn() {
+        return SoundEffects.isEnabled();
+    }
+
+    public void setSoundOn(boolean on) {
+        SoundEffects.setEnabled(on);
+        if (connection != null) {
+            connection.getEventBus().post(l -> l.onSoundChanged(on));
+        }
+    }
+
     public VoiceClient.Status getVoiceStatus() {
         return voiceStatus;
     }
@@ -325,6 +337,7 @@ public class MainFrame extends JFrame implements UiEventListener {
         if (!currentMembers.contains(nickname)) {
             currentMembers.add(nickname);
         }
+        SoundEffects.play(SoundEffects.Sound.MEMBER_JOINED);
     }
 
     @Override

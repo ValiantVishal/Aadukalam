@@ -44,6 +44,9 @@ public interface UiEventListener {
     // local mic/deafen state changed (posted by MainFrame, not the server)
     default void onVoiceStateChanged(boolean micOn, boolean deafened) {}
 
+    // game sounds switched on or off (posted by MainFrame)
+    default void onSoundChanged(boolean soundOn) {}
+
     // voice connection / audio device status (posted by MainFrame)
     default void onVoiceStatusChanged(VoiceClient.Status status) {}
 

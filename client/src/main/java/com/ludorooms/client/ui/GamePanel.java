@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.game.BoardGeometry;
@@ -40,6 +41,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final JLabel roomCodeLabel;
     private final JLabel spectatorBadge;
     private final JButton leaveButton;
+    private final JToggleButton soundToggleButton;
 
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
@@ -98,7 +100,19 @@ public class GamePanel extends JPanel implements UiEventListener {
         leaveButton.setPreferredSize(new Dimension(130, 32));
         leaveButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
         leaveButton.addActionListener(e -> leaveGame());
-        headerPanel.add(leaveButton, BorderLayout.EAST);
+        soundToggleButton = new JToggleButton();
+        soundToggleButton.setFont(UiTheme.FONT_BODY);
+        soundToggleButton.setFocusPainted(false);
+        soundToggleButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        soundToggleButton.setToolTipText("Game sounds (dice, turns, captures)");
+        soundToggleButton.addActionListener(e -> mainFrame.setSoundOn(soundToggleButton.isSelected()));
+        applySoundState(mainFrame.isSoundOn());
+
+        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightHeader.setOpaque(false);
+        rightHeader.add(soundToggleButton);
+        rightHeader.add(leaveButton);
+        headerPanel.add(rightHeader, BorderLayout.EAST);
 
         add(headerPanel, BorderLayout.NORTH);
 
@@ -451,6 +465,9 @@ public class GamePanel extends JPanel implements UiEventListener {
         movePending = false;
         lastValidMoves = new ArrayList<>();
 
+        if (isMe && matchActive) {
+            SoundEffects.play(SoundEffects.Sound.YOUR_TURN);
+        }
         turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, localDeadlineMillis);
         dicePanel.onTurnChanged(currentTurnNick, isMe);
         playerListPanel.setTurn(currentTurnNick);
@@ -459,6 +476,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onDiceResult(String rollerNick, int value) {
+        SoundEffects.play(SoundEffects.Sound.DICE);
         dicePanel.onDiceResult(rollerNick, value);
     }
 
@@ -472,6 +490,9 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onPawnMoved(String pawnId, int newSteps) {
         movePending = false;
+        if (newSteps >= BoardGeometry.STEPS_TO_FINISH) {
+            SoundEffects.play(SoundEffects.Sound.PAWN_HOME);
+        }
         pawnSteps.put(pawnId, newSteps);
         gameBoardPanel.updatePawnPosition(pawnId, newSteps);
 
@@ -480,6 +501,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onPawnCaptured(String capturedPawnId, String byPawnId) {
+        SoundEffects.play(SoundEffects.Sound.CAPTURE);
         pawnSteps.put(capturedPawnId, 0);
         gameBoardPanel.capturePawn(capturedPawnId);
     }
@@ -493,6 +515,9 @@ public class GamePanel extends JPanel implements UiEventListener {
         myTurn = false;
 
         boolean isMe = winnerNickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
+        if (isMe) {
+            SoundEffects.play(SoundEffects.Sound.WIN);
+        }
         GameOverDialog dialog = new GameOverDialog(
                 (Frame) SwingUtilities.getWindowAncestor(this),
                 winnerNickname,
@@ -532,6 +557,17 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onVoiceStatusChanged(VoiceClient.Status status) {
         applyVoiceStatus(status);
+    }
+
+    private void applySoundState(boolean soundOn) {
+        soundToggleButton.setSelected(soundOn);
+        soundToggleButton.setText(soundOn ? "Sound: ON" : "Sound: OFF");
+        soundToggleButton.setForeground(soundOn ? UiTheme.TEXT_PRIMARY : UiTheme.TEXT_MUTED);
+    }
+
+    @Override
+    public void onSoundChanged(boolean soundOn) {
+        applySoundState(soundOn);
     }
 
     @Override
