@@ -25,48 +25,42 @@ public class GameOverDialog extends JDialog {
         });
         setResizable(false);
 
-        JPanel content = new JPanel(new BorderLayout(0, 16));
+        JPanel content = new JPanel(new BorderLayout(0, 22));
         content.setBackground(UiTheme.BG_CARD);
-        content.setBorder(new EmptyBorder(24, 32, 24, 32));
+        content.setBorder(new EmptyBorder(28, 36, 26, 36));
 
-        JPanel centerPanel = new JPanel(new GridLayout(3, 1, 6, 8));
+        JPanel centerPanel = new JPanel();
+        centerPanel.setLayout(new BoxLayout(centerPanel, BoxLayout.Y_AXIS));
         centerPanel.setOpaque(false);
 
-        JLabel trophyLabel = new JLabel(Icons.star(UiTheme.GOLD, 56), SwingConstants.CENTER);
-        centerPanel.add(trophyLabel);
+        JLabel starLabel = new JLabel(Icons.star(UiTheme.GOLD, 56));
+        starLabel.setAlignmentX(CENTER_ALIGNMENT);
+        centerPanel.add(starLabel);
+        centerPanel.add(Box.createVerticalStrut(14));
 
-        JLabel titleLabel = new JLabel(isLocalWinner ? "Victory!" : "Game Over", SwingConstants.CENTER);
-        titleLabel.setFont(UiTheme.FONT_TITLE);
-        titleLabel.setForeground(isLocalWinner ? UiTheme.SUCCESS : UiTheme.TEXT_PRIMARY);
+        JLabel titleLabel = UiTheme.label(isLocalWinner ? "Victory!" : "Game Over", UiTheme.FONT_TITLE,
+                isLocalWinner ? UiTheme.SUCCESS : UiTheme.TEXT_PRIMARY);
+        titleLabel.setAlignmentX(CENTER_ALIGNMENT);
         centerPanel.add(titleLabel);
+        centerPanel.add(Box.createVerticalStrut(6));
 
         String desc = isLocalWinner
                 ? "Congratulations! You moved all 4 pawns to home!"
                 : winnerNickname + " won the match by finishing all 4 pawns!";
-        JLabel messageLabel = new JLabel(desc, SwingConstants.CENTER);
-        messageLabel.setFont(UiTheme.FONT_BODY);
-        messageLabel.setForeground(UiTheme.TEXT_MUTED);
+        JLabel messageLabel = UiTheme.label(desc, UiTheme.FONT_BODY, UiTheme.TEXT_MUTED);
+        messageLabel.setAlignmentX(CENTER_ALIGNMENT);
         centerPanel.add(messageLabel);
 
         content.add(centerPanel, BorderLayout.CENTER);
 
-        JButton roomButton = new JButton("Back to Room");
+        JButton roomButton = ThemedButtonUI.primary("Back to Room");
         roomButton.setFont(UiTheme.FONT_HEADER);
-        roomButton.setBackground(UiTheme.PRIMARY);
-        roomButton.setForeground(Color.WHITE);
-        roomButton.setFocusPainted(false);
-        roomButton.setPreferredSize(new Dimension(180, 42));
-        roomButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        roomButton.setPreferredSize(new Dimension(180, 44));
         roomButton.setToolTipText("Stay in the room. The host can start a rematch.");
         roomButton.addActionListener(e -> close(onBackToRoom));
 
-        JButton leaveButton = new JButton("Leave Room");
-        leaveButton.setFont(UiTheme.FONT_BODY_BOLD);
-        leaveButton.setBackground(Color.WHITE);
-        leaveButton.setForeground(UiTheme.DANGER);
-        leaveButton.setFocusPainted(false);
-        leaveButton.setPreferredSize(new Dimension(140, 42));
-        leaveButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        JButton leaveButton = ThemedButtonUI.danger("Leave Room");
+        leaveButton.setPreferredSize(new Dimension(140, 44));
         leaveButton.addActionListener(e -> close(onLeaveRoom));
 
         JPanel buttonWrapper = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
@@ -75,8 +69,7 @@ public class GameOverDialog extends JDialog {
         buttonWrapper.add(leaveButton);
         content.add(buttonWrapper, BorderLayout.SOUTH);
 
-        getContentPane().add(content);
-        ThemedButtonUI.installAll(content);
+        setContentPane(content);
         getRootPane().setDefaultButton(roomButton);
         pack();
         setLocationRelativeTo(owner);
