@@ -11,6 +11,8 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
@@ -26,7 +28,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final MainFrame mainFrame;
 
     private final GameBoardPanel gameBoardPanel;
-    private final TurnIndicatorPanel turnIndicatorPanel;
     private final DiceView diceView;
     private final BoardArea boardArea;
 
@@ -48,7 +49,8 @@ public class GamePanel extends JPanel implements UiEventListener {
     private boolean myTurn = false;
     private GameOverDialog gameOverDialog;
     private boolean matchActive = false;
-    private static final int CHAT_MIN_HEIGHT = 120; // about four lines plus the input row
+    private static final int SIDEBAR_MIN = 240;
+    private static final int SIDEBAR_MAX = 360;
     private List<String> lastValidMoves = new ArrayList<>();
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
     private String lastRoller = "";
@@ -133,30 +135,9 @@ public class GamePanel extends JPanel implements UiEventListener {
         boardArea = new BoardArea(mainFrame, gameBoardPanel, diceView);
         mainContent.add(boardArea, BorderLayout.CENTER);
 
-        // sidebar, top to bottom: turn, chat (chat takes what's left)
-        JPanel sidebar = new JPanel(new GridBagLayout());
-        sidebar.setOpaque(false);
-        sidebar.setPreferredSize(new Dimension(330, 600));
-        GridBagConstraints sc = new GridBagConstraints();
-        sc.gridx = 0;
-        sc.gridy = 0;
-        sc.weightx = 1;
-        sc.fill = GridBagConstraints.BOTH;
-        sc.insets = new Insets(0, 0, 10, 0);
-
-        turnIndicatorPanel = new TurnIndicatorPanel();
-        sidebar.add(turnIndicatorPanel, sc);
-
-
-
-
-        sc.gridy++;
-        sc.weighty = 1;
-        sc.insets = new Insets(0, 0, 0, 0);
+        // the sidebar is just the chat, full height; its width follows the window
         JPanel chatBox = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
-        // modest preferred height so all cards fit; weighty then gives the chat what's left
-        chatBox.setMinimumSize(new Dimension(200, CHAT_MIN_HEIGHT));
-        chatBox.setPreferredSize(new Dimension(300, CHAT_MIN_HEIGHT));
+        chatBox.setPreferredSize(new Dimension(SIDEBAR_MIN, 400));
 
         chatArea = new ChatView(UiTheme.FONT_BODY);
         chatBox.add(chatArea.inScrollPane(), BorderLayout.CENTER);
@@ -183,9 +164,19 @@ public class GamePanel extends JPanel implements UiEventListener {
         inputRow.add(sendChatButton, BorderLayout.EAST);
 
         chatBox.add(inputRow, BorderLayout.SOUTH);
-        sidebar.add(chatBox, sc);
 
-        mainContent.add(sidebar, BorderLayout.EAST);
+        mainContent.add(chatBox, BorderLayout.EAST);
+        // about a quarter of the window, so small windows keep room for the board and cards
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                int width = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, (int) (getWidth() * 0.24)));
+                if (chatBox.getPreferredSize().width != width) {
+                    chatBox.setPreferredSize(new Dimension(width, 400));
+                    mainContent.revalidate();
+                }
+            }
+        });
         add(mainContent, BorderLayout.CENTER);
 
         JLabel shortcutsLabel = UiTheme.label("Hold Space: talk     R: roll     1-4: move pawn     M: mute selected player     Esc: leave chat box",
@@ -350,7 +341,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     private void leaveGame() {
         if (ConfirmDialog.ask(this, "Leave the match?",
                 "You'll leave the room too. The others keep playing without you.", "Leave", true)) {
-            turnIndicatorPanel.stopTimer();
             boardArea.stopTimer();
             mainFrame.send(Protocol.CMD_LEAVE);
             mainFrame.showCard(MainFrame.CARD_LOBBY);
@@ -438,7 +428,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
         lastTurnNick = currentTurnNick;
         gameBoardPanel.setTurnColor(c);
-        turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, localDeadlineMillis);
         diceView.onTurnChanged(currentTurnNick, isMe);
         boardArea.setTurn(c, localDeadlineMillis);
         gameBoardPanel.clearValidMoves();
@@ -489,7 +478,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     public void onGameOver(String winnerNickname) {
         matchActive = false;
         gameBoardPanel.clearToasts();
-        turnIndicatorPanel.stopTimer();
         boardArea.stopTimer();
         gameBoardPanel.setTurnColor(null);
         diceView.onGameOver();
