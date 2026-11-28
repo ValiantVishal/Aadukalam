@@ -131,7 +131,7 @@ public class RuleAuditTest {
         assertTrue(result.isExtraTurn());
     }
 
-    // --- no sharing with your own tokens except on safe squares ---
+    // no sharing with your own tokens except on safe squares
 
     @Test
     @DisplayName("A token can't move onto its own token on a normal square")
@@ -226,7 +226,7 @@ public class RuleAuditTest {
         assertTrue(rules.applyMove(red, r, 3, List.of(red, green)).getCapturedPawns().isEmpty());
     }
 
-    // --- server checks: only the current player may roll and move ---
+    // server checks: only the current player may roll and move
 
     private ClientHandler handler(String name, List<String> sink) {
         return new ClientHandler(new Socket(), null, null, null) {

@@ -3,13 +3,17 @@ package com.ludorooms.shared;
 import java.security.SecureRandom;
 import java.util.regex.Pattern;
 
+/**
+ * Room codes and nickname rules shared by the server and both clients.
+ */
 public final class RoomCodeUtil {
 
     // no 0/O/1/I so codes are easy to read out to someone
     private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final SecureRandom RANDOM = new SecureRandom();
-    
-    private static final Pattern NICKNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{2,16}$");
+
+    private static final Pattern NICKNAME_PATTERN = Pattern.compile(
+            "^[a-zA-Z0-9_-]{" + Protocol.NICK_MIN_LENGTH + "," + Protocol.NICK_MAX_LENGTH + "}$");
     private static final Pattern ROOM_CODE_PATTERN = Pattern.compile("^[2-9A-HJ-NP-Z]{6}$");
 
     private RoomCodeUtil() {

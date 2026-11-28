@@ -8,6 +8,9 @@ import org.slf4j.LoggerFactory;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * All open rooms by code. Creates rooms with unique codes and deletes them once empty.
+ */
 public class RoomManager {
 
     private static final Logger logger = LoggerFactory.getLogger(RoomManager.class);

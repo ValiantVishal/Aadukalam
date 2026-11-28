@@ -6,6 +6,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+/**
+ * One seat in a match: nickname, color and that color's four pawns.
+ */
 public class Player {
 
     private final String nickname;
