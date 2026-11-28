@@ -76,6 +76,7 @@ public class GameOverDialog extends JDialog {
         content.add(buttonWrapper, BorderLayout.SOUTH);
 
         getContentPane().add(content);
+        ThemedButtonUI.installAll(content);
         getRootPane().setDefaultButton(roomButton);
         pack();
         setLocationRelativeTo(owner);

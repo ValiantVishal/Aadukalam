@@ -126,6 +126,9 @@ public class MainFrame extends JFrame implements UiEventListener {
         getContentPane().setLayout(new BorderLayout());
         getContentPane().add(cardsPanel, BorderLayout.CENTER);
 
+        // our own button painting, so UiTheme colors show on every look and feel
+        ThemedButtonUI.installAll(cardsPanel);
+
         showCard(CARD_HOME);
     }
 
