@@ -115,6 +115,8 @@ public class VoiceClient {
         this.localNickname = localNickname;
     }
 
+    private volatile boolean consoleOutput = false;
+
     public VoiceClient(String serverHost) {
         this.serverHost = serverHost;
         this.muLawEnabled = ConfigLoader.getBoolean("audio.mulaw.enabled", false);
@@ -178,7 +180,6 @@ public class VoiceClient {
                 setStatus(Status.SPEAKER_UNAVAILABLE);
             }
         } catch (Exception e) {
-            System.out.println("[Warning] Failed to initialize voice client: " + e.getMessage());
             logger.warn("VoiceClient init failure: {}", e.getMessage());
             setStatus(Status.FAILED);
         }
@@ -266,15 +267,26 @@ public class VoiceClient {
         }
     }
 
+    public void setConsoleOutput(boolean consoleOutput) {
+        this.consoleOutput = consoleOutput;
+    }
+
+    // speaking notices for the terminal client; the GUI shows a speaking dot instead
+    private void console(String text) {
+        if (consoleOutput) {
+            System.out.println("\n" + text);
+            System.out.print("> ");
+            System.out.flush();
+        }
+    }
+
     private void handleSpeakingNotice(int senderToken) {
         long now = System.currentTimeMillis();
         lastHeard.put(senderToken, now);
 
         if (activeSpeakers.add(senderToken)) {
             String name = tokenToNickname.getOrDefault(senderToken, "User#" + senderToken);
-            System.out.println("\n[voice] " + name + " is speaking");
-            System.out.print("> ");
-            System.out.flush();
+            console("[voice] " + name + " is speaking");
             SpeakingListener listener = this.speakingListener;
             if (listener != null) {
                 listener.onSpeakingChanged(name, true);
@@ -290,9 +302,7 @@ public class VoiceClient {
             if (lastTime == null || (now - lastTime) >= 1000) {
                 activeSpeakers.remove(token);
                 String name = tokenToNickname.getOrDefault(token, "User#" + token);
-                System.out.println("\n[voice] " + name + " stopped");
-                System.out.print("> ");
-                System.out.flush();
+                console("[voice] " + name + " stopped");
                 SpeakingListener listener = this.speakingListener;
                 if (listener != null) {
                     listener.onSpeakingChanged(name, false);

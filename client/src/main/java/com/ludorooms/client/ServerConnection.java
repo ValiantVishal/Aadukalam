@@ -36,6 +36,8 @@ public class ServerConnection {
     private Thread readerThread;
     private ScheduledExecutorService pingExecutor;
     private volatile boolean connected = false;
+    // the terminal client prints every event; the GUI shows them instead
+    private volatile boolean consoleOutput = false;
 
     // when set, gets raw lines instead of the normal handling (CLI nickname prompt)
     private volatile ResponseListener responseListener;
@@ -75,6 +77,19 @@ public class ServerConnection {
 
     public void setRoomEventListener(RoomEventListener listener) {
         this.roomEventListener = listener;
+    }
+
+    public void setConsoleOutput(boolean consoleOutput) {
+        this.consoleOutput = consoleOutput;
+    }
+
+    // one event line for the terminal client, followed by its prompt again
+    private void console(String text) {
+        if (consoleOutput) {
+            System.out.println("\n" + text);
+            System.out.print("> ");
+            System.out.flush();
+        }
     }
 
     public void connect() throws IOException {
@@ -120,7 +135,7 @@ public class ServerConnection {
             }
         } catch (IOException e) {
             if (connected) {
-                System.out.println("\n[System] Disconnected from server.");
+                console("[System] Disconnected from server.");
             }
             reason = "Lost the connection to the server (" + e.getMessage() + ").";
         } finally {
@@ -135,7 +150,7 @@ public class ServerConnection {
         switch (command) {
             case Protocol.CMD_OK -> {
                 String msg = parts.length > 1 ? parts[1] : "OK";
-                System.out.println("\n[Server] " + msg);
+                console("[Server] " + msg);
                 if (msg.toLowerCase().contains("left room")) {
                     if (roomEventListener != null) {
                         roomEventListener.onLeftRoom();
@@ -146,7 +161,7 @@ public class ServerConnection {
             }
             case Protocol.CMD_ERR -> {
                 String errMsg = parts.length > 1 ? parts[1] : "Unknown error";
-                System.out.println("\n[Error] " + errMsg);
+                console("[Error] " + errMsg);
                 eventBus.post(l -> l.onError(errMsg));
             }
             case Protocol.CMD_ROOM_CREATED -> {
@@ -158,7 +173,7 @@ public class ServerConnection {
                     } catch (NumberFormatException ignored) {
                     }
                 }
-                System.out.println("\n[Room] Room created! Code: " + code + " (Capacity: " + cap + ")");
+                console("[Room] Room created! Code: " + code + " (Capacity: " + cap + ")");
                 if (roomEventListener != null) {
                     roomEventListener.onJoinedRoom(code);
                 }
@@ -176,7 +191,7 @@ public class ServerConnection {
                     } catch (NumberFormatException ignored) {
                     }
                 }
-                System.out.println("\n[Room] Joined room: " + code + " | Host: " + hostName + " | Members: [" + members + "]");
+                console("[Room] Joined room: " + code + " | Host: " + hostName + " | Members: [" + members + "]");
                 // voice gets set up automatically in every room
                 send(Protocol.CMD_VOICE_REGISTER);
                 if (roomEventListener != null) {
@@ -195,31 +210,31 @@ public class ServerConnection {
             }
             case Protocol.CMD_MEMBER_JOINED -> {
                 String member = parts.length > 1 ? parts[1] : "";
-                System.out.println("\n[Room] " + member + " joined the room.");
+                console("[Room] " + member + " joined the room.");
                 eventBus.post(l -> l.onMemberJoined(member));
             }
             case Protocol.CMD_MEMBER_LEFT -> {
                 String member = parts.length > 1 ? parts[1] : "";
-                System.out.println("\n[Room] " + member + " left the room.");
+                console("[Room] " + member + " left the room.");
                 eventBus.post(l -> l.onMemberLeft(member));
             }
             case Protocol.CMD_HOST_CHANGED -> {
                 String newHost = parts.length > 1 ? parts[1] : "";
-                System.out.println("\n[Room] Room host is now " + newHost + ".");
+                console("[Room] Room host is now " + newHost + ".");
                 eventBus.post(l -> l.onHostChanged(newHost));
             }
-            case Protocol.CMD_MEMBERS -> System.out.println("\n[Room] Members: " + (parts.length > 1 ? parts[1] : ""));
+            case Protocol.CMD_MEMBERS -> console("[Room] Members: " + (parts.length > 1 ? parts[1] : ""));
             case Protocol.CMD_CHAT -> {
                 // CHAT|<nickname>|<timestamp>|<text>
                 String sender = parts.length > 1 ? parts[1] : "Unknown";
                 String time = parts.length > 2 ? parts[2] : "";
                 String text = parts.length > 3 ? parts[3] : "";
-                System.out.println("\n[" + time + "] " + sender + ": " + text);
+                console("[" + time + "] " + sender + ": " + text);
                 eventBus.post(l -> l.onChatMessage(sender, time, text));
             }
             case Protocol.CMD_KICKED -> {
                 String reason = parts.length > 1 ? parts[1] : "Kicked by host";
-                System.out.println("\n[System] You were kicked: " + reason);
+                console("[System] You were kicked: " + reason);
                 if (roomEventListener != null) {
                     roomEventListener.onLeftRoom();
                 }
@@ -227,7 +242,7 @@ public class ServerConnection {
             }
             case Protocol.CMD_SYSTEM -> {
                 String sysMsg = parts.length > 1 ? parts[1] : "";
-                System.out.println("\n[System] " + sysMsg);
+                console("[System] " + sysMsg);
                 eventBus.post(l -> l.onSystemMessage(sysMsg));
             }
             case Protocol.CMD_VOICE_READY -> {
@@ -252,7 +267,7 @@ public class ServerConnection {
             }
             case Protocol.CMD_GAME_STARTED -> {
                 String assignments = parts.length > 1 ? parts[1] : "";
-                System.out.println("\n[Game] Match started! Assignments: " + assignments);
+                console("[Game] Match started! Assignments: " + assignments);
                 Map<String, PlayerColor> colorMap = parseAssignments(assignments);
                 eventBus.post(l -> l.onGameStarted(colorMap));
             }
@@ -294,7 +309,7 @@ public class ServerConnection {
                         }
                     }
                 }
-                System.out.println("\n[Game] A match is in progress. You're watching.");
+                console("[Game] A match is in progress. You're watching.");
                 eventBus.post(l -> l.onGameState(colorMap, steps, turnNick, deadline, roll, places));
             }
             case Protocol.CMD_TEST_DICE -> {
@@ -304,7 +319,7 @@ public class ServerConnection {
                     value = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
                 } catch (NumberFormatException ignored) {
                 }
-                System.out.println("\n[Game] Test dice: the server rolls " + value + " every time.");
+                console("[Game] Test dice: the server rolls " + value + " every time.");
                 int finalValue = value;
                 eventBus.post(l -> l.onTestDice(finalValue));
             }
@@ -316,7 +331,7 @@ public class ServerConnection {
                     place = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
                 } catch (NumberFormatException ignored) {
                 }
-                System.out.println("\n[Game] " + who + " finished in place " + place);
+                console("[Game] " + who + " finished in place " + place);
                 int finalPlace = place;
                 eventBus.post(l -> l.onPlayerFinished(who, finalPlace));
             }
@@ -331,7 +346,7 @@ public class ServerConnection {
                     }
                 }
                 long deadline = System.currentTimeMillis() + remainingMs;
-                System.out.println("\n[Game] Turn changed to: " + turnNick);
+                console("[Game] Turn changed to: " + turnNick);
                 long finalDeadline = deadline;
                 eventBus.post(l -> l.onTurnChanged(turnNick, finalDeadline));
             }
@@ -344,7 +359,7 @@ public class ServerConnection {
                     } catch (NumberFormatException ignored) {
                     }
                 }
-                System.out.println("\n[Game] " + roller + " rolled a " + val + "!");
+                console("[Game] " + roller + " rolled a " + val + "!");
                 int finalVal = val;
                 eventBus.post(l -> l.onDiceResult(roller, finalVal));
             }
@@ -369,28 +384,26 @@ public class ServerConnection {
                     } catch (NumberFormatException ignored) {
                     }
                 }
-                System.out.println("\n[Game] Pawn " + pawnId + " moved to step " + newSteps);
+                console("[Game] Pawn " + pawnId + " moved to step " + newSteps);
                 int finalSteps = newSteps;
                 eventBus.post(l -> l.onPawnMoved(pawnId, finalSteps));
             }
             case Protocol.CMD_PAWN_CAPTURED -> {
                 String captured = parts.length > 1 ? parts[1] : "";
                 String by = parts.length > 2 ? parts[2] : "";
-                System.out.println("\n[Game] Pawn " + captured + " was captured by " + by + "!");
+                console("[Game] Pawn " + captured + " was captured by " + by + "!");
                 eventBus.post(l -> l.onPawnCaptured(captured, by));
             }
             case Protocol.CMD_GAME_OVER -> {
                 String winner = parts.length > 1 ? parts[1] : "";
-                System.out.println("\n[Game] GAME OVER! Winner: " + winner);
+                console("[Game] GAME OVER! Winner: " + winner);
                 eventBus.post(l -> l.onGameOver(winner));
             }
             case Protocol.CMD_PONG -> {
-                return;
+                // heartbeat reply, nothing to show
             }
-            default -> System.out.println("\n[" + command + "] " + line);
+            default -> console("[" + command + "] " + line);
         }
-        System.out.print("> ");
-        System.out.flush();
     }
 
     // "alice:RED,bob:GREEN" in join order
