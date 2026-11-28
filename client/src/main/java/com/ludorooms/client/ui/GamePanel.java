@@ -24,32 +24,28 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class GamePanel extends JPanel implements UiEventListener {
 
+    // the chat sidebar takes about a quarter of the window, within these bounds
+    private static final int SIDEBAR_MIN = 240;
+    private static final int SIDEBAR_MAX = 360;
+    private static final double SIDEBAR_SHARE = 0.24;
+    private static final int PAWNS_PER_PLAYER = 4;
+
     private final MainFrame mainFrame;
 
     private final GameBoardPanel gameBoardPanel;
     private final DiceView diceView;
     private final BoardArea boardArea;
 
-    private final IconButton micButton;
-    private final IconButton deafenButton;
+    private final GameHeader header;
+    private final GameNotices notices;
     private final ChatView chatArea;
     private final ChatInputRow chatInput;
-
-    private final JLabel roomCodeLabel;
-    private final JPanel spectatorBadge;
-    private final JPanel testDiceBadge;
-    private final IconButton leaveButton;
-    private final IconButton soundButton;
-    private final IconButton motionButton;
-    private VoiceClient.Status voiceStatus = VoiceClient.Status.OFF;
 
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
     private boolean myTurn = false;
     private GameOverDialog gameOverDialog;
     private boolean matchActive = false;
-    private static final int SIDEBAR_MIN = 240;
-    private static final int SIDEBAR_MAX = 360;
     private List<String> lastValidMoves = new ArrayList<>();
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
     private String lastRoller = "";
@@ -66,76 +62,8 @@ public class GamePanel extends JPanel implements UiEventListener {
         setBackground(UiTheme.BG_MAIN);
         setBorder(new EmptyBorder(12, 14, 8, 14));
 
-        // slim header: room code, spectator badge, sound + leave
-        JPanel headerPanel = UiTheme.card(new JPanel(new BorderLayout()), 8, 16);
-
-        JPanel leftHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
-        leftHeader.setOpaque(false);
-        leftHeader.add(UiTheme.label("ROOM", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED));
-        roomCodeLabel = UiTheme.label("------", UiTheme.FONT_CODE.deriveFont(20f), UiTheme.PRIMARY);
-        leftHeader.add(roomCodeLabel);
-
-        // gold pill; the label sits inside a panel because a card border paints over a label's own text
-        JLabel spectatorText = new JLabel("SPECTATING", Icons.eye(UiTheme.GOLD), SwingConstants.LEFT);
-        spectatorText.setFont(UiTheme.FONT_SMALL_BOLD);
-        spectatorText.setForeground(UiTheme.GOLD);
-        spectatorText.setIconTextGap(6);
-        spectatorBadge = new JPanel(new BorderLayout());
-        spectatorBadge.setOpaque(false);
-        spectatorBadge.setBackground(UiTheme.BG_CARD);
-        spectatorBadge.setBorder(new CardBorder(12, new Insets(3, 10, 3, 10), UiTheme.GOLD));
-        spectatorBadge.add(spectatorText, BorderLayout.CENTER);
-        spectatorBadge.setToolTipText("You're not playing in this match. You'll be able to play in the next one.");
-        spectatorBadge.setVisible(false);
-        leftHeader.add(spectatorBadge);
-
-        // red pill when the server's dice are fixed, so a run of 6s isn't mistaken for a bug
-        JLabel testDiceText = UiTheme.label("TEST DICE", UiTheme.FONT_SMALL_BOLD, UiTheme.DANGER);
-        testDiceText.setBorder(new EmptyBorder(0, 0, 0, 3)); // bold caps run a little wide
-        testDiceBadge = new JPanel(new BorderLayout());
-        testDiceBadge.setOpaque(false);
-        testDiceBadge.setBackground(UiTheme.BG_CARD);
-        testDiceBadge.setBorder(new CardBorder(12, new Insets(3, 10, 3, 10), UiTheme.DANGER));
-        testDiceBadge.add(testDiceText, BorderLayout.CENTER);
-        testDiceBadge.setVisible(false);
-        leftHeader.add(testDiceBadge);
-
-        JPanel leftWrap = new JPanel(new GridBagLayout()); // vertically centred
-        leftWrap.setOpaque(false);
-        leftWrap.add(leftHeader);
-        headerPanel.add(leftWrap, BorderLayout.WEST);
-
-        // round icon buttons: sound, motion | mic, deafen | leave. OFF = glyph with a slash.
-        soundButton = new IconButton(IconButton.Glyph.SPEAKER, false);
-        soundButton.addActionListener(e -> mainFrame.setSoundOn(!mainFrame.isSoundOn()));
-        applySoundState(mainFrame.isSoundOn());
-
-        motionButton = new IconButton(IconButton.Glyph.MOTION, false);
-        motionButton.addActionListener(e -> mainFrame.setReduceMotion(!mainFrame.isReduceMotion()));
-        applyMotionState(mainFrame.isReduceMotion());
-
-        micButton = new IconButton(IconButton.Glyph.MIC, false);
-        micButton.addActionListener(e -> mainFrame.setMicOn(!mainFrame.isMicOn()));
-
-        deafenButton = new IconButton(IconButton.Glyph.HEADPHONES, false);
-        deafenButton.addActionListener(e -> mainFrame.setDeafened(!mainFrame.isDeafened()));
-
-        leaveButton = new IconButton(IconButton.Glyph.EXIT, true);
-        leaveButton.setToolTipText("Leave the game");
-        leaveButton.addActionListener(e -> leaveGame());
-
-        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        rightHeader.setOpaque(false);
-        rightHeader.add(soundButton);
-        rightHeader.add(motionButton);
-        rightHeader.add(Box.createHorizontalStrut(10));
-        rightHeader.add(micButton);
-        rightHeader.add(deafenButton);
-        rightHeader.add(Box.createHorizontalStrut(10));
-        rightHeader.add(leaveButton);
-        headerPanel.add(rightHeader, BorderLayout.EAST);
-
-        add(headerPanel, BorderLayout.NORTH);
+        header = new GameHeader(mainFrame, this::leaveGame);
+        add(header, BorderLayout.NORTH);
 
         JPanel mainContent = new JPanel(new BorderLayout(UiTheme.GAP, 0));
         mainContent.setOpaque(false);
@@ -147,6 +75,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         diceView = new DiceView(mainFrame);
         diceView.setOnLanded(this::flushAfterDice);
         boardArea = new BoardArea(mainFrame, gameBoardPanel, diceView);
+        notices = new GameNotices(gameBoardPanel, playerColors, this::isMe);
         mainContent.add(boardArea, BorderLayout.CENTER);
 
         // the sidebar is just the chat, full height; its width follows the window
@@ -160,11 +89,10 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatBox.add(chatInput, BorderLayout.SOUTH);
 
         mainContent.add(chatBox, BorderLayout.EAST);
-        // about a quarter of the window, so small windows keep room for the board and cards
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
-                int width = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, (int) (getWidth() * 0.24)));
+                int width = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, (int) (getWidth() * SIDEBAR_SHARE)));
                 if (chatBox.getPreferredSize().width != width) {
                     chatBox.setPreferredSize(new Dimension(width, 400));
                     mainContent.revalidate();
@@ -194,7 +122,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         }));
         actionMap.put("rollAlways", ChatInputRow.action(diceView::requestRoll));
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < PAWNS_PER_PLAYER; i++) {
             int pawnIndex = i;
             inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_1 + i, 0), "pawn" + i);
             inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_NUMPAD1 + i, 0), "pawn" + i);
@@ -224,7 +152,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
         PlayerColor myColor = null;
         for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
-            if (entry.getKey().equalsIgnoreCase(mainFrame.getCurrentNickname())) {
+            if (isMe(entry.getKey())) {
                 myColor = entry.getValue();
             }
         }
@@ -256,7 +184,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         pawnSteps.clear();
 
         for (PlayerColor c : playerColors.values()) {
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < PAWNS_PER_PLAYER; i++) {
                 pawnSteps.put(c.name() + "-" + i, 0);
             }
         }
@@ -265,21 +193,20 @@ public class GamePanel extends JPanel implements UiEventListener {
         afterLanding.clear();
         leftPlayers.clear();
         places.clear();
-        testDiceBadge.setVisible(false); // TEST_DICE follows GAME_STARTED when it applies
+        header.hideTestDice(); // TEST_DICE follows GAME_STARTED when it applies
         lastTurnNick = "";
         gameBoardPanel.clearToasts();
-        roomCodeLabel.setText(mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------");
+        header.setRoomCode(mainFrame.getCurrentRoomCode());
 
         gameBoardPanel.setupGame(assignments);
         boardArea.setupPlayers(assignments);
 
         boolean spectating = isSpectating();
-        spectatorBadge.setVisible(spectating);
+        header.setSpectating(spectating);
         diceView.onMatchStarted(spectating);
-        leaveButton.setToolTipText(spectating ? "Leave the room" : "Leave the game");
 
-        applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
-        applyVoiceStatus(mainFrame.getVoiceStatus());
+        header.applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
+        header.applyVoiceStatus(mainFrame.getVoiceStatus());
         // focus the board, not the chat box, so hold-Space push-to-talk works straight away
         SwingUtilities.invokeLater(gameBoardPanel::requestFocusInWindow);
     }
@@ -307,13 +234,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         List<GameOverDialog.Standing> standings = new ArrayList<>();
         for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
             PlayerColor color = entry.getValue();
-            int finished = 0;
-            for (int i = 0; i < 4; i++) {
-                Integer s = pawnSteps.get(color.name() + "-" + i);
-                if (s != null && s >= BoardGeometry.STEPS_TO_FINISH) {
-                    finished++;
-                }
-            }
+            int finished = finishedCount(color);
             boolean left = leftPlayers.contains(entry.getKey());
             int place = left ? 0 : places.getOrDefault(entry.getKey(), 0);
             standings.add(new GameOverDialog.Standing(entry.getKey(), color, finished, left, place));
@@ -328,22 +249,24 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     // members without a color (joined late, or 5th+ in the room) just watch
     private boolean isSpectating() {
-        String me = mainFrame.getCurrentNickname();
-        return playerColors.keySet().stream().noneMatch(n -> n.equalsIgnoreCase(me));
+        return playerColors.keySet().stream().noneMatch(this::isMe);
     }
 
     private void recountFinished() {
-        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
-            PlayerColor color = entry.getValue();
-            int finished = 0;
-            for (int i = 0; i < 4; i++) {
-                Integer s = pawnSteps.get(color.name() + "-" + i);
-                if (s != null && s >= BoardGeometry.STEPS_TO_FINISH) {
-                    finished++;
-                }
-            }
-            boardArea.setFinished(color, finished);
+        for (PlayerColor color : playerColors.values()) {
+            boardArea.setFinished(color, finishedCount(color));
         }
+    }
+
+    private int finishedCount(PlayerColor color) {
+        int finished = 0;
+        for (int i = 0; i < PAWNS_PER_PLAYER; i++) {
+            Integer s = pawnSteps.get(color.name() + "-" + i);
+            if (s != null && s >= BoardGeometry.STEPS_TO_FINISH) {
+                finished++;
+            }
+        }
+        return finished;
     }
 
     private void handlePawnClicked(String pawnId) {
@@ -359,31 +282,6 @@ public class GamePanel extends JPanel implements UiEventListener {
             mainFrame.showCard(MainFrame.CARD_LOBBY);
         }
     }
-
-    private void applyVoiceState(boolean micOn, boolean deafened) {
-        // on = filled green mic; off = slashed mic. Deafened = filled red, slashed headphones.
-        micButton.setSlashed(!micOn);
-        micButton.setActiveFill(micOn ? UiTheme.SUCCESS_FILL : null);
-        deafenButton.setSlashed(deafened);
-        deafenButton.setActiveFill(deafened ? UiTheme.DANGER_FILL : null);
-        deafenButton.setToolTipText(deafened
-                ? "Deafened: you can't hear anyone. Click to hear again"
-                : "Hearing everyone. Click to deafen");
-        updateMicTooltip();
-    }
-
-    private void updateMicTooltip() {
-        String action;
-        if (!voiceStatus.canTalk()) {
-            action = "Mic unavailable";
-        } else if (mainFrame.isMicOn()) {
-            action = "Mic on. Click to turn it off";
-        } else {
-            action = "Mic off. Hold Space to talk, or click to keep it on";
-        }
-        micButton.setToolTipText("<html>" + action + "<br>" + voiceStatus.getLabel() + "</html>");
-    }
-
 
     @Override
     public void onGameStarted(Map<String, PlayerColor> colors) {
@@ -413,10 +311,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onTestDice(int value) {
-        testDiceBadge.setToolTipText("The server was started with game.dice.fixed.value=" + value
-                + ": every roll is " + value + ". Not for real games.");
-        testDiceBadge.setVisible(true);
-        testDiceBadge.revalidate();
+        header.showTestDice(value);
     }
 
     @Override
@@ -446,7 +341,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private void applyTurnChanged(String currentTurnNick, long localDeadlineMillis) {
         PlayerColor c = playerColors.get(currentTurnNick);
-        boolean isMe = currentTurnNick.equalsIgnoreCase(mainFrame.getCurrentNickname());
+        boolean isMe = isMe(currentTurnNick);
         myTurn = isMe;
         movePending = false;
         lastValidMoves = new ArrayList<>();
@@ -488,8 +383,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         // empty list = nothing to move; the turn passes right away, so say so.
         // (an empty list after a 6 is the three-6s forfeit, which has its own message)
         if (validPawnIds.isEmpty() && lastRoll != 6 && !lastRoller.isEmpty()) {
-            boolean me = lastRoller.equalsIgnoreCase(mainFrame.getCurrentNickname());
-            gameBoardPanel.showToast((me ? "You" : lastRoller) + " rolled a " + lastRoll + ": no moves", UiTheme.TEXT_MUTED, false);
+            gameBoardPanel.showToast((isMe(lastRoller) ? "You" : lastRoller) + " rolled a " + lastRoll + ": no moves", UiTheme.TEXT_MUTED, false);
         }
         // VALID_MOVES goes to everyone, but only the current player may click
         gameBoardPanel.setValidMoves(validPawnIds, myTurn);
@@ -517,7 +411,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void applyPawnCaptured(String capturedPawnId, String byPawnId) {
-        toastCapture(capturedPawnId, byPawnId);
+        notices.capture(capturedPawnId, byPawnId);
         SoundEffects.play(SoundEffects.Sound.CAPTURE);
         pawnSteps.put(capturedPawnId, 0);
         gameBoardPanel.capturePawn(capturedPawnId);
@@ -537,7 +431,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         gameBoardPanel.clearValidMoves();
         myTurn = false;
 
-        boolean isMe = winnerNickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
+        boolean isMe = isMe(winnerNickname);
         int myPlace = 0; // stays 0 when watching
         for (Map.Entry<String, Integer> e : places.entrySet()) {
             if (isMe(e.getKey())) {
@@ -571,55 +465,29 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onChatMessage(String sender, String timestamp, String text) {
-        chatArea.appendChat(sender, timestamp, text, sender.equalsIgnoreCase(mainFrame.getCurrentNickname()));
-    }
-
-    // greyed out until voice works; a small dot shows the status, the tooltip spells it out
-    private void applyVoiceStatus(VoiceClient.Status status) {
-        voiceStatus = status;
-        micButton.setEnabled(status.canTalk());
-        micButton.setStatusDot(switch (status) {
-            case READY -> UiTheme.SUCCESS;
-            case CONNECTING, SPEAKER_UNAVAILABLE -> UiTheme.GOLD;
-            case MIC_UNAVAILABLE, NO_AUDIO, FAILED -> UiTheme.DANGER;
-            case OFF -> UiTheme.TEXT_DISABLED;
-        });
-        updateMicTooltip();
+        chatArea.appendChat(sender, timestamp, text, isMe(sender));
     }
 
     @Override
     public void onVoiceStatusChanged(VoiceClient.Status status) {
-        applyVoiceStatus(status);
-    }
-
-    private void applySoundState(boolean soundOn) {
-        soundButton.setSlashed(!soundOn);
-        soundButton.setToolTipText(soundOn ? "Game sounds on. Click to mute them" : "Game sounds off. Click to turn them on");
-    }
-
-    // slashed wave = motion reduced
-    private void applyMotionState(boolean reduceMotion) {
-        motionButton.setSlashed(reduceMotion);
-        motionButton.setToolTipText(reduceMotion
-                ? "Reduce motion is on (no dice tumble, pulses, hops or fades). Click to turn animations back on"
-                : "Animations on. Click to reduce motion");
+        header.applyVoiceStatus(status);
     }
 
     @Override
     public void onMotionChanged(boolean reduceMotion) {
-        applyMotionState(reduceMotion);
+        header.applyMotionState(reduceMotion);
         gameBoardPanel.setReduceMotion(reduceMotion);
         diceView.onReduceMotionChanged();
     }
 
     @Override
     public void onSoundChanged(boolean soundOn) {
-        applySoundState(soundOn);
+        header.applySoundState(soundOn);
     }
 
     @Override
     public void onVoiceStateChanged(boolean micOn, boolean deafened) {
-        applyVoiceState(micOn, deafened);
+        header.applyVoiceState(micOn, deafened);
     }
 
     @Override
@@ -665,80 +533,12 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private void applySystemMessage(String message) {
         if (matchActive) {
-            toastFromSystem(message);
+            notices.fromSystem(message);
         }
-    }
-
-    private void toastFromSystem(String message) {
-        String extraTurn = " earned an extra turn!";
-        String timedOut = "Turn timed out for ";
-        String forfeited = "Turn forfeited for ";
-        String joined = " joined the room.";
-        String leftRoom = " left the room.";
-        String hostChanged = "Room host changed to ";
-        String kicked = " was kicked by host ";
-        if (message.contains(" captured ") && message.endsWith(")!")) {
-            return; // captures get their own message from PAWN_CAPTURED
-        } else if (message.endsWith(joined)) {
-            String who = message.substring(0, message.length() - joined.length());
-            gameBoardPanel.showToast(who + " joined to watch", UiTheme.TEXT_MUTED, false);
-        } else if (message.endsWith(leftRoom)) {
-            String who = message.substring(0, message.length() - leftRoom.length());
-            if (playerColors.keySet().stream().noneMatch(n -> n.equalsIgnoreCase(who))) {
-                // players leaving already get "left the match"
-                gameBoardPanel.showToast(who + " left the room", UiTheme.TEXT_MUTED, false);
-            }
-        } else if (message.startsWith(hostChanged)) {
-            gameBoardPanel.showToast(message.substring(hostChanged.length()) + " is now the host", UiTheme.TEXT_MUTED, false);
-        } else if (message.contains(kicked)) {
-            gameBoardPanel.showToast(message.substring(0, message.indexOf(kicked)) + " was removed by the host", UiTheme.GOLD, false);
-        } else if (message.endsWith(extraTurn)) {
-            String who = message.substring(0, message.length() - extraTurn.length());
-            gameBoardPanel.showToast(isMe(who) ? "Extra turn!" : who + " gets an extra turn", UiTheme.SUCCESS, false);
-        } else if (message.startsWith(timedOut)) {
-            String who = stripDot(message.substring(timedOut.length()));
-            gameBoardPanel.showToast(isMe(who) ? "Your turn timed out" : "Time's up for " + who, UiTheme.GOLD, false);
-        } else if (message.contains(forfeited)) {
-            String who = stripDot(message.substring(message.indexOf(forfeited) + forfeited.length()));
-            gameBoardPanel.showToast(isMe(who) ? "Three 6s: you lose the turn" : "Three 6s: " + who + " loses the turn", UiTheme.GOLD, false);
-        } else {
-            gameBoardPanel.showToast(stripDot(message), UiTheme.TEXT_MUTED, false); // anything else, so nothing is lost
-        }
-    }
-
-    private void toastCapture(String capturedPawnId, String byPawnId) {
-        String victim = ownerOf(capturedPawnId);
-        String hunter = ownerOf(byPawnId);
-        if (victim == null || hunter == null) {
-            return;
-        }
-        if (isMe(victim)) {
-            gameBoardPanel.showToast(hunter + " captured your pawn!", UiTheme.DANGER, false);
-        } else if (isMe(hunter)) {
-            gameBoardPanel.showToast("You captured " + victim + "'s pawn!", UiTheme.SUCCESS, false);
-        } else {
-            gameBoardPanel.showToast(hunter + " captured " + victim + "'s pawn", UiTheme.TEXT_MUTED, false);
-        }
-    }
-
-    // "RED-2" -> the nickname playing red
-    private String ownerOf(String pawnId) {
-        int dash = pawnId.indexOf('-');
-        PlayerColor color = PlayerColor.fromString(dash > 0 ? pawnId.substring(0, dash) : pawnId);
-        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
-            if (entry.getValue() == color) {
-                return entry.getKey();
-            }
-        }
-        return null;
     }
 
     private boolean isMe(String nickname) {
         return nickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
-    }
-
-    private static String stripDot(String s) {
-        return s.endsWith(".") ? s.substring(0, s.length() - 1) : s;
     }
 
     @Override
