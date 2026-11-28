@@ -47,6 +47,8 @@ public class GameBoardPanel extends JPanel {
 
     private final Map<String, PawnState> pawns = new ConcurrentHashMap<>();
     private final Set<String> validPawnIds = Collections.synchronizedSet(new HashSet<>());
+    // false when it's someone else's turn: their movable pawns get a faint hint but can't be clicked
+    private boolean movesClickable = false;
     private Consumer<String> pawnClickListener;
     private String hoveredPawnId = null;
     private Timer animTimer;
@@ -134,7 +136,10 @@ public class GameBoardPanel extends JPanel {
         repaint();
     }
 
-    public void setValidMoves(List<String> validIds) {
+    public void setValidMoves(List<String> validIds, boolean clickable) {
+        movesClickable = clickable;
+        hoveredPawnId = null;
+        setCursor(Cursor.getDefaultCursor());
         validPawnIds.clear();
         if (validIds != null) {
             validPawnIds.addAll(validIds);
@@ -191,7 +196,7 @@ public class GameBoardPanel extends JPanel {
     }
 
     private String findValidPawnAt(Point pt) {
-        if (cellSize <= 0 || validPawnIds.isEmpty()) {
+        if (cellSize <= 0 || !movesClickable || validPawnIds.isEmpty()) {
             return null;
         }
 
@@ -459,7 +464,8 @@ public class GameBoardPanel extends JPanel {
     }
 
     private void drawPawn(Graphics2D g2, PawnState p, float px, float py) {
-        boolean isValid = validPawnIds.contains(p.id);
+        boolean isHint = !movesClickable && validPawnIds.contains(p.id);
+        boolean isValid = movesClickable && validPawnIds.contains(p.id);
         boolean isHovered = p.id.equals(hoveredPawnId);
 
         float radius = cellSize * 0.36f;
@@ -468,6 +474,14 @@ public class GameBoardPanel extends JPanel {
         }
 
         Color pawnColor = UiTheme.colorOf(p.color);
+
+        // thin faint ring = the current player could move this one
+        if (isHint) {
+            g2.setStroke(new BasicStroke(1.5f));
+            g2.setColor(new Color(251, 191, 36, 110));
+            float ringRadius = radius + 4.0f;
+            g2.draw(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
+        }
 
         // gold ring = movable
         if (isValid) {

@@ -38,6 +38,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
+    private boolean myTurn = false;
 
     public GamePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
@@ -299,6 +300,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     public void onTurnChanged(String currentTurnNick, long deadlineEpochMillis) {
         PlayerColor c = playerColors.get(currentTurnNick);
         boolean isMe = currentTurnNick.equalsIgnoreCase(mainFrame.getCurrentNickname());
+        myTurn = isMe;
 
         turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, deadlineEpochMillis);
         dicePanel.onTurnChanged(currentTurnNick, isMe);
@@ -313,7 +315,8 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onValidMoves(List<String> validPawnIds) {
-        gameBoardPanel.setValidMoves(validPawnIds);
+        // VALID_MOVES goes to everyone, but only the current player may click
+        gameBoardPanel.setValidMoves(validPawnIds, myTurn);
     }
 
     @Override
