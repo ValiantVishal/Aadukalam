@@ -203,7 +203,7 @@ public class HomePanel extends JPanel implements UiEventListener {
     @Override
     public void onDisconnected(String reason) {
         if (connecting) {
-            onConnectionFailed("Lost connection to the server before it accepted the nickname.");
+            onConnectionFailed(reason + " The server didn't accept the nickname.");
         }
     }
 

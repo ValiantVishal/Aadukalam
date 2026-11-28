@@ -102,6 +102,7 @@ public class ServerConnection {
     }
 
     private void listenLoop() {
+        String reason = "The server closed the connection.";
         try {
             String line;
             while (connected && (line = reader.readLine()) != null) {
@@ -121,8 +122,9 @@ public class ServerConnection {
             if (connected) {
                 System.out.println("\n[System] Disconnected from server.");
             }
+            reason = "Lost the connection to the server (" + e.getMessage() + ").";
         } finally {
-            close();
+            close(reason);
         }
     }
 
@@ -376,7 +378,12 @@ public class ServerConnection {
         }
     }
 
-    public synchronized void close() {
+    public void close() {
+        close("Connection closed.");
+    }
+
+    // reason is shown to the user when the drop wasn't intentional
+    private synchronized void close(String reason) {
         if (!connected) {
             return;
         }
@@ -393,6 +400,6 @@ public class ServerConnection {
         } catch (IOException ignored) {
         }
 
-        eventBus.post(l -> l.onDisconnected("Connection closed"));
+        eventBus.post(l -> l.onDisconnected(reason));
     }
 }

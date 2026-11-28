@@ -340,7 +340,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     @Override
     public void onDisconnected(String reason) {
         if (!CARD_HOME.equals(currentCard)) {
-            ConfirmDialog.inform(this, "Connection lost", "Disconnected from the server.");
+            ConfirmDialog.inform(this, "Connection lost", reason + " You're back on the home screen.");
             disconnect();
         }
     }
