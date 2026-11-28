@@ -1,5 +1,7 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.shared.game.PlayerColor;
+
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
@@ -13,7 +15,7 @@ import java.util.List;
 public class GameOverDialog extends JDialog {
 
     // one row of the final standings
-    public record Standing(String nickname, Color color, int finished, boolean left) {
+    public record Standing(String nickname, PlayerColor color, int finished, boolean left) {
     }
 
     private boolean closed = false;
@@ -72,10 +74,10 @@ public class GameOverDialog extends JDialog {
             row.setOpaque(false);
             JLabel name = UiTheme.label(st.nickname() + (st.left() ? "  (left)" : ""), UiTheme.FONT_BODY_BOLD,
                     st.left() ? UiTheme.TEXT_DISABLED : UiTheme.TEXT_PRIMARY);
-            name.setIcon(Icons.chip(st.color(), 12));
+            name.setIcon(Icons.playerMark(st.color(), UiTheme.colorOf(st.color()), 14));
             name.setIconTextGap(10);
             row.add(name, BorderLayout.WEST);
-            JLabel home = new JLabel(Icons.homePips(st.finished(), st.color()));
+            JLabel home = new JLabel(Icons.homePips(st.finished(), UiTheme.colorOf(st.color())));
             home.setToolTipText(st.finished() + " of 4 pawns home");
             row.add(home, BorderLayout.EAST);
             table.add(row);

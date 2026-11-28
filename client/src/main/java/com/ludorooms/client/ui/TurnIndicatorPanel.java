@@ -43,6 +43,7 @@ public class TurnIndicatorPanel extends JPanel {
         JPanel text = new JPanel(new BorderLayout(0, 2));
         text.setOpaque(false);
         turnPlayerLabel = UiTheme.label("Waiting for match...", UiTheme.FONT_TITLE.deriveFont(20f), UiTheme.TEXT_PRIMARY);
+        turnPlayerLabel.setIconTextGap(10);
         text.add(turnPlayerLabel, BorderLayout.CENTER);
         subLabel = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
         text.add(subLabel, BorderLayout.SOUTH);
@@ -63,15 +64,17 @@ public class TurnIndicatorPanel extends JPanel {
         colorBar.repaint();
 
         String colorName = color != null ? color.getDisplayName() : "";
+        // the player's shape next to the name, so the turn doesn't depend on color alone
+        turnPlayerLabel.setIcon(color != null ? Icons.playerMark(color, UiTheme.colorOf(color), 20) : null);
         if (isMe) {
             turnPlayerLabel.setText("Your turn!");
-            subLabel.setText("You're " + colorName + ". Roll the dice.");
+            subLabel.setText("You're " + colorName + " (" + Icons.shapeName(color) + "). Roll the dice.");
             Color playerColor = UiTheme.colorOf(color != null ? color : PlayerColor.RED);
             setBackground(UiTheme.mix(UiTheme.BG_CARD, playerColor, 0.18));
             setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(10, 16, 10, 16), playerColor));
         } else {
             turnPlayerLabel.setText(nickname + "'s turn");
-            subLabel.setText(colorName);
+            subLabel.setText(colorName + " (" + Icons.shapeName(color) + ")");
             setBackground(UiTheme.BG_CARD);
             setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(10, 16, 10, 16)));
         }
@@ -91,6 +94,7 @@ public class TurnIndicatorPanel extends JPanel {
         setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(10, 16, 10, 16)));
         countdownLabel.setText("--");
         countdownLabel.setForeground(UiTheme.TEXT_MUTED);
+        turnPlayerLabel.setIcon(null);
         repaint();
     }
 

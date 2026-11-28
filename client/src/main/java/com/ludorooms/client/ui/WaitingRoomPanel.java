@@ -551,7 +551,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
             // join order decides colors, so the first 4 avatars match the game colors
             PlayerColor[] colors = PlayerColor.values();
-            avatar.set(nick, index < colors.length ? UiTheme.colorOf(colors[index]) : UiTheme.BORDER_STRONG, isSpeaking);
+            avatar.set(nick, index < colors.length ? colors[index] : null, isSpeaking);
 
             nameLabel.setText(nick);
             nameLabel.setForeground(UiTheme.TEXT_PRIMARY);
@@ -572,16 +572,17 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         }
     }
 
-    // round avatar with the first letter; a green ring while speaking
+    // avatar with the first letter, in the color and shape they'd play as (grey circle for 5th+);
+    // a green ring while speaking
     private static class AvatarIcon implements Icon {
         private static final int SIZE = 32;
         private String initial = "?";
-        private Color color = UiTheme.BORDER_STRONG;
+        private PlayerColor playerColor;
         private boolean speaking;
 
-        void set(String nick, Color color, boolean speaking) {
+        void set(String nick, PlayerColor playerColor, boolean speaking) {
             this.initial = nick.isEmpty() ? "?" : nick.substring(0, 1).toUpperCase();
-            this.color = color;
+            this.playerColor = playerColor;
             this.speaking = speaking;
         }
 
@@ -595,8 +596,14 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
                 g2.setStroke(new BasicStroke(2.5f));
                 g2.drawOval(x + 1, y + 1, SIZE - 2, SIZE - 2);
             }
-            g2.setColor(color);
-            g2.fillOval(x + 4, y + 4, SIZE - 8, SIZE - 8);
+            float half = SIZE / 2f;
+            if (playerColor != null) {
+                g2.setColor(UiTheme.colorOf(playerColor));
+                g2.fill(Icons.playerShape(playerColor, x + half, y + half, half - 4));
+            } else {
+                g2.setColor(UiTheme.BORDER_STRONG);
+                g2.fillOval(x + 4, y + 4, SIZE - 8, SIZE - 8);
+            }
             g2.setFont(UiTheme.FONT_SMALL_BOLD);
             g2.setColor(UiTheme.TEXT_ON_PLAYER); // dark text: white fails on yellow
             FontMetrics fm = g2.getFontMetrics();

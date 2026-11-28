@@ -435,14 +435,13 @@ public class GameBoardPanel extends JPanel {
         g2.setColor(UiTheme.BOARD_YARD_INNER);
         g2.fill(new RoundRectangle2D.Float(x + margin, y + margin, innerSize, innerSize, cellSize * 0.8f, cellSize * 0.8f));
 
-        // soft colored spots where the pawns wait
+        // soft spots where the pawns wait, in the player's shape
         Color spot = UiTheme.lighten(base, 0.75);
         for (Point2D.Float pos : BoardGeometry.YARD_POSITIONS.get(color)) {
             float cx = boardOriginX + pos.x * cellSize + cellSize / 2f;
             float cy = boardOriginY + pos.y * cellSize + cellSize / 2f;
-            float r = cellSize * 0.42f;
             g2.setColor(spot);
-            g2.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
+            g2.fill(Icons.playerShape(color, cx, cy, cellSize * 0.42f));
         }
     }
 
@@ -566,7 +565,7 @@ public class GameBoardPanel extends JPanel {
         }
     }
 
-    // round token: soft shadow, white rim, colored face with a highlight, pawn number
+    // token in the player's shape: soft shadow, white rim, colored face with a highlight, pawn number
     private void drawPawn(Graphics2D g2, PawnState p, float px, float py) {
         boolean isHint = !movesClickable && validPawnIds.contains(p.id);
         boolean isValid = movesClickable && validPawnIds.contains(p.id);
@@ -593,22 +592,21 @@ public class GameBoardPanel extends JPanel {
             g2.draw(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
         }
 
-        // soft shadow: a few stacked translucent ellipses
+        // soft shadow: the same shape a few times, slightly larger and lower
         for (int i = 3; i >= 1; i--) {
-            float spread = i * 1.2f;
             g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 22));
-            g2.fill(new Ellipse2D.Float(px - radius - spread / 2, py - radius + 2.5f, radius * 2 + spread, radius * 2 + spread));
+            g2.fill(Icons.playerShape(p.color, px, py + 2.5f, radius + i * 0.6f));
         }
 
         g2.setColor(UiTheme.PAWN_RIM);
-        g2.fill(new Ellipse2D.Float(px - radius, py - radius, radius * 2, radius * 2));
+        g2.fill(Icons.playerShape(p.color, px, py, radius));
 
         float inner = radius - Math.max(2f, radius * 0.16f);
         Point2D.Float center = new Point2D.Float(px - inner * 0.3f, py - inner * 0.35f);
         Paint face = new RadialGradientPaint(center, inner * 1.4f, new float[]{0f, 1f},
                 new Color[]{UiTheme.lighten(pawnColor, 0.35), pawnColor});
         g2.setPaint(face);
-        g2.fill(new Ellipse2D.Float(px - inner, py - inner, inner * 2, inner * 2));
+        g2.fill(Icons.playerShape(p.color, px, py, inner));
 
         // the number stays on every token so stacked pawns can be told apart;
         // dark text because white fails contrast on yellow

@@ -203,8 +203,8 @@ public class PlayerListPanel extends JPanel {
 
             Color c = UiTheme.colorOf(p.color);
             Color chip = p.left ? UiTheme.mix(c, UiTheme.BG_CARD, 0.7) : c;
-            chipLabel.setIcon(Icons.chip(chip, 12));
-            chipLabel.setToolTipText(p.color.getDisplayName());
+            chipLabel.setIcon(Icons.playerMark(p.color, chip, 14));
+            chipLabel.setToolTipText(p.color.getDisplayName() + " (" + Icons.shapeName(p.color) + ")");
 
             // green dot = speaking, triangle in their color = their turn
             if (speakingUsers.contains(p.nickname)) {

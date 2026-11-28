@@ -339,7 +339,7 @@ public class GamePanel extends JPanel implements UiEventListener {
                     finished++;
                 }
             }
-            standings.add(new GameOverDialog.Standing(entry.getKey(), UiTheme.colorOf(color), finished, leftPlayers.contains(entry.getKey())));
+            standings.add(new GameOverDialog.Standing(entry.getKey(), color, finished, leftPlayers.contains(entry.getKey())));
         }
         standings.sort((a, b) -> Integer.compare(b.finished(), a.finished()));
         return standings;

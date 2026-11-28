@@ -1,5 +1,7 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.shared.game.PlayerColor;
+
 import javax.swing.Icon;
 import java.awt.*;
 import java.awt.geom.Arc2D;
@@ -72,12 +74,52 @@ public final class Icons {
         });
     }
 
-    // small rounded square in a player's color
-    public static Icon chip(Color color, int size) {
+    // Each player color also has its own shape, so pawns and players can be told apart
+    // without relying on color (red/green is the classic colorblind problem).
+    // All four leave room in the middle for the pawn number.
+    public static Shape playerShape(PlayerColor color, float cx, float cy, float r) {
+        return switch (color) {
+            case RED -> new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2);
+            case GREEN -> {
+                float half = r * 0.88f;
+                yield new RoundRectangle2D.Float(cx - half, cy - half, half * 2, half * 2, r * 0.5f, r * 0.5f);
+            }
+            case YELLOW -> polygon(cx, cy, r * 1.15f, 4, -Math.PI / 2);   // diamond
+            case BLUE -> polygon(cx, cy, r * 1.05f, 6, -Math.PI / 2);     // hexagon
+        };
+    }
+
+    public static String shapeName(PlayerColor color) {
+        return switch (color) {
+            case RED -> "circle";
+            case GREEN -> "square";
+            case YELLOW -> "diamond";
+            case BLUE -> "hexagon";
+        };
+    }
+
+    // the player's shape filled with a color (chips, avatars, banners)
+    public static Icon playerMark(PlayerColor color, Color fill, int size) {
         return new PaintedIcon(size, size, (g2, x, y) -> {
-            g2.setColor(color);
-            g2.fill(new RoundRectangle2D.Float(x, y, size, size, 4, 4));
+            g2.setColor(fill);
+            g2.fill(playerShape(color, x + size / 2f, y + size / 2f, size / 2f - 0.5f));
         });
+    }
+
+    private static Shape polygon(float cx, float cy, float r, int sides, double startAngle) {
+        Path2D.Float path = new Path2D.Float();
+        for (int i = 0; i < sides; i++) {
+            double a = startAngle + 2 * Math.PI * i / sides;
+            float px = cx + (float) (Math.cos(a) * r);
+            float py = cy + (float) (Math.sin(a) * r);
+            if (i == 0) {
+                path.moveTo(px, py);
+            } else {
+                path.lineTo(px, py);
+            }
+        }
+        path.closePath();
+        return path;
     }
 
     // four dots, the first `finished` filled in the player's color
