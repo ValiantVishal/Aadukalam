@@ -55,3 +55,6 @@ Thumbs.db
 # agent skills installed locally (npx skills)
 .agents/
 skills-lock.json
+
+# personal Claude Code notes
+CLAUDE.local.md
