@@ -9,6 +9,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
+import java.awt.geom.Ellipse2D;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
@@ -592,8 +593,8 @@ public class GamePanel extends JPanel implements UiEventListener {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setColor(color);
             g2.setStroke(new BasicStroke(1.4f));
-            g2.draw(new java.awt.geom.Ellipse2D.Float(x + 0.5f, y + 2.5f, 13, 7));
-            g2.fill(new java.awt.geom.Ellipse2D.Float(x + 4.5f, y + 3.5f, 5, 5));
+            g2.draw(new Ellipse2D.Float(x + 0.5f, y + 2.5f, 13, 7));
+            g2.fill(new Ellipse2D.Float(x + 4.5f, y + 3.5f, 5, 5));
             g2.dispose();
         }
 
