@@ -345,6 +345,10 @@ public class GamePanel extends JPanel implements UiEventListener {
         applyVoiceStatus(mainFrame.getVoiceStatus());
     }
 
+    public boolean isMatchActive() {
+        return matchActive;
+    }
+
     // members without a color (joined late, or 5th+ in the room) just watch
     private boolean isSpectating() {
         String me = mainFrame.getCurrentNickname();

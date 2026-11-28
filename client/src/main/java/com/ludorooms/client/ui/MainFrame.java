@@ -74,6 +74,18 @@ public class MainFrame extends JFrame implements UiEventListener {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                if (CARD_GAME.equals(currentCard) && gamePanel.isMatchActive()) {
+                    int confirm = JOptionPane.showConfirmDialog(
+                            MainFrame.this,
+                            "A match is in progress. Close Ludo Rooms and leave the match?",
+                            "Leave Match",
+                            JOptionPane.YES_NO_OPTION,
+                            JOptionPane.WARNING_MESSAGE
+                    );
+                    if (confirm != JOptionPane.YES_OPTION) {
+                        return;
+                    }
+                }
                 shutdown();
             }
         });
