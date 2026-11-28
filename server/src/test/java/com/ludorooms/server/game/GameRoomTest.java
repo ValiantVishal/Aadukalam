@@ -9,8 +9,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.net.Socket;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,8 +20,9 @@ public class GameRoomTest {
     private GameRoom gameRoom;
     private ClientHandler aliceHandler;
     private ClientHandler bobHandler;
-    private final List<String> sentToAlice = new ArrayList<>();
-    private final List<String> sentToBob = new ArrayList<>();
+    // written by the game timer thread too, so a thread-safe list
+    private final List<String> sentToAlice = new CopyOnWriteArrayList<>();
+    private final List<String> sentToBob = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     public void setUp() {
@@ -98,6 +99,39 @@ public class GameRoomTest {
         assertEquals("alice", parts[3]); // a 6 gives an extra turn
         assertTrue(Long.parseLong(parts[4]) > 0);
         assertEquals("0", parts[5]); // new turn, not rolled yet
+    }
+
+    @Test
+    public void testTimeoutThirdSixAnnouncesForfeit() throws InterruptedException {
+        // a fresh game with a 1 second turn timer
+        System.setProperty("game.turn.timeout.seconds", "1");
+        GameRoom fastGame;
+        try {
+            fastGame = new GameRoom(room);
+        } finally {
+            System.clearProperty("game.turn.timeout.seconds");
+        }
+        gameRoom.stop();
+        gameRoom = fastGame; // tearDown stops it
+        room.setActiveGame(fastGame);
+
+        fastGame.getDice().setFixedRoll(6);
+        fastGame.startMatch();
+        // two 6s by hand (each 6 gives an extra turn), then let the timer roll the third
+        fastGame.handleRoll(aliceHandler);
+        fastGame.handleMove(aliceHandler, "RED-0");
+        fastGame.handleRoll(aliceHandler);
+        fastGame.handleMove(aliceHandler, "RED-0");
+        sentToAlice.clear();
+
+        long deadline = System.currentTimeMillis() + 3000;
+        while (System.currentTimeMillis() < deadline
+                && sentToAlice.stream().noneMatch(m -> m.contains("Three consecutive 6s"))) {
+            Thread.sleep(50);
+        }
+
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_SYSTEM) && m.contains("Three consecutive 6s")));
+        assertEquals("bob", fastGame.getCurrentPlayer().getNickname());
     }
 
     @Test

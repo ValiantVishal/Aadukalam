@@ -163,10 +163,7 @@ public class GameRoom {
         if (roll == 6) {
             consecutiveSixes++;
             if (consecutiveSixes == 3) {
-                // Three consecutive 6s forfeits the turn
-                room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Three consecutive 6s rolled! Turn forfeited for " + current.getNickname() + ".");
-                room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
-                advanceTurn();
+                forfeitForThreeSixes(current);
                 return;
             }
         } else {
@@ -260,6 +257,13 @@ public class GameRoom {
         startTurn();
     }
 
+    // Three consecutive 6s forfeits the turn
+    private void forfeitForThreeSixes(Player current) {
+        room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Three consecutive 6s rolled! Turn forfeited for " + current.getNickname() + ".");
+        room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
+        advanceTurn();
+    }
+
     // Turn timer ran out: roll for them if needed, then play the first legal move.
     private synchronized void handleTurnTimeout() {
         if (gameOver || players.isEmpty()) {
@@ -279,7 +283,7 @@ public class GameRoom {
             if (roll == 6) {
                 consecutiveSixes++;
                 if (consecutiveSixes == 3) {
-                    advanceTurn();
+                    forfeitForThreeSixes(current); // same notice as a manual roll
                     return;
                 }
             } else {
