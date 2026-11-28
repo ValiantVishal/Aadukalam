@@ -57,8 +57,10 @@ public class MainFrame extends JFrame implements UiEventListener {
     private volatile VoiceClient.Status voiceStatus = VoiceClient.Status.OFF;
     private PushToTalk pushToTalk;
 
+    private static final String TITLE = "Ludo Rooms";
+
     public MainFrame() {
-        super("Ludo Rooms");
+        super(TITLE);
         initUI();
     }
 
@@ -83,6 +85,11 @@ public class MainFrame extends JFrame implements UiEventListener {
             @Override
             public void windowLostFocus(WindowEvent e) {
                 pushToTalk.cancel();
+            }
+
+            @Override
+            public void windowGainedFocus(WindowEvent e) {
+                setTitle(TITLE);
             }
         });
 
@@ -134,6 +141,17 @@ public class MainFrame extends JFrame implements UiEventListener {
         this.currentCard = CARD_WAITING;
         cardLayout.show(cardsPanel, CARD_WAITING);
         waitingRoomPanel.onReturned();
+    }
+
+    // it's our turn and the window is in the background: flash the taskbar and change the title
+    public void requestAttention(String message) {
+        if (isFocused()) {
+            return;
+        }
+        setTitle(message + " - " + TITLE);
+        if (Taskbar.isTaskbarSupported() && Taskbar.getTaskbar().isSupported(Taskbar.Feature.USER_ATTENTION_WINDOW)) {
+            Taskbar.getTaskbar().requestWindowUserAttention(this);
+        }
     }
 
     public String getCurrentCard() {

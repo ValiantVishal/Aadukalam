@@ -467,7 +467,9 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         if (isMe && matchActive) {
             SoundEffects.play(SoundEffects.Sound.YOUR_TURN);
+            mainFrame.requestAttention("Your turn");
         }
+        gameBoardPanel.setTurnColor(c);
         turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, localDeadlineMillis);
         dicePanel.onTurnChanged(currentTurnNick, isMe);
         playerListPanel.setTurn(currentTurnNick);
@@ -510,6 +512,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     public void onGameOver(String winnerNickname) {
         matchActive = false;
         turnIndicatorPanel.stopTimer();
+        gameBoardPanel.setTurnColor(null);
         dicePanel.onGameOver();
         gameBoardPanel.clearValidMoves();
         myTurn = false;

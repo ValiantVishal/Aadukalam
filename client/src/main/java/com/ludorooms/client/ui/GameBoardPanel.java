@@ -53,6 +53,10 @@ public class GameBoardPanel extends JPanel {
     private String hoveredPawnId = null;
     private Timer animTimer;
 
+    // whose turn it is: their yard gets a pulsing outline
+    private PlayerColor turnColor = null;
+    private final Timer pulseTimer = new Timer(50, e -> repaint());
+
     // recomputed on every paint
     private float boardOriginX;
     private float boardOriginY;
@@ -132,6 +136,16 @@ public class GameBoardPanel extends JPanel {
                 String id = color.name() + "-" + i;
                 pawns.put(id, new PawnState(id, color, i, 0));
             }
+        }
+        repaint();
+    }
+
+    public void setTurnColor(PlayerColor color) {
+        this.turnColor = color;
+        if (color != null) {
+            pulseTimer.start();
+        } else {
+            pulseTimer.stop();
         }
         repaint();
     }
@@ -310,9 +324,35 @@ public class GameBoardPanel extends JPanel {
 
         drawSafeStars(g2);
 
+        drawTurnHighlight(g2);
+
         drawPawns(g2);
 
         g2.dispose();
+    }
+
+    private void drawTurnHighlight(Graphics2D g2) {
+        if (turnColor == null) {
+            return;
+        }
+        Point yard = switch (turnColor) {
+            case RED -> new Point(0, 0);
+            case GREEN -> new Point(9, 0);
+            case YELLOW -> new Point(9, 9);
+            case BLUE -> new Point(0, 9);
+        };
+        // 0..1 and back, about once a second
+        double pulse = (Math.sin(System.currentTimeMillis() / 1000.0 * 2 * Math.PI) + 1) / 2;
+        float inset = 2f;
+        float x = boardOriginX + yard.x * cellSize + inset;
+        float y = boardOriginY + yard.y * cellSize + inset;
+        float size = 6 * cellSize - inset * 2;
+
+        g2.setStroke(new BasicStroke(3f + (float) pulse * 3f));
+        // dark outline: shows up on all four yard colors (gold vanishes on yellow)
+        Color base = UiTheme.TEXT_PRIMARY;
+        g2.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(), (int) (90 + pulse * 140)));
+        g2.draw(new RoundRectangle2D.Float(x, y, size, size, 14, 14));
     }
 
     private void drawYard(Graphics2D g2, int gridX, int gridY, PlayerColor color) {

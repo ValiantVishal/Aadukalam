@@ -68,12 +68,21 @@ public class TurnIndicatorPanel extends JPanel {
         this.currentColor = color != null ? color : PlayerColor.RED;
         colorBadge.repaint();
 
+        Color playerColor = UiTheme.colorOf(currentColor);
         if (isMe) {
-            turnPlayerLabel.setText("Your Turn! (" + currentColor.getDisplayName() + ")");
-            turnPlayerLabel.setForeground(UiTheme.PRIMARY);
+            // banner look: tinted with your color and a thick border
+            turnPlayerLabel.setText("Your turn! (" + currentColor.getDisplayName() + ")");
+            turnPlayerLabel.setForeground(playerColor.darker());
+            setBackground(tint(playerColor));
+            setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(playerColor, 3, true),
+                    BorderFactory.createEmptyBorder(18, 22, 18, 22)
+            ));
         } else {
             turnPlayerLabel.setText("Turn: " + nickname + " (" + currentColor.getDisplayName() + ")");
             turnPlayerLabel.setForeground(UiTheme.TEXT_PRIMARY);
+            setBackground(UiTheme.BG_CARD);
+            setBorder(UiTheme.createCardBorder());
         }
 
         updateCountdown();
@@ -86,7 +95,17 @@ public class TurnIndicatorPanel extends JPanel {
         if (countdownTimer != null) {
             countdownTimer.stop();
         }
+        setBackground(UiTheme.BG_CARD);
+        setBorder(UiTheme.createCardBorder());
         countdownLabel.setText("⏱️ --");
+    }
+
+    // 85% white, 15% player color
+    private static Color tint(Color c) {
+        return new Color(
+                (int) (c.getRed() * 0.15 + 255 * 0.85),
+                (int) (c.getGreen() * 0.15 + 255 * 0.85),
+                (int) (c.getBlue() * 0.15 + 255 * 0.85));
     }
 
     private void updateCountdown() {
