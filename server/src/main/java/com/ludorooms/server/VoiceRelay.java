@@ -9,10 +9,12 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
 
 /**
  * UDP voice relay. Clients send [int token][int seq][audio]; the token is secret, only its
@@ -63,15 +65,40 @@ public class VoiceRelay implements Runnable {
         }
     }
 
+    /** A new voice registration: the secret token for the client, the public id for the room. */
+    public record Registration(int token, int speakerId) {
+    }
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private final IntSupplier tokenSource;
+
     public VoiceRelay(int udpPort) {
+        this(udpPort, () -> RANDOM.nextInt(1, Integer.MAX_VALUE));
+    }
+
+    // tests pass a source that repeats itself to check collisions
+    VoiceRelay(int udpPort, IntSupplier tokenSource) {
         this.udpPort = udpPort;
+        this.tokenSource = tokenSource;
+    }
+
+    // picks a token nobody holds right now; putIfAbsent makes check-and-claim one step
+    public Registration register(ClientHandler clientHandler) {
+        int speakerId = nextSpeakerId.getAndIncrement();
+        VoiceClientInfo info = new VoiceClientInfo(speakerId, clientHandler);
+        int token;
+        do {
+            token = tokenSource.getAsInt();
+        } while (token == 0 || registeredClients.putIfAbsent(token, info) != null);
+        logger.info("Registered voice for client {} (speaker {})", clientHandler.getNickname(), speakerId);
+        return new Registration(token, speakerId);
     }
 
     public int getUdpPort() {
         return udpPort;
     }
 
-    // returns the public speaker id for VOICE_USERS
+    // registers again under a token the client already has; returns the public speaker id
     public int registerClient(int voiceToken, ClientHandler clientHandler) {
         int speakerId = nextSpeakerId.getAndIncrement();
         registeredClients.put(voiceToken, new VoiceClientInfo(speakerId, clientHandler));

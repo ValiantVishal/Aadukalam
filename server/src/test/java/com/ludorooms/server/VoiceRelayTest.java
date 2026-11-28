@@ -174,6 +174,22 @@ class VoiceRelayTest {
     }
 
     @Test
+    @DisplayName("Tokens never collide: a token already in use (or 0) is drawn again")
+    void tokensAreUnique() {
+        // not started: register() doesn't need the socket
+        int[] draws = {0, 42, 42, 42, 0, 7};
+        int[] next = {0};
+        VoiceRelay relay = new VoiceRelay(0, () -> draws[next[0]++]);
+
+        VoiceRelay.Registration a = relay.register(new DummyClientHandler("alice", localhost));
+        VoiceRelay.Registration b = relay.register(new DummyClientHandler("bob", localhost));
+
+        assertEquals(42, a.token());
+        assertEquals(7, b.token(), "42 was taken and 0 means 'no voice', so bob gets the next free one");
+        assertNotEquals(a.speakerId(), b.speakerId());
+    }
+
+    @Test
     @DisplayName("Same-host check: loopback v4 and v6 match, different IPs don't")
     void sameHostCheck() throws IOException {
         InetAddress v4 = InetAddress.getByName("127.0.0.1");

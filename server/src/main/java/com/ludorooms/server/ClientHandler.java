@@ -13,7 +13,6 @@ import java.io.Writer;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
@@ -33,7 +32,6 @@ public class ClientHandler implements Runnable {
 
     private static final Logger logger = LoggerFactory.getLogger(ClientHandler.class);
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     // a client that falls this far behind is dropped instead of holding up the room
     static final int OUTBOX_CAPACITY = 1024;
@@ -360,19 +358,22 @@ public class ClientHandler implements Runnable {
             return;
         }
 
-        if (voiceToken == 0) {
-            // random 8 digit token
-            voiceToken = 10000000 + RANDOM.nextInt(89999999);
+        VoiceRelay relay = server != null ? server.getVoiceRelay() : null;
+        if (relay == null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Voice is not available.");
+            return;
         }
 
-        int udpPort = (server != null && server.getVoiceRelay() != null) ? server.getVoiceRelay().getUdpPort() : 5001;
-
-        if (server != null && server.getVoiceRelay() != null) {
-            speakerId = server.getVoiceRelay().registerClient(voiceToken, this);
+        if (voiceToken == 0) {
+            VoiceRelay.Registration registration = relay.register(this); // unique token
+            voiceToken = registration.token();
+            speakerId = registration.speakerId();
+        } else {
+            speakerId = relay.registerClient(voiceToken, this);
         }
 
         // the token goes to this client only; the room sees the public speaker id
-        sendMessage(Protocol.CMD_VOICE_READY + Protocol.SEPARATOR + voiceToken + Protocol.SEPARATOR + udpPort);
+        sendMessage(Protocol.CMD_VOICE_READY + Protocol.SEPARATOR + voiceToken + Protocol.SEPARATOR + relay.getUdpPort());
         currentRoom.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + currentRoom.getVoiceUsersMapString(), null);
         logger.info("Client {} registered voice (speaker {})", nickname, speakerId);
     }
