@@ -8,13 +8,10 @@ import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
-import javax.swing.text.JTextComponent;
 import java.awt.*;
-import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.InputEvent;
-import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -36,8 +33,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final IconButton micButton;
     private final IconButton deafenButton;
     private final ChatView chatArea;
-    private final JTextField chatInputField;
-    private final JButton sendChatButton;
+    private final ChatInputRow chatInput;
 
     private final JLabel roomCodeLabel;
     private final JPanel spectatorBadge;
@@ -160,28 +156,8 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatArea = new ChatView(UiTheme.FONT_BODY);
         chatBox.add(chatArea.inScrollPane(), BorderLayout.CENTER);
 
-        JPanel inputRow = new JPanel(new BorderLayout(6, 0));
-        inputRow.setOpaque(false);
-
-        chatInputField = new JTextField();
-        UiTheme.styleField(chatInputField);
-        chatInputField.setPreferredSize(new Dimension(160, 38));
-        chatInputField.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_ENTER) {
-                    sendChatMessage();
-                }
-            }
-        });
-        inputRow.add(ChatView.withCounter(chatInputField), BorderLayout.CENTER);
-
-        sendChatButton = ThemedButtonUI.primary("Send");
-        sendChatButton.setPreferredSize(new Dimension(72, 38));
-        sendChatButton.addActionListener(e -> sendChatMessage());
-        inputRow.add(sendChatButton, BorderLayout.EAST);
-
-        chatBox.add(inputRow, BorderLayout.SOUTH);
+        chatInput = new ChatInputRow(mainFrame, 38, 160, 72, 6);
+        chatBox.add(chatInput, BorderLayout.SOUTH);
 
         mainContent.add(chatBox, BorderLayout.EAST);
         // about a quarter of the window, so small windows keep room for the board and cards
@@ -211,27 +187,26 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_R, 0), "roll");
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK), "rollAlways");
-        actionMap.put("roll", shortcut(() -> {
-            if (!isTyping()) {
+        actionMap.put("roll", ChatInputRow.action(() -> {
+            if (!ChatInputRow.isTyping()) {
                 diceView.requestRoll();
             }
         }));
-        actionMap.put("rollAlways", shortcut(diceView::requestRoll));
+        actionMap.put("rollAlways", ChatInputRow.action(diceView::requestRoll));
 
         for (int i = 0; i < 4; i++) {
             int pawnIndex = i;
             inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_1 + i, 0), "pawn" + i);
             inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_NUMPAD1 + i, 0), "pawn" + i);
-            actionMap.put("pawn" + i, shortcut(() -> {
-                if (!isTyping()) {
+            actionMap.put("pawn" + i, ChatInputRow.action(() -> {
+                if (!ChatInputRow.isTyping()) {
                     movePawnByNumber(pawnIndex);
                 }
             }));
         }
 
-        // Esc out of the chat box so Space and the letter shortcuts work again
-        chatInputField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "leaveChat");
-        chatInputField.getActionMap().put("leaveChat", shortcut(gameBoardPanel::requestFocusInWindow));
+        // Esc hands focus to the board so Space and the letter shortcuts work again
+        chatInput.installFocusKeys(this, gameBoardPanel::requestFocusInWindow);
         gameBoardPanel.setFocusable(true);
         // clicking the board takes focus out of the chat box
         gameBoardPanel.addMouseListener(new MouseAdapter() {
@@ -240,27 +215,6 @@ public class GamePanel extends JPanel implements UiEventListener {
                 gameBoardPanel.requestFocusInWindow();
             }
         });
-
-        // Enter (when not already typing) jumps into the chat box
-        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "focusChat");
-        actionMap.put("focusChat", shortcut(() -> {
-            if (!isTyping()) {
-                chatInputField.requestFocusInWindow();
-            }
-        }));
-    }
-
-    private static Action shortcut(Runnable runnable) {
-        return new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                runnable.run();
-            }
-        };
-    }
-
-    private boolean isTyping() {
-        return KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent;
     }
 
     // pawn number as drawn on the board (1-4) -> our pawn id, if it's a legal move right now
@@ -428,19 +382,6 @@ public class GamePanel extends JPanel implements UiEventListener {
             action = "Mic off. Hold Space to talk, or click to keep it on";
         }
         micButton.setToolTipText("<html>" + action + "<br>" + voiceStatus.getLabel() + "</html>");
-    }
-
-    private void sendChatMessage() {
-        String text = chatInputField.getText().trim();
-        if (text.isEmpty()) {
-            return;
-        }
-        String sanitized = Protocol.sanitizeText(text);
-        if (!sanitized.isEmpty()) {
-            mainFrame.send(Protocol.CMD_CHAT + Protocol.SEPARATOR + sanitized);
-        }
-        chatInputField.setText("");
-        chatInputField.requestFocusInWindow();
     }
 
 

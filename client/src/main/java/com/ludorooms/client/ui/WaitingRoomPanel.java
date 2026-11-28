@@ -8,12 +8,8 @@ import javax.swing.*;
 import javax.swing.Timer;
 import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
-import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
-import java.awt.event.ActionEvent;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,8 +41,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
     private final ChatView chatArea;
     private final ToastStrip toastStrip = new ToastStrip();
-    private final JTextField chatInputField;
-    private final JButton sendChatButton;
+    private final ChatInputRow chatInput;
 
     private String roomCode = "";
     private String hostName = "";
@@ -218,52 +213,15 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         chatArea = new ChatView(UiTheme.FONT_BODY);
         chatCard.add(chatArea.inScrollPane(), BorderLayout.CENTER);
 
-        JPanel chatInputRow = new JPanel(new BorderLayout(8, 0));
-        chatInputRow.setOpaque(false);
-
-        chatInputField = new JTextField();
-        UiTheme.styleField(chatInputField);
-        chatInputField.setPreferredSize(new Dimension(200, 42));
-        chatInputField.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_ENTER) {
-                    sendChatMessage();
-                }
-            }
-        });
-        chatInputRow.add(ChatView.withCounter(chatInputField), BorderLayout.CENTER);
-
-        sendChatButton = ThemedButtonUI.primary("Send");
-        sendChatButton.setPreferredSize(new Dimension(86, 42));
-        sendChatButton.addActionListener(e -> sendChatMessage());
-        chatInputRow.add(sendChatButton, BorderLayout.EAST);
-
-        chatCard.add(chatInputRow, BorderLayout.SOUTH);
+        chatInput = new ChatInputRow(mainFrame, 42, 200, 86, 8);
+        chatCard.add(chatInput, BorderLayout.SOUTH);
         contentPanel.add(chatCard, gbc);
 
         add(contentPanel, BorderLayout.CENTER);
 
-        // Esc out of the chat box so hold-Space push-to-talk works
-        chatInputField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "leaveChat");
-        chatInputField.getActionMap().put("leaveChat", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                memberList.requestFocusInWindow();
-            }
-        });
-        chatInputField.setToolTipText("Enter to send, Esc to leave the chat box (then hold Space to talk)");
-
-        // Enter (when not already typing) jumps into the chat box
-        getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "focusChat");
-        getActionMap().put("focusChat", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if (!(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent)) {
-                    chatInputField.requestFocusInWindow();
-                }
-            }
-        });
+        // Esc hands focus to the member list so hold-Space push-to-talk works
+        chatInput.installFocusKeys(this, memberList::requestFocusInWindow);
+        chatInput.field().setToolTipText("Enter to send, Esc to leave the chat box (then hold Space to talk)");
     }
 
     public void onEntered(String roomCode, String hostName, int capacity, List<String> members) {
@@ -416,19 +374,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         startPending = true;
         updateRoomState();
         mainFrame.send(Protocol.CMD_START_GAME);
-    }
-
-    private void sendChatMessage() {
-        String text = chatInputField.getText().trim();
-        if (text.isEmpty()) {
-            return;
-        }
-        String sanitized = Protocol.sanitizeText(text);
-        if (!sanitized.isEmpty()) {
-            mainFrame.send(Protocol.CMD_CHAT + Protocol.SEPARATOR + sanitized);
-        }
-        chatInputField.setText("");
-        chatInputField.requestFocusInWindow();
     }
 
     private void copyRoomCode() {
