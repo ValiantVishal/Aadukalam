@@ -16,71 +16,61 @@ public class LobbyChoicePanel extends JPanel {
         setLayout(new GridBagLayout());
         setBackground(UiTheme.BG_MAIN);
 
-        JPanel card = new JPanel(new GridBagLayout());
-        card.setBackground(UiTheme.BG_CARD);
-        card.setBorder(UiTheme.createCardBorder());
-        card.setPreferredSize(new Dimension(500, 420));
+        JPanel card = UiTheme.card(new JPanel(new GridBagLayout()), 28, 32);
 
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(8, 16, 8, 16);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.gridx = 0;
         gbc.gridy = 0;
+        gbc.gridwidth = 2;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        welcomeLabel = new JLabel("Welcome!", SwingConstants.CENTER);
-        welcomeLabel.setFont(UiTheme.FONT_TITLE);
-        welcomeLabel.setForeground(UiTheme.TEXT_PRIMARY);
+        gbc.insets = new Insets(0, 0, 4, 0);
+        welcomeLabel = UiTheme.label("Welcome!", UiTheme.FONT_TITLE, UiTheme.TEXT_PRIMARY);
+        welcomeLabel.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(welcomeLabel, gbc);
 
         gbc.gridy++;
-        JLabel subtitle = new JLabel("Select an option below to play with friends:", SwingConstants.CENTER);
-        subtitle.setFont(UiTheme.FONT_SUBTITLE);
-        subtitle.setForeground(UiTheme.TEXT_MUTED);
+        gbc.insets = new Insets(0, 0, 24, 0);
+        JLabel subtitle = UiTheme.label("Start a new room or join a friend's.", UiTheme.FONT_SUBTITLE, UiTheme.TEXT_MUTED);
+        subtitle.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(subtitle, gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(16, 16, 16, 16);
-        JSeparator sep = new JSeparator();
-        sep.setForeground(UiTheme.BORDER_COLOR);
-        card.add(sep, gbc);
-
-        gbc.gridy++;
-        gbc.insets = new Insets(10, 16, 10, 16);
-        JButton createButton = new JButton("Create Private Room");
-        createButton.setFont(UiTheme.FONT_HEADER);
-        createButton.setBackground(UiTheme.PRIMARY);
-        createButton.setForeground(Color.WHITE);
-        createButton.setFocusPainted(false);
-        createButton.setPreferredSize(new Dimension(420, 50));
-        createButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        gbc.gridwidth = 1;
+        gbc.fill = GridBagConstraints.BOTH;
+        gbc.insets = new Insets(0, 0, 0, 8);
+        JButton createButton = tile(ThemedButtonUI.primary(""), "Create Room", "Get a code to share");
         createButton.addActionListener(e -> mainFrame.showCard(MainFrame.CARD_CREATE));
         card.add(createButton, gbc);
 
-        gbc.gridy++;
-        JButton joinButton = new JButton("Join Existing Room");
-        joinButton.setFont(UiTheme.FONT_HEADER);
-        joinButton.setBackground(UiTheme.SUCCESS);
-        joinButton.setForeground(Color.WHITE);
-        joinButton.setFocusPainted(false);
-        joinButton.setPreferredSize(new Dimension(420, 50));
-        joinButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        gbc.gridx = 1;
+        gbc.insets = new Insets(0, 8, 0, 0);
+        JButton joinButton = tile(ThemedButtonUI.success(""), "Join Room", "Enter a friend's code");
         joinButton.addActionListener(e -> mainFrame.showCard(MainFrame.CARD_JOIN));
         card.add(joinButton, gbc);
 
+        gbc.gridx = 0;
         gbc.gridy++;
-        gbc.insets = new Insets(18, 16, 8, 16);
-        JButton disconnectButton = new JButton("Disconnect & Return to Home");
-        disconnectButton.setFont(UiTheme.FONT_BODY);
-        disconnectButton.setBackground(Color.WHITE);
-        disconnectButton.setForeground(UiTheme.DANGER);
-        disconnectButton.setFocusPainted(false);
-        disconnectButton.setBorder(BorderFactory.createLineBorder(UiTheme.DANGER, 1, true));
-        disconnectButton.setPreferredSize(new Dimension(420, 38));
-        disconnectButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        gbc.gridwidth = 2;
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.anchor = GridBagConstraints.CENTER;
+        gbc.insets = new Insets(22, 0, 0, 0);
+        JButton disconnectButton = ThemedButtonUI.link("Disconnect");
         disconnectButton.addActionListener(e -> mainFrame.disconnect());
         card.add(disconnectButton, gbc);
 
         add(card);
+    }
+
+    // big two-line button: title and a short description
+    private static JButton tile(JButton button, String title, String description) {
+        button.setText("<html><div style='text-align:center'>"
+                + "<div style='font-size:15pt; font-weight:bold'>" + title + "</div>"
+                + "<div style='font-size:11pt; font-weight:normal; margin-top:6px'>" + description + "</div>"
+                + "</div></html>");
+        button.setForeground(UiTheme.TEXT_ON_FILL); // HTML text uses the foreground color
+        button.setPreferredSize(new Dimension(210, 120));
+        return button;
     }
 
     public void onEntered(String nickname) {
