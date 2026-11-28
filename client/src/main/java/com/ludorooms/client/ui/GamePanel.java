@@ -11,6 +11,8 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
@@ -39,6 +41,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private final JLabel roomCodeLabel;
     private final JPanel spectatorBadge;
+    private final JPanel voiceBar;
     private final JButton leaveButton;
     private final JToggleButton soundToggleButton;
 
@@ -47,6 +50,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private boolean myTurn = false;
     private GameOverDialog gameOverDialog;
     private boolean matchActive = false;
+    private static final int CHAT_MIN_HEIGHT = 120; // about four lines plus the input row
     private List<String> lastValidMoves = new ArrayList<>();
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
     private String lastRoller = "";
@@ -133,7 +137,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         sidebar.add(playerListPanel, sc);
 
         sc.gridy++;
-        JPanel voiceBar = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
+        voiceBar = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
         JPanel voiceButtons = new JPanel(new GridLayout(1, 2, 6, 0));
         voiceButtons.setOpaque(false);
 
@@ -157,8 +161,8 @@ public class GamePanel extends JPanel implements UiEventListener {
         sc.insets = new Insets(0, 0, 0, 0);
         JPanel chatBox = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
         // modest preferred height so all cards fit; weighty then gives the chat what's left
-        chatBox.setMinimumSize(new Dimension(200, 110));
-        chatBox.setPreferredSize(new Dimension(300, 140));
+        chatBox.setMinimumSize(new Dimension(200, CHAT_MIN_HEIGHT));
+        chatBox.setPreferredSize(new Dimension(300, CHAT_MIN_HEIGHT));
 
         chatArea = new ChatView(UiTheme.FONT_BODY);
         chatBox.add(chatArea.inScrollPane(), BorderLayout.CENTER);
@@ -187,6 +191,14 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatBox.add(inputRow, BorderLayout.SOUTH);
         sidebar.add(chatBox, sc);
 
+        // fit as many player rows as the height allows (2 to 4) and give the chat the rest
+        sidebar.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                fitSidebar(sidebar.getHeight());
+            }
+        });
+
         mainContent.add(sidebar, BorderLayout.EAST);
         add(mainContent, BorderLayout.CENTER);
 
@@ -196,6 +208,17 @@ public class GamePanel extends JPanel implements UiEventListener {
         add(shortcutsLabel, BorderLayout.SOUTH);
 
         installShortcuts();
+    }
+
+    private void fitSidebar(int height) {
+        int gaps = 4 * 10;
+        int fixed = turnIndicatorPanel.getPreferredSize().height + dicePanel.getPreferredSize().height
+                + voiceBar.getPreferredSize().height + gaps;
+        int rows = 4;
+        while (rows > 2 && fixed + PlayerListPanel.heightForRows(rows) + CHAT_MIN_HEIGHT > height) {
+            rows--;
+        }
+        playerListPanel.setVisibleRows(rows);
     }
 
     private void installShortcuts() {

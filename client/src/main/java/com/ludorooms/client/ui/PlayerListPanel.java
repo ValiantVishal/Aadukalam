@@ -70,9 +70,21 @@ public class PlayerListPanel extends JPanel {
         UiTheme.styleScroll(scrollPane);
         add(scrollPane, BorderLayout.CENTER);
 
-        // room for 4 rows so the list never gets squeezed out by the chat
-        setMinimumSize(new Dimension(200, 4 * ROW_HEIGHT + 60));
-        setPreferredSize(new Dimension(300, 4 * ROW_HEIGHT + 60));
+        setVisibleRows(4);
+    }
+
+    // GamePanel lowers this in small windows (the list scrolls) so the chat keeps a few lines
+    public void setVisibleRows(int rows) {
+        Dimension size = new Dimension(200, rows * ROW_HEIGHT + 60);
+        if (!size.equals(getPreferredSize())) {
+            setMinimumSize(size);
+            setPreferredSize(size);
+            revalidate();
+        }
+    }
+
+    public static int heightForRows(int rows) {
+        return rows * ROW_HEIGHT + 60;
     }
 
     private void maybeShowMuteMenu(MouseEvent e) {
