@@ -3,7 +3,6 @@ package com.ludorooms.client.ui;
 import com.ludorooms.shared.Protocol;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
@@ -12,6 +11,8 @@ import java.awt.geom.RoundRectangle2D;
  * Dice face and the Roll button.
  */
 public class DicePanel extends JPanel {
+
+    private static final int DIE_SIZE = 64;
 
     private final MainFrame mainFrame;
     private final JButton rollButton;
@@ -25,65 +26,49 @@ public class DicePanel extends JPanel {
 
     public DicePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
-        setLayout(new BorderLayout(8, 8));
-        setBackground(UiTheme.BG_CARD);
-        setBorder(UiTheme.createCardBorder());
+        setLayout(new BorderLayout(16, 0));
+        UiTheme.card(this, 10, 16);
 
-        statusLabel = new JLabel("Waiting for match...", SwingConstants.CENTER);
-        statusLabel.setFont(UiTheme.FONT_BODY_BOLD);
-        statusLabel.setForeground(UiTheme.TEXT_MUTED);
-        add(statusLabel, BorderLayout.NORTH);
-
-        JPanel centerBox = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 8));
-        centerBox.setOpaque(false);
-
+        // die on the left, status and button on the right: keeps the card short
         diceFacePanel = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int x = (getWidth() - DIE_SIZE) / 2;
+                int y = (getHeight() - DIE_SIZE) / 2;
 
-                int size = 64;
-                int x = (getWidth() - size) / 2;
-                int y = (getHeight() - size) / 2;
-
-                g2.setColor(new Color(0, 0, 0, 30));
-                g2.fill(new RoundRectangle2D.Float(x + 2, y + 3, size, size, 14, 14));
-
-                g2.setColor(new Color(255, 255, 255));
-                g2.fill(new RoundRectangle2D.Float(x, y, size, size, 14, 14));
-
-                g2.setColor(new Color(203, 213, 225));
-                g2.setStroke(new BasicStroke(2.0f));
-                g2.draw(new RoundRectangle2D.Float(x, y, size, size, 14, 14));
-
-                drawPips(g2, x, y, size, currentDiceValue);
-
+                g2.setColor(new Color(0, 0, 0, 70));
+                g2.fill(new RoundRectangle2D.Float(x + 1, y + 4, DIE_SIZE, DIE_SIZE, 16, 16));
+                g2.setColor(UiTheme.DIE_FACE);
+                g2.fill(new RoundRectangle2D.Float(x, y, DIE_SIZE, DIE_SIZE, 16, 16));
+                drawPips(g2, x, y, DIE_SIZE, currentDiceValue);
                 g2.dispose();
             }
         };
-        diceFacePanel.setPreferredSize(new Dimension(74, 74));
+        diceFacePanel.setPreferredSize(new Dimension(DIE_SIZE + 8, DIE_SIZE + 8));
         diceFacePanel.setOpaque(false);
-        centerBox.add(diceFacePanel);
+        add(diceFacePanel, BorderLayout.WEST);
 
-        add(centerBox, BorderLayout.CENTER);
+        JPanel right = new JPanel(new BorderLayout(0, 10));
+        right.setOpaque(false);
 
-        rollButton = new JButton("Roll Dice");
+        statusLabel = UiTheme.label("Waiting for match...", UiTheme.FONT_BODY_BOLD, UiTheme.TEXT_MUTED);
+        right.add(statusLabel, BorderLayout.NORTH);
+
+        rollButton = ThemedButtonUI.primary("Roll Dice");
         rollButton.setFont(UiTheme.FONT_HEADER);
-        rollButton.setBackground(UiTheme.PRIMARY);
-        rollButton.setForeground(Color.WHITE);
-        rollButton.setFocusPainted(false);
-        rollButton.setPreferredSize(new Dimension(200, 42));
-        rollButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        rollButton.setPreferredSize(new Dimension(180, 42));
         rollButton.setEnabled(false);
         rollButton.setToolTipText("Shortcut: R");
         rollButton.addActionListener(e -> onRollClicked());
+        right.add(rollButton, BorderLayout.SOUTH);
 
-        JPanel buttonWrapper = new JPanel(new BorderLayout());
-        buttonWrapper.setOpaque(false);
-        buttonWrapper.add(rollButton, BorderLayout.CENTER);
-        add(buttonWrapper, BorderLayout.SOUTH);
+        add(right, BorderLayout.CENTER);
+
+        // keep the die visible even when the sidebar runs short of space (or Roll is hidden)
+        diceFacePanel.setMinimumSize(diceFacePanel.getPreferredSize());
+        setMinimumSize(new Dimension(200, DIE_SIZE + 8 + 20));
     }
 
     // keyboard shortcut; same rules as the button
@@ -101,7 +86,7 @@ public class DicePanel extends JPanel {
         rollButton.setEnabled(false);
         hasRolled = true;
         awaitingRoll = true;
-        statusLabel.setText("Rolling...");
+        setStatus("Rolling...", UiTheme.TEXT_MUTED);
         mainFrame.send(Protocol.CMD_ROLL_DICE);
     }
 
@@ -111,12 +96,10 @@ public class DicePanel extends JPanel {
         this.awaitingRoll = false;
 
         if (isMe) {
-            statusLabel.setText("Your turn! Roll the dice.");
-            statusLabel.setForeground(UiTheme.PRIMARY);
+            setStatus("Your turn! Roll the dice.", UiTheme.PRIMARY);
             rollButton.setEnabled(true);
         } else {
-            statusLabel.setText(currentTurnNick + "'s turn...");
-            statusLabel.setForeground(UiTheme.TEXT_MUTED);
+            setStatus(currentTurnNick + "'s turn...", UiTheme.TEXT_MUTED);
             rollButton.setEnabled(false);
         }
     }
@@ -130,12 +113,12 @@ public class DicePanel extends JPanel {
             hasRolled = true;
             rollButton.setEnabled(false);
             if (value == 6) {
-                statusLabel.setText("You rolled a 6! Select a pawn.");
+                setStatus("You rolled a 6! Pick a pawn.", UiTheme.PRIMARY);
             } else {
-                statusLabel.setText("You rolled a " + value + ".");
+                setStatus("You rolled a " + value + ".", UiTheme.TEXT_PRIMARY);
             }
         } else {
-            statusLabel.setText(rollerNick + " rolled a " + value);
+            setStatus(rollerNick + " rolled a " + value, UiTheme.TEXT_MUTED);
         }
     }
 
@@ -143,8 +126,7 @@ public class DicePanel extends JPanel {
     public void setSpectating(boolean spectating) {
         rollButton.setVisible(!spectating);
         if (spectating) {
-            statusLabel.setText("You're watching this match.");
-            statusLabel.setForeground(UiTheme.TEXT_MUTED);
+            setStatus("You're watching this match.", UiTheme.TEXT_MUTED);
         }
     }
 
@@ -152,8 +134,7 @@ public class DicePanel extends JPanel {
         isMyTurn = false;
         awaitingRoll = false;
         rollButton.setEnabled(false);
-        statusLabel.setText("Game over");
-        statusLabel.setForeground(UiTheme.TEXT_MUTED);
+        setStatus("Game over", UiTheme.TEXT_MUTED);
     }
 
     // server rejected our roll: let the player try again
@@ -162,13 +143,17 @@ public class DicePanel extends JPanel {
             awaitingRoll = false;
             hasRolled = false;
             rollButton.setEnabled(true);
-            statusLabel.setText("Roll didn't go through. Try again.");
-            statusLabel.setForeground(UiTheme.DANGER);
+            setStatus("Roll didn't go through. Try again.", UiTheme.DANGER);
         }
     }
 
+    private void setStatus(String text, Color color) {
+        statusLabel.setText(UiTheme.wrap(text, 170));
+        statusLabel.setForeground(color);
+    }
+
     private void drawPips(Graphics2D g2, int x, int y, int size, int val) {
-        g2.setColor(new Color(15, 23, 42));
+        g2.setColor(UiTheme.DIE_PIP);
         float pipRadius = size * 0.085f;
         float d = pipRadius * 2;
 

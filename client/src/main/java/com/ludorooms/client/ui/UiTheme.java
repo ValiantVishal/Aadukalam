@@ -56,6 +56,16 @@ public final class UiTheme {
     public static final Color PLAYER_YELLOW = new Color(0xE8B931);
     public static final Color PLAYER_BLUE = new Color(0x4C8DF6);
 
+    // board and dice (light surfaces inside the dark UI)
+    public static final Color BOARD_FRAME = new Color(0x16213A);
+    public static final Color BOARD_CELL = new Color(0xE6EBF2);
+    public static final Color BOARD_GRID = new Color(0xB6C1D0);
+    public static final Color BOARD_YARD_INNER = new Color(0xF4F6FA);
+    public static final Color BOARD_STAR = new Color(0xC97A08);
+    public static final Color DIE_FACE = new Color(0xF8FAFC);
+    public static final Color DIE_PIP = new Color(0x0F172A);
+    public static final Color MOVE_RING = new Color(0xFBBF24);
+
     public static final Font FONT_TITLE = new Font("Segoe UI", Font.BOLD, 26);
     public static final Font FONT_SUBTITLE = new Font("Segoe UI", Font.PLAIN, 14);
     public static final Font FONT_HEADER = new Font("Segoe UI", Font.BOLD, 16);

@@ -4,86 +4,78 @@ import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
 import javax.swing.Timer;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 
 /**
- * Whose turn it is, and a countdown to the server's turn deadline.
+ * Whose turn it is, and a countdown to the turn deadline. On your own turn the card
+ * is tinted with your color and gets a colored outline.
  */
 public class TurnIndicatorPanel extends JPanel {
 
     private final JLabel turnPlayerLabel;
+    private final JLabel subLabel;
     private final JLabel countdownLabel;
-    private final JPanel colorBadge;
+    private final JPanel colorBar;
     private Timer countdownTimer;
     private long turnDeadline = 0;
-    private PlayerColor currentColor = PlayerColor.RED;
+    private PlayerColor currentColor = null;
 
     public TurnIndicatorPanel() {
-        setLayout(new BorderLayout(10, 8));
-        setBackground(UiTheme.BG_CARD);
-        setBorder(UiTheme.createCardBorder());
+        setLayout(new BorderLayout(14, 0));
+        UiTheme.card(this, 10, 16);
 
-        JPanel topRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        topRow.setOpaque(false);
-
-        colorBadge = new JPanel() {
+        // vertical bar in the current player's color
+        colorBar = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                Color c = UiTheme.colorOf(currentColor);
-                g2.setColor(c);
+                g2.setColor(currentColor != null ? UiTheme.colorOf(currentColor) : UiTheme.BORDER_STRONG);
                 g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 6, 6));
                 g2.dispose();
             }
         };
-        colorBadge.setPreferredSize(new Dimension(16, 16));
-        colorBadge.setOpaque(false);
-        topRow.add(colorBadge);
+        colorBar.setOpaque(false);
+        colorBar.setPreferredSize(new Dimension(6, 40));
+        add(colorBar, BorderLayout.WEST);
 
-        turnPlayerLabel = new JLabel("Turn: Waiting...");
-        turnPlayerLabel.setFont(UiTheme.FONT_HEADER);
-        turnPlayerLabel.setForeground(UiTheme.TEXT_PRIMARY);
-        topRow.add(turnPlayerLabel);
+        JPanel text = new JPanel(new BorderLayout(0, 2));
+        text.setOpaque(false);
+        turnPlayerLabel = UiTheme.label("Waiting for match...", UiTheme.FONT_TITLE.deriveFont(20f), UiTheme.TEXT_PRIMARY);
+        text.add(turnPlayerLabel, BorderLayout.CENTER);
+        subLabel = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+        text.add(subLabel, BorderLayout.SOUTH);
+        add(text, BorderLayout.CENTER);
 
-        add(topRow, BorderLayout.WEST);
-
-        countdownLabel = new JLabel("20s", SwingConstants.RIGHT);
-        countdownLabel.setFont(UiTheme.FONT_BODY_BOLD);
-        countdownLabel.setForeground(UiTheme.PRIMARY);
+        countdownLabel = UiTheme.label("--", UiTheme.FONT_TITLE.deriveFont(22f), UiTheme.TEXT_MUTED);
+        countdownLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+        countdownLabel.setToolTipText("Time left this turn");
         add(countdownLabel, BorderLayout.EAST);
 
-        initTimer();
-    }
-
-    private void initTimer() {
         countdownTimer = new Timer(100, e -> updateCountdown());
+        setMinimumSize(new Dimension(200, 66));
     }
 
     public void setTurn(String nickname, PlayerColor color, boolean isMe, long localDeadlineMillis) {
         this.turnDeadline = localDeadlineMillis;
-        this.currentColor = color != null ? color : PlayerColor.RED;
-        colorBadge.repaint();
+        this.currentColor = color;
+        colorBar.repaint();
 
-        Color playerColor = UiTheme.colorOf(currentColor);
+        String colorName = color != null ? color.getDisplayName() : "";
         if (isMe) {
-            // banner look: tinted with your color and a thick border
-            turnPlayerLabel.setText("Your turn! (" + currentColor.getDisplayName() + ")");
-            turnPlayerLabel.setForeground(playerColor.darker());
-            setBackground(tint(playerColor));
-            setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(playerColor, 3, true),
-                    BorderFactory.createEmptyBorder(18, 22, 18, 22)
-            ));
+            turnPlayerLabel.setText("Your turn!");
+            subLabel.setText("You're " + colorName + ". Roll the dice.");
+            Color playerColor = UiTheme.colorOf(color != null ? color : PlayerColor.RED);
+            setBackground(ThemedButtonUI.mix(UiTheme.BG_CARD, playerColor, 0.18));
+            setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(10, 16, 10, 16), playerColor));
         } else {
-            turnPlayerLabel.setText("Turn: " + nickname + " (" + currentColor.getDisplayName() + ")");
-            turnPlayerLabel.setForeground(UiTheme.TEXT_PRIMARY);
+            turnPlayerLabel.setText(nickname + "'s turn");
+            subLabel.setText(colorName);
             setBackground(UiTheme.BG_CARD);
-            setBorder(UiTheme.createCardBorder());
+            setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(10, 16, 10, 16)));
         }
+        repaint();
 
         updateCountdown();
         if (!countdownTimer.isRunning()) {
@@ -96,16 +88,10 @@ public class TurnIndicatorPanel extends JPanel {
             countdownTimer.stop();
         }
         setBackground(UiTheme.BG_CARD);
-        setBorder(UiTheme.createCardBorder());
+        setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(10, 16, 10, 16)));
         countdownLabel.setText("--");
-    }
-
-    // 85% white, 15% player color
-    private static Color tint(Color c) {
-        return new Color(
-                (int) (c.getRed() * 0.15 + 255 * 0.85),
-                (int) (c.getGreen() * 0.15 + 255 * 0.85),
-                (int) (c.getBlue() * 0.15 + 255 * 0.85));
+        countdownLabel.setForeground(UiTheme.TEXT_MUTED);
+        repaint();
     }
 
     private void updateCountdown() {
@@ -113,12 +99,7 @@ public class TurnIndicatorPanel extends JPanel {
         int remainingSec = (int) Math.max(0, Math.ceil(remainingMs / 1000.0));
 
         countdownLabel.setText(remainingSec + "s");
-
-        if (remainingSec <= 5) {
-            countdownLabel.setForeground(UiTheme.DANGER);
-        } else {
-            countdownLabel.setForeground(UiTheme.PRIMARY);
-        }
+        countdownLabel.setForeground(remainingSec <= 5 ? UiTheme.DANGER : UiTheme.TEXT_PRIMARY);
 
         if (remainingMs <= 0) {
             countdownTimer.stop();

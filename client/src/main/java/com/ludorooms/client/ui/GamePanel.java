@@ -33,12 +33,12 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final JToggleButton micToggleButton;
     private final JToggleButton deafenToggleButton;
     private final JLabel voiceStatusLabel;
-    private final JTextArea chatArea;
+    private final ChatView chatArea;
     private final JTextField chatInputField;
     private final JButton sendChatButton;
 
     private final JLabel roomCodeLabel;
-    private final JLabel spectatorBadge;
+    private final JPanel spectatorBadge;
     private final JButton leaveButton;
     private final JToggleButton soundToggleButton;
 
@@ -52,62 +52,47 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     public GamePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
-        setLayout(new BorderLayout(10, 10));
+        setLayout(new BorderLayout(UiTheme.GAP, UiTheme.GAP));
         setBackground(UiTheme.BG_MAIN);
-        setBorder(new EmptyBorder(10, 12, 10, 12));
+        setBorder(new EmptyBorder(12, 14, 8, 14));
 
-        JPanel headerPanel = new JPanel(new BorderLayout());
-        headerPanel.setBackground(UiTheme.BG_CARD);
-        headerPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1, true),
-                new EmptyBorder(8, 16, 8, 16)
-        ));
+        // slim header: room code, spectator badge, sound + leave
+        JPanel headerPanel = UiTheme.card(new JPanel(new BorderLayout()), 8, 16);
 
         JPanel leftHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         leftHeader.setOpaque(false);
-
-        JLabel titleLabel = new JLabel("Ludo Match");
-        titleLabel.setFont(UiTheme.FONT_HEADER);
-        titleLabel.setForeground(UiTheme.TEXT_PRIMARY);
-        leftHeader.add(titleLabel);
-
-        roomCodeLabel = new JLabel("Room: ------");
-        roomCodeLabel.setFont(UiTheme.FONT_BODY_BOLD);
-        roomCodeLabel.setForeground(UiTheme.PRIMARY);
+        leftHeader.add(UiTheme.label("ROOM", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED));
+        roomCodeLabel = UiTheme.label("------", UiTheme.FONT_CODE.deriveFont(20f), UiTheme.PRIMARY);
         leftHeader.add(roomCodeLabel);
 
-        spectatorBadge = new JLabel("SPECTATING", Icons.eye(UiTheme.GOLD), SwingConstants.LEFT);
-        spectatorBadge.setFont(UiTheme.FONT_SMALL.deriveFont(Font.BOLD));
-        spectatorBadge.setForeground(UiTheme.GOLD);
-        spectatorBadge.setIconTextGap(6);
-        spectatorBadge.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiTheme.GOLD, 1, true),
-                new EmptyBorder(2, 8, 2, 8)
-        ));
+        // gold pill; the label sits inside a panel because a card border paints over a label's own text
+        JLabel spectatorText = new JLabel("SPECTATING", Icons.eye(UiTheme.GOLD), SwingConstants.LEFT);
+        spectatorText.setFont(UiTheme.FONT_SMALL_BOLD);
+        spectatorText.setForeground(UiTheme.GOLD);
+        spectatorText.setIconTextGap(6);
+        spectatorBadge = new JPanel(new BorderLayout());
+        spectatorBadge.setOpaque(false);
+        spectatorBadge.setBackground(UiTheme.BG_CARD);
+        spectatorBadge.setBorder(new CardBorder(12, new Insets(3, 10, 3, 10), UiTheme.GOLD));
+        spectatorBadge.add(spectatorText, BorderLayout.CENTER);
         spectatorBadge.setToolTipText("You're not playing in this match. You'll be able to play in the next one.");
         spectatorBadge.setVisible(false);
         leftHeader.add(spectatorBadge);
 
-        headerPanel.add(leftHeader, BorderLayout.WEST);
+        JPanel leftWrap = new JPanel(new GridBagLayout()); // vertically centred
+        leftWrap.setOpaque(false);
+        leftWrap.add(leftHeader);
+        headerPanel.add(leftWrap, BorderLayout.WEST);
 
-        leaveButton = new JButton("Leave Game");
-        leaveButton.setFont(UiTheme.FONT_BODY_BOLD);
-        leaveButton.setBackground(Color.WHITE);
-        leaveButton.setForeground(UiTheme.DANGER);
-        leaveButton.setBorder(BorderFactory.createLineBorder(UiTheme.DANGER, 1, true));
-        leaveButton.setFocusPainted(false);
-        leaveButton.setPreferredSize(new Dimension(130, 32));
-        leaveButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        leaveButton.addActionListener(e -> leaveGame());
-        soundToggleButton = new JToggleButton();
-        soundToggleButton.setFont(UiTheme.FONT_BODY);
-        soundToggleButton.setFocusPainted(false);
-        soundToggleButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        soundToggleButton = ThemedButtonUI.toggle("Sound: ON", ThemedButtonUI.Variant.SECONDARY);
         soundToggleButton.setToolTipText("Game sounds (dice, turns, captures)");
         soundToggleButton.addActionListener(e -> mainFrame.setSoundOn(soundToggleButton.isSelected()));
         applySoundState(mainFrame.isSoundOn());
 
-        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        leaveButton = ThemedButtonUI.danger("Leave Game");
+        leaveButton.addActionListener(e -> leaveGame());
+
+        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightHeader.setOpaque(false);
         rightHeader.add(soundToggleButton);
         rightHeader.add(leaveButton);
@@ -115,96 +100,72 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         add(headerPanel, BorderLayout.NORTH);
 
-        JPanel mainContent = new JPanel(new BorderLayout(10, 0));
+        JPanel mainContent = new JPanel(new BorderLayout(UiTheme.GAP, 0));
         mainContent.setOpaque(false);
 
         gameBoardPanel = new GameBoardPanel();
         gameBoardPanel.setOnPawnClickListener(this::handlePawnClicked);
         mainContent.add(gameBoardPanel, BorderLayout.CENTER);
 
-        // sidebar: turn, dice, players, voice, chat
-        JPanel sidebar = new JPanel(new BorderLayout(0, 8));
+        // sidebar, top to bottom: turn, dice, players, voice, chat (chat takes what's left)
+        JPanel sidebar = new JPanel(new GridBagLayout());
         sidebar.setOpaque(false);
-        sidebar.setPreferredSize(new Dimension(320, 600));
-
-        JPanel topSidebar = new JPanel(new BorderLayout(0, 8));
-        topSidebar.setOpaque(false);
+        sidebar.setPreferredSize(new Dimension(330, 600));
+        GridBagConstraints sc = new GridBagConstraints();
+        sc.gridx = 0;
+        sc.gridy = 0;
+        sc.weightx = 1;
+        sc.fill = GridBagConstraints.BOTH;
+        sc.insets = new Insets(0, 0, 10, 0);
 
         turnIndicatorPanel = new TurnIndicatorPanel();
-        topSidebar.add(turnIndicatorPanel, BorderLayout.NORTH);
+        sidebar.add(turnIndicatorPanel, sc);
 
+        sc.gridy++;
         dicePanel = new DicePanel(mainFrame);
-        topSidebar.add(dicePanel, BorderLayout.SOUTH);
+        sidebar.add(dicePanel, sc);
 
-        sidebar.add(topSidebar, BorderLayout.NORTH);
-
+        sc.gridy++;
         playerListPanel = new PlayerListPanel(mainFrame);
-        sidebar.add(playerListPanel, BorderLayout.CENTER);
+        sidebar.add(playerListPanel, sc);
 
-        JPanel bottomSidebar = new JPanel(new BorderLayout(0, 6));
-        bottomSidebar.setOpaque(false);
-        bottomSidebar.setPreferredSize(new Dimension(320, 260));
-
-        JPanel voiceBar = new JPanel(new BorderLayout(6, 4));
-        voiceBar.setBackground(UiTheme.BG_CARD);
-        voiceBar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1, true),
-                new EmptyBorder(6, 8, 6, 8)
-        ));
-
+        sc.gridy++;
+        JPanel voiceBar = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
         JPanel voiceButtons = new JPanel(new GridLayout(1, 2, 6, 0));
         voiceButtons.setOpaque(false);
 
-        micToggleButton = new JToggleButton("Mic: OFF");
-        micToggleButton.setFont(UiTheme.FONT_SMALL);
-        micToggleButton.setBackground(Color.WHITE);
-        micToggleButton.setForeground(UiTheme.TEXT_MUTED);
-        micToggleButton.setFocusPainted(false);
-        micToggleButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        micToggleButton = ThemedButtonUI.toggle("Mic: OFF", ThemedButtonUI.Variant.SUCCESS);
         micToggleButton.addActionListener(e -> toggleMic());
         voiceButtons.add(micToggleButton);
 
-        deafenToggleButton = new JToggleButton("Deafen: OFF");
-        deafenToggleButton.setFont(UiTheme.FONT_SMALL);
-        deafenToggleButton.setBackground(Color.WHITE);
-        deafenToggleButton.setForeground(UiTheme.TEXT_MUTED);
-        deafenToggleButton.setFocusPainted(false);
-        deafenToggleButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        deafenToggleButton = ThemedButtonUI.toggle("Deafen: OFF", ThemedButtonUI.Variant.DANGER_SOLID);
         deafenToggleButton.addActionListener(e -> toggleDeafen());
         voiceButtons.add(deafenToggleButton);
+        voiceBar.add(voiceButtons, BorderLayout.CENTER);
 
-        voiceBar.add(voiceButtons, BorderLayout.NORTH);
-
-        voiceStatusLabel = new JLabel("Voice off", SwingConstants.CENTER);
-        voiceStatusLabel.setFont(UiTheme.FONT_SMALL);
-        voiceStatusLabel.setForeground(UiTheme.SUCCESS);
+        voiceStatusLabel = UiTheme.label("Voice off", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+        voiceStatusLabel.setIconTextGap(8);
         voiceBar.add(voiceStatusLabel, BorderLayout.SOUTH);
+        voiceBar.setMinimumSize(new Dimension(200, 78));
+        sidebar.add(voiceBar, sc);
 
-        bottomSidebar.add(voiceBar, BorderLayout.NORTH);
+        sc.gridy++;
+        sc.weighty = 1;
+        sc.insets = new Insets(0, 0, 0, 0);
+        JPanel chatBox = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
+        // modest preferred height so all cards fit; weighty then gives the chat what's left
+        chatBox.setMinimumSize(new Dimension(200, 110));
+        chatBox.setPreferredSize(new Dimension(300, 140));
 
-        JPanel chatBox = new JPanel(new BorderLayout(0, 4));
-        chatBox.setBackground(UiTheme.BG_CARD);
-        chatBox.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1, true),
-                new EmptyBorder(6, 8, 6, 8)
-        ));
+        chatArea = new ChatView(UiTheme.FONT_BODY);
+        chatBox.add(chatArea.inScrollPane(), BorderLayout.CENTER);
 
-        chatArea = new JTextArea();
-        chatArea.setEditable(false);
-        chatArea.setFont(UiTheme.FONT_SMALL);
-        chatArea.setLineWrap(true);
-        chatArea.setWrapStyleWord(true);
-
-        JScrollPane chatScroll = new JScrollPane(chatArea);
-        chatScroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
-        chatBox.add(chatScroll, BorderLayout.CENTER);
-
-        JPanel inputRow = new JPanel(new BorderLayout(4, 0));
+        JPanel inputRow = new JPanel(new BorderLayout(6, 0));
         inputRow.setOpaque(false);
 
         chatInputField = new JTextField();
-        chatInputField.setFont(UiTheme.FONT_SMALL);
-        chatInputField.setPreferredSize(new Dimension(160, 28));
+        UiTheme.styleField(chatInputField);
+        chatInputField.setPreferredSize(new Dimension(160, 38));
         chatInputField.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
@@ -215,27 +176,20 @@ public class GamePanel extends JPanel implements UiEventListener {
         });
         inputRow.add(chatInputField, BorderLayout.CENTER);
 
-        sendChatButton = new JButton("Send");
-        sendChatButton.setFont(UiTheme.FONT_SMALL);
-        sendChatButton.setBackground(UiTheme.PRIMARY);
-        sendChatButton.setForeground(Color.WHITE);
-        sendChatButton.setFocusPainted(false);
-        sendChatButton.setPreferredSize(new Dimension(65, 28));
-        sendChatButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        sendChatButton = ThemedButtonUI.primary("Send");
+        sendChatButton.setPreferredSize(new Dimension(72, 38));
         sendChatButton.addActionListener(e -> sendChatMessage());
         inputRow.add(sendChatButton, BorderLayout.EAST);
 
         chatBox.add(inputRow, BorderLayout.SOUTH);
-        bottomSidebar.add(chatBox, BorderLayout.CENTER);
-
-        sidebar.add(bottomSidebar, BorderLayout.SOUTH);
+        sidebar.add(chatBox, sc);
 
         mainContent.add(sidebar, BorderLayout.EAST);
         add(mainContent, BorderLayout.CENTER);
 
-        JLabel shortcutsLabel = new JLabel("Hold Space: talk    R: roll    1-4: move pawn    Esc: leave chat box", SwingConstants.CENTER);
-        shortcutsLabel.setFont(UiTheme.FONT_SMALL);
-        shortcutsLabel.setForeground(UiTheme.TEXT_MUTED);
+        JLabel shortcutsLabel = UiTheme.label("Hold Space: talk     R: roll     1-4: move pawn     Esc: leave chat box",
+                UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+        shortcutsLabel.setHorizontalAlignment(SwingConstants.CENTER);
         add(shortcutsLabel, BorderLayout.SOUTH);
 
         installShortcuts();
@@ -329,8 +283,8 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
 
         matchActive = true;
-        roomCodeLabel.setText("Room: " + (mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------"));
-        chatArea.setText("");
+        roomCodeLabel.setText(mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------");
+        chatArea.clear();
 
         gameBoardPanel.setupGame(assignments);
         playerListPanel.setupPlayers(assignments);
@@ -374,14 +328,8 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void leaveGame() {
-        int confirm = JOptionPane.showConfirmDialog(
-                this,
-                "Are you sure you want to leave the active match?",
-                "Leave Match",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE
-        );
-        if (confirm == JOptionPane.YES_OPTION) {
+        if (ConfirmDialog.ask(this, "Leave the match?",
+                "You'll leave the room too. The others keep playing without you.", "Leave", true)) {
             turnIndicatorPanel.stopTimer();
             mainFrame.send(Protocol.CMD_LEAVE);
             mainFrame.showCard(MainFrame.CARD_LOBBY);
@@ -397,27 +345,11 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void applyVoiceState(boolean micOn, boolean deafened) {
+        // the toggles paint their "on" look themselves (ThemedButtonUI selected variant)
         micToggleButton.setSelected(micOn);
-        if (micOn) {
-            micToggleButton.setText("Mic: ON");
-            micToggleButton.setBackground(UiTheme.PRIMARY);
-            micToggleButton.setForeground(Color.WHITE);
-        } else {
-            micToggleButton.setText("Mic: OFF");
-            micToggleButton.setBackground(Color.WHITE);
-            micToggleButton.setForeground(UiTheme.TEXT_MUTED);
-        }
-
+        micToggleButton.setText(micOn ? "Mic: ON" : "Mic: OFF");
         deafenToggleButton.setSelected(deafened);
-        if (deafened) {
-            deafenToggleButton.setText("Deafen: ON");
-            deafenToggleButton.setBackground(UiTheme.DANGER);
-            deafenToggleButton.setForeground(Color.WHITE);
-        } else {
-            deafenToggleButton.setText("Deafen: OFF");
-            deafenToggleButton.setBackground(Color.WHITE);
-            deafenToggleButton.setForeground(UiTheme.TEXT_MUTED);
-        }
+        deafenToggleButton.setText(deafened ? "Deafen: ON" : "Deafen: OFF");
     }
 
     private void sendChatMessage() {
@@ -434,8 +366,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void appendSystemChat(String text) {
-        chatArea.append("[System] " + text + "\n");
-        chatArea.setCaretPosition(chatArea.getDocument().getLength());
+        chatArea.appendSystem(text);
     }
 
 
@@ -549,13 +480,13 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onChatMessage(String sender, String timestamp, String text) {
-        chatArea.append("[" + timestamp + "] " + sender + ": " + text + "\n");
-        chatArea.setCaretPosition(chatArea.getDocument().getLength());
+        chatArea.appendChat(sender, timestamp, text, sender.equalsIgnoreCase(mainFrame.getCurrentNickname()));
     }
 
     private void applyVoiceStatus(VoiceClient.Status status) {
         voiceStatusLabel.setText(status.getLabel());
         voiceStatusLabel.setForeground(UiTheme.colorOf(status));
+        voiceStatusLabel.setIcon(Icons.dot(UiTheme.colorOf(status), 8, true));
         micToggleButton.setEnabled(status.canTalk());
         micToggleButton.setToolTipText(status.canTalk() ? "Hold Space to talk, or click to keep the mic on." : status.getLabel());
     }
@@ -568,7 +499,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     private void applySoundState(boolean soundOn) {
         soundToggleButton.setSelected(soundOn);
         soundToggleButton.setText(soundOn ? "Sound: ON" : "Sound: OFF");
-        soundToggleButton.setForeground(soundOn ? UiTheme.TEXT_PRIMARY : UiTheme.TEXT_MUTED);
     }
 
     @Override
@@ -586,8 +516,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         if (!MainFrame.CARD_GAME.equals(mainFrame.getCurrentCard())) {
             return;
         }
-        chatArea.append("[Error] " + errorMessage + "\n");
-        chatArea.setCaretPosition(chatArea.getDocument().getLength());
+        chatArea.appendError(errorMessage);
 
         dicePanel.onRequestFailed();
         if (movePending && myTurn) {

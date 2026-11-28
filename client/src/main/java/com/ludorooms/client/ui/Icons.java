@@ -5,6 +5,7 @@ import java.awt.*;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
 
 /**
  * Small icons painted in code. Used instead of emoji, which Java on Windows
@@ -68,6 +69,32 @@ public final class Icons {
             float hole = size * 0.36f;
             g2.setColor(UiTheme.BG_CARD);
             g2.fill(new Ellipse2D.Float(x + (size - hole) / 2f, y + (size - hole) / 2f, hole, hole));
+        });
+    }
+
+    // small rounded square in a player's color
+    public static Icon chip(Color color, int size) {
+        return new PaintedIcon(size, size, (g2, x, y) -> {
+            g2.setColor(color);
+            g2.fill(new RoundRectangle2D.Float(x, y, size, size, 4, 4));
+        });
+    }
+
+    // four dots, the first `finished` filled in the player's color
+    public static Icon homePips(int finished, Color color) {
+        int dot = 9;
+        int gap = 4;
+        return new PaintedIcon(4 * dot + 3 * gap, dot, (g2, x, y) -> {
+            for (int i = 0; i < 4; i++) {
+                if (i < finished) {
+                    g2.setColor(color);
+                    g2.fill(new Ellipse2D.Float(x + i * (dot + gap), y, dot, dot));
+                } else {
+                    g2.setColor(UiTheme.BORDER_STRONG);
+                    g2.setStroke(new BasicStroke(1.2f));
+                    g2.draw(new Ellipse2D.Float(x + i * (dot + gap) + 0.6f, y + 0.6f, dot - 1.2f, dot - 1.2f));
+                }
+            }
         });
     }
 

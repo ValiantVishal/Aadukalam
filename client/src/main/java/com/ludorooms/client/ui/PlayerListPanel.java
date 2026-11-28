@@ -8,7 +8,6 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.RoundRectangle2D;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,8 +30,9 @@ public class PlayerListPanel extends JPanel {
         }
     }
 
-    private static final Icon SPEAKING_DOT = Icons.dot(UiTheme.SUCCESS, 12, true);
-    private static final Icon EMPTY_MARKER = Icons.dot(new Color(0, 0, 0, 0), 12, true);
+    private static final int ROW_HEIGHT = 32;
+    private static final Icon SPEAKING_DOT = Icons.dot(UiTheme.SUCCESS, 10, true);
+    private static final Icon EMPTY_MARKER = Icons.dot(new Color(0, 0, 0, 0), 10, true);
 
     private final MainFrame mainFrame;
     private final DefaultListModel<PlayerEntry> listModel = new DefaultListModel<>();
@@ -42,17 +42,17 @@ public class PlayerListPanel extends JPanel {
     public PlayerListPanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
         setLayout(new BorderLayout(0, 8));
-        setBackground(UiTheme.BG_CARD);
-        setBorder(UiTheme.createCardBorder());
+        UiTheme.card(this, 14, 14);
 
-        JLabel header = new JLabel("Players & Score");
-        header.setFont(UiTheme.FONT_HEADER);
-        header.setForeground(UiTheme.TEXT_PRIMARY);
+        JPanel header = new JPanel(new BorderLayout());
+        header.setOpaque(false);
+        header.add(UiTheme.label("Players", UiTheme.FONT_HEADER, UiTheme.TEXT_PRIMARY), BorderLayout.WEST);
+        header.add(UiTheme.label("pawns home", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED), BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer(new PlayerCellRenderer());
-        list.setOpaque(false);
+        list.setBackground(UiTheme.BG_CARD);
         list.setToolTipText("Right-click a player to mute or unmute them");
         list.addMouseListener(new MouseAdapter() {
             @Override
@@ -67,9 +67,12 @@ public class PlayerListPanel extends JPanel {
         });
 
         JScrollPane scrollPane = new JScrollPane(list);
-        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
-        scrollPane.setPreferredSize(new Dimension(220, 140));
+        UiTheme.styleScroll(scrollPane);
         add(scrollPane, BorderLayout.CENTER);
+
+        // room for 4 rows so the list never gets squeezed out by the chat
+        setMinimumSize(new Dimension(200, 4 * ROW_HEIGHT + 60));
+        setPreferredSize(new Dimension(300, 4 * ROW_HEIGHT + 60));
     }
 
     private void maybeShowMuteMenu(MouseEvent e) {
@@ -149,50 +152,34 @@ public class PlayerListPanel extends JPanel {
         list.repaint();
     }
 
+    // color chip, turn/speaking marker, name and tags, then 4 dots for pawns home
     private class PlayerCellRenderer extends JPanel implements ListCellRenderer<PlayerEntry> {
 
-        private final JPanel colorSwatch;
-        private final JLabel nameLabel;
-        private final JLabel scoreLabel;
-        private final JLabel statusLabel;
+        private final JLabel markerLabel = new JLabel(EMPTY_MARKER);
+        private final JLabel chipLabel = new JLabel();
+        private final JLabel nameLabel = new JLabel();
+        private final JLabel tagsLabel = new JLabel();
+        private final JLabel homeLabel = new JLabel();
 
-        public PlayerCellRenderer() {
+        PlayerCellRenderer() {
             setLayout(new BorderLayout(8, 0));
-            setBorder(new EmptyBorder(6, 8, 6, 8));
-            setOpaque(true);
+            setBorder(new EmptyBorder(0, 8, 0, 8));
+            setPreferredSize(new Dimension(10, ROW_HEIGHT));
 
-            JPanel leftBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            leftBox.setOpaque(false);
+            JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            left.setOpaque(false);
+            left.add(markerLabel);
+            left.add(chipLabel);
+            nameLabel.setFont(UiTheme.FONT_BODY_BOLD);
+            left.add(nameLabel);
+            tagsLabel.setFont(UiTheme.FONT_SMALL_BOLD);
+            left.add(tagsLabel);
 
-            // non-opaque so the row background shows around it; paints its own rounded square
-            colorSwatch = new JPanel() {
-                @Override
-                protected void paintComponent(Graphics g) {
-                    Graphics2D g2 = (Graphics2D) g.create();
-                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(getBackground());
-                    g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 5, 5));
-                    g2.dispose();
-                }
-            };
-            colorSwatch.setPreferredSize(new Dimension(14, 14));
-            colorSwatch.setOpaque(false);
-            leftBox.add(colorSwatch);
-
-            statusLabel = new JLabel(EMPTY_MARKER);
-            statusLabel.setFont(UiTheme.FONT_BODY_BOLD);
-            leftBox.add(statusLabel);
-
-            nameLabel = new JLabel();
-            nameLabel.setFont(UiTheme.FONT_BODY);
-            leftBox.add(nameLabel);
-
-            add(leftBox, BorderLayout.WEST);
-
-            scoreLabel = new JLabel("Home 0/4");
-            scoreLabel.setFont(UiTheme.FONT_SMALL);
-            scoreLabel.setForeground(UiTheme.TEXT_MUTED);
-            add(scoreLabel, BorderLayout.EAST);
+            JPanel leftWrap = new JPanel(new GridBagLayout()); // vertically centred
+            leftWrap.setOpaque(false);
+            leftWrap.add(left);
+            add(leftWrap, BorderLayout.WEST);
+            add(homeLabel, BorderLayout.EAST);
         }
 
         @Override
@@ -200,58 +187,47 @@ public class PlayerListPanel extends JPanel {
             if (p == null) {
                 return this;
             }
-
-            setBackground(isSelected ? new Color(241, 245, 249) : Color.WHITE);
+            setBackground(p.isTurn || isSelected ? UiTheme.BG_RAISED : UiTheme.BG_CARD);
 
             Color c = UiTheme.colorOf(p.color);
+            Color chip = p.left ? ThemedButtonUI.mix(c, UiTheme.BG_CARD, 0.7) : c;
+            chipLabel.setIcon(Icons.chip(chip, 12));
+            chipLabel.setToolTipText(p.color.getDisplayName());
 
-            colorSwatch.setBackground(c);
-            colorSwatch.setToolTipText(p.color.getDisplayName());
-
-            boolean isSpeaking = speakingUsers.contains(p.nickname);
-            // painted markers: green dot = speaking, triangle in their color = their turn
-            if (isSpeaking) {
-                statusLabel.setIcon(SPEAKING_DOT);
+            // green dot = speaking, triangle in their color = their turn
+            if (speakingUsers.contains(p.nickname)) {
+                markerLabel.setIcon(SPEAKING_DOT);
             } else if (p.isTurn) {
-                statusLabel.setIcon(Icons.triangle(c, 12));
+                markerLabel.setIcon(Icons.triangle(c, 10));
             } else {
-                statusLabel.setIcon(EMPTY_MARKER);
+                markerLabel.setIcon(EMPTY_MARKER);
             }
+
+            nameLabel.setText(p.nickname);
+            nameLabel.setForeground(p.left ? UiTheme.TEXT_DISABLED : UiTheme.TEXT_PRIMARY);
 
             boolean isHost = p.nickname.equalsIgnoreCase(mainFrame.getCurrentHost());
             boolean isMe = p.nickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
-            StringBuilder sb = new StringBuilder();
-            sb.append(p.nickname);
-            if (isHost) {
-                sb.append(" [Host]");
-            }
-            if (isMe) {
-                sb.append(" (You)");
-            }
-            if (p.left) {
-                sb.append(" (left)");
-            }
             VoiceClient voice = mainFrame.getVoiceClient();
-            if (voice != null && voice.isUserMuted(p.nickname)) {
-                sb.append(" [muted]");
+            boolean muted = voice != null && voice.isUserMuted(p.nickname);
+            StringBuilder tags = new StringBuilder();
+            if (isMe) {
+                tags.append("YOU ");
             }
-            nameLabel.setText(sb.toString());
-            nameLabel.setFont(p.isTurn ? UiTheme.FONT_BODY_BOLD : UiTheme.FONT_BODY);
-            nameLabel.setForeground(p.left ? UiTheme.TEXT_MUTED : UiTheme.TEXT_PRIMARY);
+            if (isHost) {
+                tags.append("HOST ");
+            }
+            if (muted) {
+                tags.append("MUTED ");
+            }
             if (p.left) {
-                // faded swatch for players who are out of the match
-                colorSwatch.setBackground(new Color(c.getRed(), c.getGreen(), c.getBlue(), 70));
+                tags.append("LEFT");
             }
+            tagsLabel.setText(tags.toString().trim());
+            tagsLabel.setForeground(muted || p.left ? UiTheme.DANGER : UiTheme.TEXT_MUTED);
 
-            scoreLabel.setText("Home " + p.finishedCount + "/4");
-            if (p.finishedCount == 4) {
-                scoreLabel.setForeground(UiTheme.SUCCESS);
-                scoreLabel.setFont(UiTheme.FONT_BODY_BOLD);
-            } else {
-                scoreLabel.setForeground(UiTheme.TEXT_MUTED);
-                scoreLabel.setFont(UiTheme.FONT_SMALL);
-            }
-
+            homeLabel.setIcon(Icons.homePips(p.finishedCount, c));
+            homeLabel.setToolTipText(p.finishedCount + " of 4 pawns home");
             return this;
         }
     }

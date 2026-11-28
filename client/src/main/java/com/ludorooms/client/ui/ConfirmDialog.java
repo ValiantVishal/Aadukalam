@@ -8,14 +8,15 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
 /**
- * Small Yes/No dialog in the app's dark card style; replaces JOptionPane confirms.
+ * Small dialog in the app's dark card style; replaces JOptionPane confirms and messages.
  * Esc or closing the window cancels; Enter presses the focused default (Cancel for destructive actions).
  */
 public final class ConfirmDialog extends JDialog {
 
     private boolean confirmed = false;
 
-    private ConfirmDialog(Window owner, String title, String message, String confirmLabel, boolean danger) {
+    // cancelLabel null = a single OK-style button (inform)
+    private ConfirmDialog(Window owner, String title, String message, String confirmLabel, String cancelLabel, boolean danger) {
         super(owner, title, ModalityType.APPLICATION_MODAL);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setResizable(false);
@@ -30,7 +31,7 @@ public final class ConfirmDialog extends JDialog {
         text.add(UiTheme.label(UiTheme.wrap(message, 320), UiTheme.FONT_BODY, UiTheme.TEXT_MUTED), BorderLayout.CENTER);
         content.add(text, BorderLayout.CENTER);
 
-        JButton cancelButton = ThemedButtonUI.secondary("Cancel");
+        JButton cancelButton = ThemedButtonUI.secondary(cancelLabel != null ? cancelLabel : "Cancel");
         cancelButton.addActionListener(e -> dispose());
         JButton confirmButton = danger ? ThemedButtonUI.dangerSolid(confirmLabel) : ThemedButtonUI.primary(confirmLabel);
         confirmButton.addActionListener(e -> {
@@ -40,12 +41,14 @@ public final class ConfirmDialog extends JDialog {
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         buttons.setOpaque(false);
-        buttons.add(cancelButton);
+        if (cancelLabel != null) {
+            buttons.add(cancelButton);
+        }
         buttons.add(confirmButton);
         content.add(buttons, BorderLayout.SOUTH);
 
         // destructive actions default to Cancel, so a stray Enter doesn't kick or leave
-        JButton defaultButton = danger ? cancelButton : confirmButton;
+        JButton defaultButton = danger && cancelLabel != null ? cancelButton : confirmButton;
         getRootPane().setDefaultButton(defaultButton);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -64,8 +67,14 @@ public final class ConfirmDialog extends JDialog {
     // blocks until the user answers; true only for the confirm button
     public static boolean ask(Component parent, String title, String message, String confirmLabel, boolean danger) {
         Window owner = parent instanceof Window w ? w : SwingUtilities.getWindowAncestor(parent);
-        ConfirmDialog dialog = new ConfirmDialog(owner, title, message, confirmLabel, danger);
+        ConfirmDialog dialog = new ConfirmDialog(owner, title, message, confirmLabel, "Cancel", danger);
         dialog.setVisible(true);
         return dialog.confirmed;
+    }
+
+    // a message with one OK button (replaces JOptionPane.showMessageDialog)
+    public static void inform(Component parent, String title, String message) {
+        Window owner = parent instanceof Window w ? w : SwingUtilities.getWindowAncestor(parent);
+        new ConfirmDialog(owner, title, message, "OK", null, false).setVisible(true);
     }
 }

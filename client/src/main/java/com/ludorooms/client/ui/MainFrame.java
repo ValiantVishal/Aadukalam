@@ -78,14 +78,8 @@ public class MainFrame extends JFrame implements UiEventListener {
             @Override
             public void windowClosing(WindowEvent e) {
                 if (CARD_GAME.equals(currentCard) && gamePanel.isMatchActive()) {
-                    int confirm = JOptionPane.showConfirmDialog(
-                            MainFrame.this,
-                            "A match is in progress. Close Ludo Rooms and leave the match?",
-                            "Leave Match",
-                            JOptionPane.YES_NO_OPTION,
-                            JOptionPane.WARNING_MESSAGE
-                    );
-                    if (confirm != JOptionPane.YES_OPTION) {
+                    if (!ConfirmDialog.ask(MainFrame.this, "Close Ludo Rooms?",
+                            "A match is in progress. Closing leaves the match.", "Close", true)) {
                         return;
                     }
                 }
@@ -346,7 +340,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     @Override
     public void onDisconnected(String reason) {
         if (!CARD_HOME.equals(currentCard)) {
-            JOptionPane.showMessageDialog(this, "Disconnected from server.", "Connection Lost", JOptionPane.WARNING_MESSAGE);
+            ConfirmDialog.inform(this, "Connection lost", "Disconnected from the server.");
             disconnect();
         }
     }
@@ -388,7 +382,7 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     @Override
     public void onKicked(String reason) {
-        JOptionPane.showMessageDialog(this, "You have been kicked from the room by the host (" + reason + ").", "Kicked", JOptionPane.INFORMATION_MESSAGE);
+        ConfirmDialog.inform(this, "Removed from room", "The host removed you from the room (" + reason + ").");
         setMicOn(false);
         if (voiceClient != null) {
             voiceClient.stop();
