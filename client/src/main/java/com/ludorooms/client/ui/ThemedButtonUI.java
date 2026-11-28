@@ -74,7 +74,7 @@ public class ThemedButtonUI extends BasicButtonUI {
     // style any plain button or toggle in a screen that wasn't made with the factories above
     public static void installAll(Container root) {
         for (Component c : root.getComponents()) {
-            if (c instanceof AbstractButton b && !(b instanceof BasicArrowButton)
+            if (c instanceof AbstractButton b && !(b instanceof BasicArrowButton) && !(b instanceof IconButton)
                     && (b instanceof JButton || b instanceof JToggleButton)
                     && !(b.getUI() instanceof ThemedButtonUI)) {
                 style(b, Variant.SECONDARY);

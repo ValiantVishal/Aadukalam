@@ -30,19 +30,18 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final DiceView diceView;
     private final BoardArea boardArea;
 
-    private final JToggleButton micToggleButton;
-    private final JToggleButton deafenToggleButton;
-    private final JLabel voiceStatusLabel;
+    private final IconButton micButton;
+    private final IconButton deafenButton;
     private final ChatView chatArea;
     private final JTextField chatInputField;
     private final JButton sendChatButton;
 
     private final JLabel roomCodeLabel;
     private final JPanel spectatorBadge;
-    private final JPanel voiceBar;
-    private final JButton leaveButton;
-    private final JToggleButton soundToggleButton;
-    private final JToggleButton motionToggleButton;
+    private final IconButton leaveButton;
+    private final IconButton soundButton;
+    private final IconButton motionButton;
+    private VoiceClient.Status voiceStatus = VoiceClient.Status.OFF;
 
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
@@ -91,23 +90,33 @@ public class GamePanel extends JPanel implements UiEventListener {
         leftWrap.add(leftHeader);
         headerPanel.add(leftWrap, BorderLayout.WEST);
 
-        soundToggleButton = ThemedButtonUI.toggle("Sound: ON", ThemedButtonUI.Variant.SECONDARY);
-        soundToggleButton.setToolTipText("Game sounds (dice, turns, captures)");
-        soundToggleButton.addActionListener(e -> mainFrame.setSoundOn(soundToggleButton.isSelected()));
+        // round icon buttons: sound, motion | mic, deafen | leave. OFF = glyph with a slash.
+        soundButton = new IconButton(IconButton.Glyph.SPEAKER, false);
+        soundButton.addActionListener(e -> mainFrame.setSoundOn(!mainFrame.isSoundOn()));
         applySoundState(mainFrame.isSoundOn());
 
-        motionToggleButton = ThemedButtonUI.toggle("Reduce motion: OFF", ThemedButtonUI.Variant.SECONDARY);
-        motionToggleButton.setToolTipText("Turns off the dice tumble, yard pulse, pawn hops and message fades");
-        motionToggleButton.addActionListener(e -> mainFrame.setReduceMotion(motionToggleButton.isSelected()));
+        motionButton = new IconButton(IconButton.Glyph.MOTION, false);
+        motionButton.addActionListener(e -> mainFrame.setReduceMotion(!mainFrame.isReduceMotion()));
         applyMotionState(mainFrame.isReduceMotion());
 
-        leaveButton = ThemedButtonUI.danger("Leave Game");
+        micButton = new IconButton(IconButton.Glyph.MIC, false);
+        micButton.addActionListener(e -> mainFrame.setMicOn(!mainFrame.isMicOn()));
+
+        deafenButton = new IconButton(IconButton.Glyph.HEADPHONES, false);
+        deafenButton.addActionListener(e -> mainFrame.setDeafened(!mainFrame.isDeafened()));
+
+        leaveButton = new IconButton(IconButton.Glyph.EXIT, true);
+        leaveButton.setToolTipText("Leave the game");
         leaveButton.addActionListener(e -> leaveGame());
 
-        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         rightHeader.setOpaque(false);
-        rightHeader.add(soundToggleButton);
-        rightHeader.add(motionToggleButton);
+        rightHeader.add(soundButton);
+        rightHeader.add(motionButton);
+        rightHeader.add(Box.createHorizontalStrut(10));
+        rightHeader.add(micButton);
+        rightHeader.add(deafenButton);
+        rightHeader.add(Box.createHorizontalStrut(10));
         rightHeader.add(leaveButton);
         headerPanel.add(rightHeader, BorderLayout.EAST);
 
@@ -124,7 +133,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         boardArea = new BoardArea(mainFrame, gameBoardPanel, diceView);
         mainContent.add(boardArea, BorderLayout.CENTER);
 
-        // sidebar, top to bottom: turn, voice, chat (chat takes what's left)
+        // sidebar, top to bottom: turn, chat (chat takes what's left)
         JPanel sidebar = new JPanel(new GridBagLayout());
         sidebar.setOpaque(false);
         sidebar.setPreferredSize(new Dimension(330, 600));
@@ -140,25 +149,6 @@ public class GamePanel extends JPanel implements UiEventListener {
 
 
 
-        sc.gridy++;
-        voiceBar = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
-        JPanel voiceButtons = new JPanel(new GridLayout(1, 2, 6, 0));
-        voiceButtons.setOpaque(false);
-
-        micToggleButton = ThemedButtonUI.toggle("Mic: OFF", ThemedButtonUI.Variant.SUCCESS);
-        micToggleButton.addActionListener(e -> toggleMic());
-        voiceButtons.add(micToggleButton);
-
-        deafenToggleButton = ThemedButtonUI.toggle("Deafen: OFF", ThemedButtonUI.Variant.DANGER_SOLID);
-        deafenToggleButton.addActionListener(e -> toggleDeafen());
-        voiceButtons.add(deafenToggleButton);
-        voiceBar.add(voiceButtons, BorderLayout.CENTER);
-
-        voiceStatusLabel = UiTheme.label("Voice off", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
-        voiceStatusLabel.setIconTextGap(8);
-        voiceBar.add(voiceStatusLabel, BorderLayout.SOUTH);
-        voiceBar.setMinimumSize(new Dimension(200, 78));
-        sidebar.add(voiceBar, sc);
 
         sc.gridy++;
         sc.weighty = 1;
@@ -305,7 +295,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         boolean spectating = isSpectating();
         spectatorBadge.setVisible(spectating);
         diceView.onMatchStarted(spectating);
-        leaveButton.setText(spectating ? "Leave Room" : "Leave Game");
+        leaveButton.setToolTipText(spectating ? "Leave the room" : "Leave the game");
 
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
@@ -367,20 +357,28 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
     }
 
-    private void toggleMic() {
-        mainFrame.setMicOn(micToggleButton.isSelected());
-    }
-
-    private void toggleDeafen() {
-        mainFrame.setDeafened(deafenToggleButton.isSelected());
-    }
-
     private void applyVoiceState(boolean micOn, boolean deafened) {
-        // the toggles paint their "on" look themselves (ThemedButtonUI selected variant)
-        micToggleButton.setSelected(micOn);
-        micToggleButton.setText(micOn ? "Mic: ON" : "Mic: OFF");
-        deafenToggleButton.setSelected(deafened);
-        deafenToggleButton.setText(deafened ? "Deafen: ON" : "Deafen: OFF");
+        // on = filled green mic; off = slashed mic. Deafened = filled red, slashed headphones.
+        micButton.setSlashed(!micOn);
+        micButton.setActiveFill(micOn ? UiTheme.SUCCESS_FILL : null);
+        deafenButton.setSlashed(deafened);
+        deafenButton.setActiveFill(deafened ? UiTheme.DANGER_FILL : null);
+        deafenButton.setToolTipText(deafened
+                ? "Deafened: you can't hear anyone. Click to hear again"
+                : "Hearing everyone. Click to deafen");
+        updateMicTooltip();
+    }
+
+    private void updateMicTooltip() {
+        String action;
+        if (!voiceStatus.canTalk()) {
+            action = "Mic unavailable";
+        } else if (mainFrame.isMicOn()) {
+            action = "Mic on. Click to turn it off";
+        } else {
+            action = "Mic off. Hold Space to talk, or click to keep it on";
+        }
+        micButton.setToolTipText("<html>" + action + "<br>" + voiceStatus.getLabel() + "</html>");
     }
 
     private void sendChatMessage() {
@@ -531,12 +529,17 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatArea.appendChat(sender, timestamp, text, sender.equalsIgnoreCase(mainFrame.getCurrentNickname()));
     }
 
+    // greyed out until voice works; a small dot shows the status, the tooltip spells it out
     private void applyVoiceStatus(VoiceClient.Status status) {
-        voiceStatusLabel.setText(status.getLabel());
-        voiceStatusLabel.setForeground(UiTheme.colorOf(status));
-        voiceStatusLabel.setIcon(Icons.dot(UiTheme.colorOf(status), 8, true));
-        micToggleButton.setEnabled(status.canTalk());
-        micToggleButton.setToolTipText(status.canTalk() ? "Hold Space to talk, or click to keep the mic on." : status.getLabel());
+        voiceStatus = status;
+        micButton.setEnabled(status.canTalk());
+        micButton.setStatusDot(switch (status) {
+            case READY -> UiTheme.SUCCESS;
+            case CONNECTING, SPEAKER_UNAVAILABLE -> UiTheme.GOLD;
+            case MIC_UNAVAILABLE, NO_AUDIO, FAILED -> UiTheme.DANGER;
+            case OFF -> UiTheme.TEXT_DISABLED;
+        });
+        updateMicTooltip();
     }
 
     @Override
@@ -545,13 +548,16 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void applySoundState(boolean soundOn) {
-        soundToggleButton.setSelected(soundOn);
-        soundToggleButton.setText(soundOn ? "Sound: ON" : "Sound: OFF");
+        soundButton.setSlashed(!soundOn);
+        soundButton.setToolTipText(soundOn ? "Game sounds on. Click to mute them" : "Game sounds off. Click to turn them on");
     }
 
+    // slashed wave = motion reduced
     private void applyMotionState(boolean reduceMotion) {
-        motionToggleButton.setSelected(reduceMotion);
-        motionToggleButton.setText(reduceMotion ? "Reduce motion: ON" : "Reduce motion: OFF");
+        motionButton.setSlashed(reduceMotion);
+        motionButton.setToolTipText(reduceMotion
+                ? "Reduce motion is on (no dice tumble, pulses, hops or fades). Click to turn animations back on"
+                : "Animations on. Click to reduce motion");
     }
 
     @Override
