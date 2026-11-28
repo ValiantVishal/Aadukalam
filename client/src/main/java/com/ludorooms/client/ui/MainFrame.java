@@ -54,6 +54,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     private boolean micOn = false;
     private boolean deafened = false;
     private volatile VoiceClient.Status voiceStatus = VoiceClient.Status.OFF;
+    private PushToTalk pushToTalk;
 
     public MainFrame() {
         super("Ludo Rooms");
@@ -71,6 +72,16 @@ public class MainFrame extends JFrame implements UiEventListener {
             @Override
             public void windowClosing(WindowEvent e) {
                 shutdown();
+            }
+        });
+
+        // hold Space to talk; let go if the window loses focus mid-press
+        pushToTalk = new PushToTalk(this);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(pushToTalk);
+        addWindowFocusListener(new WindowAdapter() {
+            @Override
+            public void windowLostFocus(WindowEvent e) {
+                pushToTalk.cancel();
             }
         });
 

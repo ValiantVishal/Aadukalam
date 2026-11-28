@@ -451,7 +451,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         voiceStatusLabel.setText(status.getLabel());
         voiceStatusLabel.setForeground(UiTheme.colorOf(status));
         micToggleButton.setEnabled(status.canTalk());
-        micToggleButton.setToolTipText(status.canTalk() ? null : status.getLabel());
+        micToggleButton.setToolTipText(status.canTalk() ? "Hold Space to talk, or click to keep the mic on." : status.getLabel());
     }
 
     @Override

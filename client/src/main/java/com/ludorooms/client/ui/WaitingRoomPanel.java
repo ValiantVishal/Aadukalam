@@ -282,7 +282,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
         appendSystemMessage("Joined room " + roomCode + " (Host: " + hostName + ")");
-        appendSystemMessage("Push-to-talk is OFF. Click 'Mic' to speak, or type chat below.");
+        appendSystemMessage("Hold Space to talk, or click Mic to keep it on. Type below to chat.");
     }
 
     // back from a finished match: keep the chat and member list (we kept listening during the game)
@@ -527,7 +527,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         voiceStatusLabel.setText(status.getLabel());
         voiceStatusLabel.setForeground(UiTheme.colorOf(status));
         micToggleButton.setEnabled(status.canTalk());
-        micToggleButton.setToolTipText(status.canTalk() ? null : status.getLabel());
+        micToggleButton.setToolTipText(status.canTalk() ? "Hold Space to talk, or click to keep the mic on." : status.getLabel());
     }
 
     @Override
