@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
+/**
+ * A private room: code, capacity, host, members in join order and the running game, if any.
+ */
 public class Room {
 
     private final String roomCode;

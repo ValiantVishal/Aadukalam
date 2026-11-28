@@ -76,8 +76,10 @@ public class ChatClient {
             }
 
             voiceClient = new VoiceClient(host);
+            voiceClient.setConsoleOutput(true);
 
             connection = new ServerConnection(host, port);
+            connection.setConsoleOutput(true);
             connection.setRoomEventListener(new ServerConnection.RoomEventListener() {
                 @Override
                 public void onJoinedRoom(String roomCode) {

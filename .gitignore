@@ -51,3 +51,7 @@ buildNumber.properties
 # OS Files
 .DS_Store
 Thumbs.db
+
+# agent skills installed locally (npx skills)
+.agents/
+skills-lock.json

@@ -51,16 +51,71 @@ public class VoiceClient {
         void onSpeakingChanged(String nickname, boolean speaking);
     }
 
+    public enum Status {
+        OFF("Voice off", false),
+        CONNECTING("Connecting voice...", false),
+        READY("Voice connected", true),
+        MIC_UNAVAILABLE("No microphone: you can listen but not talk", false),
+        SPEAKER_UNAVAILABLE("No speaker: others hear you, you can't hear them", true),
+        NO_AUDIO("No microphone or speaker found", false),
+        FAILED("Voice failed to start", false);
+
+        private final String label;
+        private final boolean canTalk;
+
+        Status(String label, boolean canTalk) {
+            this.label = label;
+            this.canTalk = canTalk;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public boolean canTalk() {
+            return canTalk;
+        }
+    }
+
+    public interface StatusListener {
+        void onStatusChanged(Status status);
+    }
+
+    private volatile StatusListener statusListener;
+    private volatile Status status = Status.OFF;
+
     private volatile SpeakingListener speakingListener;
     private volatile String localNickname;
+
+    // kept here so they survive the capture/playback objects being recreated on start()
+    private volatile boolean transmitting = false;
+    private volatile boolean deafened = false;
 
     public void setSpeakingListener(SpeakingListener listener) {
         this.speakingListener = listener;
     }
 
+    public void setStatusListener(StatusListener listener) {
+        this.statusListener = listener;
+    }
+
+    public Status getStatus() {
+        return status;
+    }
+
+    private void setStatus(Status newStatus) {
+        this.status = newStatus;
+        StatusListener listener = this.statusListener;
+        if (listener != null) {
+            listener.onStatusChanged(newStatus);
+        }
+    }
+
     public void setLocalNickname(String localNickname) {
         this.localNickname = localNickname;
     }
+
+    private volatile boolean consoleOutput = false;
 
     public VoiceClient(String serverHost) {
         this.serverHost = serverHost;
@@ -88,11 +143,13 @@ public class VoiceClient {
             sendHelloPacket();
 
             this.audioPlayback = new AudioPlayback();
+            this.audioPlayback.setDeafened(deafened);
             this.playbackThread = new Thread(audioPlayback, "client-voice-playback");
             this.playbackThread.setDaemon(true);
             this.playbackThread.start();
 
             this.audioCapture = new AudioCapture(this::sendAudioFrame);
+            this.audioCapture.setTransmitting(transmitting);
             this.captureThread = new Thread(audioCapture, "client-voice-capture");
             this.captureThread.setDaemon(true);
             this.captureThread.start();
@@ -110,9 +167,21 @@ public class VoiceClient {
             this.silenceChecker.scheduleAtFixedRate(this::checkSpeakingSilence, 250, 250, TimeUnit.MILLISECONDS);
 
             logger.info("VoiceClient started (token: {}, server UDP: {}:{}, local port {})", voiceToken, serverHost, serverUdpPort, udpSocket.getLocalPort());
+
+            boolean mic = audioCapture.isAudioAvailable();
+            boolean speaker = audioPlayback.isAudioAvailable();
+            if (mic && speaker) {
+                setStatus(Status.READY);
+            } else if (!mic && !speaker) {
+                setStatus(Status.NO_AUDIO);
+            } else if (!mic) {
+                setStatus(Status.MIC_UNAVAILABLE);
+            } else {
+                setStatus(Status.SPEAKER_UNAVAILABLE);
+            }
         } catch (Exception e) {
-            System.out.println("[Warning] Failed to initialize voice client: " + e.getMessage());
             logger.warn("VoiceClient init failure: {}", e.getMessage());
+            setStatus(Status.FAILED);
         }
     }
 
@@ -198,15 +267,26 @@ public class VoiceClient {
         }
     }
 
+    public void setConsoleOutput(boolean consoleOutput) {
+        this.consoleOutput = consoleOutput;
+    }
+
+    // speaking notices for the terminal client; the GUI shows a speaking dot instead
+    private void console(String text) {
+        if (consoleOutput) {
+            System.out.println("\n" + text);
+            System.out.print("> ");
+            System.out.flush();
+        }
+    }
+
     private void handleSpeakingNotice(int senderToken) {
         long now = System.currentTimeMillis();
         lastHeard.put(senderToken, now);
 
         if (activeSpeakers.add(senderToken)) {
             String name = tokenToNickname.getOrDefault(senderToken, "User#" + senderToken);
-            System.out.println("\n[voice] " + name + " is speaking");
-            System.out.print("> ");
-            System.out.flush();
+            console("[voice] " + name + " is speaking");
             SpeakingListener listener = this.speakingListener;
             if (listener != null) {
                 listener.onSpeakingChanged(name, true);
@@ -222,9 +302,7 @@ public class VoiceClient {
             if (lastTime == null || (now - lastTime) >= 1000) {
                 activeSpeakers.remove(token);
                 String name = tokenToNickname.getOrDefault(token, "User#" + token);
-                System.out.println("\n[voice] " + name + " stopped");
-                System.out.print("> ");
-                System.out.flush();
+                console("[voice] " + name + " stopped");
                 SpeakingListener listener = this.speakingListener;
                 if (listener != null) {
                     listener.onSpeakingChanged(name, false);
@@ -254,6 +332,7 @@ public class VoiceClient {
     }
 
     public void setTransmitting(boolean enable) {
+        this.transmitting = enable;
         if (audioCapture != null) {
             audioCapture.setTransmitting(enable);
         }
@@ -264,20 +343,23 @@ public class VoiceClient {
     }
 
     public boolean isTransmitting() {
-        return audioCapture != null && audioCapture.isTransmitting();
+        return transmitting;
+    }
+
+    public void setDeafened(boolean deafen) {
+        this.deafened = deafen;
+        if (audioPlayback != null) {
+            audioPlayback.setDeafened(deafen);
+        }
     }
 
     public boolean toggleDeafen() {
-        if (audioPlayback != null) {
-            boolean newState = !audioPlayback.isDeafened();
-            audioPlayback.setDeafened(newState);
-            return newState;
-        }
-        return false;
+        setDeafened(!deafened);
+        return deafened;
     }
 
     public boolean isDeafened() {
-        return audioPlayback != null && audioPlayback.isDeafened();
+        return deafened;
     }
 
     public void muteUser(String nickname) {
@@ -317,6 +399,7 @@ public class VoiceClient {
 
         activeSpeakers.clear();
         lastHeard.clear();
+        setStatus(Status.OFF);
         logger.info("VoiceClient stopped.");
     }
 }

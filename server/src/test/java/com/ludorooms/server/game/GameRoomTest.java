@@ -2,14 +2,19 @@ package com.ludorooms.server.game;
 
 import com.ludorooms.server.ClientHandler;
 import com.ludorooms.server.Room;
+import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
 import java.net.Socket;
-import java.util.ArrayList;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -19,8 +24,9 @@ public class GameRoomTest {
     private GameRoom gameRoom;
     private ClientHandler aliceHandler;
     private ClientHandler bobHandler;
-    private final List<String> sentToAlice = new ArrayList<>();
-    private final List<String> sentToBob = new ArrayList<>();
+    // written by the game timer thread too, so a thread-safe list
+    private final List<String> sentToAlice = new CopyOnWriteArrayList<>();
+    private final List<String> sentToBob = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     public void setUp() {
@@ -79,6 +85,100 @@ public class GameRoomTest {
 
         // Verify TURN_CHANGED broadcast
         assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|alice")));
+    }
+
+    @Test
+    public void testBuildStateMessage() {
+        gameRoom.startMatch();
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.handleRoll(aliceHandler);
+        gameRoom.handleMove(aliceHandler, "RED-0");
+
+        // GAME_STATE|assignments|pawnSteps|turnNick|millisLeft|lastRoll
+        String[] parts = gameRoom.buildStateMessage().split(Protocol.SEPARATOR_REGEX, -1);
+        assertEquals(Protocol.CMD_GAME_STATE, parts[0]);
+        assertEquals("alice:RED,bob:YELLOW", parts[1]);
+        assertTrue(parts[2].contains("RED-0:1"));
+        assertTrue(parts[2].contains("YELLOW-3:0"));
+        assertEquals("alice", parts[3]); // a 6 gives an extra turn
+        assertTrue(Long.parseLong(parts[4]) > 0);
+        assertEquals("0", parts[5]); // new turn, not rolled yet
+    }
+
+    @Test
+    public void testStaleTimeoutDoesNotPlayTheNextTurn() {
+        gameRoom.startMatch(); // alice to play
+        long aliceTurn = gameRoom.getTurnSerial();
+        // alice rolls a 3 with everything in the yard: no move, the turn passes to bob
+        gameRoom.getDice().setFixedRoll(3);
+        gameRoom.handleRoll(aliceHandler);
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        sentToAlice.clear();
+
+        // alice's timer fired at the same moment and only gets the lock now
+        gameRoom.handleTurnTimeout(aliceTurn);
+
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.isEmpty(), "a timeout from an earlier turn must do nothing, got " + sentToAlice);
+    }
+
+    @Test
+    public void testTimeoutThirdSixAnnouncesForfeit() throws InterruptedException {
+        // a fresh game with a 1 second turn timer
+        System.setProperty("game.turn.timeout.seconds", "1");
+        GameRoom fastGame;
+        try {
+            fastGame = new GameRoom(room);
+        } finally {
+            System.clearProperty("game.turn.timeout.seconds");
+        }
+        gameRoom.stop();
+        gameRoom = fastGame; // tearDown stops it
+        room.setActiveGame(fastGame);
+
+        fastGame.getDice().setFixedRoll(6);
+        fastGame.startMatch();
+        // two 6s by hand (each 6 gives an extra turn), then let the timer roll the third
+        fastGame.handleRoll(aliceHandler);
+        fastGame.handleMove(aliceHandler, "RED-0");
+        fastGame.handleRoll(aliceHandler);
+        fastGame.handleMove(aliceHandler, "RED-0");
+        sentToAlice.clear();
+
+        long deadline = System.currentTimeMillis() + 3000;
+        while (System.currentTimeMillis() < deadline
+                && sentToAlice.stream().noneMatch(m -> m.contains("Three consecutive 6s"))) {
+            Thread.sleep(50);
+        }
+
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_SYSTEM) && m.contains("Three consecutive 6s")));
+        assertEquals("bob", fastGame.getCurrentPlayer().getNickname());
+    }
+
+    @Test
+    public void testTurnChangedSendsRemainingMillis() {
+        gameRoom.startMatch();
+
+        String turnMsg = sentToAlice.stream()
+                .filter(m -> m.startsWith(Protocol.CMD_TURN_CHANGED))
+                .findFirst()
+                .orElseThrow();
+        String[] parts = turnMsg.split(Protocol.SEPARATOR_REGEX, -1);
+        assertEquals(3, parts.length);
+        long expected = ConfigLoader.getInt("game.turn.timeout.seconds", GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS) * 1000L;
+        assertEquals(expected, Long.parseLong(parts[2]));
+    }
+
+    @Test
+    public void testDefaultTurnIsFifteenSeconds() throws Exception {
+        assertEquals(15, GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS);
+
+        // the shipped config.properties (repo root) agrees with the code default
+        Properties props = new Properties();
+        try (InputStream in = Files.newInputStream(Path.of("..", "config.properties"))) {
+            props.load(in);
+        }
+        assertEquals("15", props.getProperty("game.turn.timeout.seconds"));
     }
 
     @Test

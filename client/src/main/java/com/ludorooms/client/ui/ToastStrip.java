@@ -1,0 +1,43 @@
+package com.ludorooms.client.ui;
+
+import com.ludorooms.client.ClientPrefs;
+
+import javax.swing.*;
+import java.awt.*;
+
+/**
+ * A strip of short event messages for screens without a board (the waiting room).
+ * Same look and timing as the game's strip above the board.
+ */
+public class ToastStrip extends JComponent {
+
+    private final BoardToasts toasts = new BoardToasts(this::repaint);
+
+    public ToastStrip() {
+        setOpaque(false);
+    }
+
+    public void show(String text, Color accent) {
+        toasts.setFades(!ClientPrefs.isReduceMotion());
+        toasts.add(text, accent, false);
+        repaint();
+    }
+
+    public void clear() {
+        toasts.clear();
+        repaint();
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        return new Dimension(100, BoardToasts.stripHeight());
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        UiTheme.antialiasWithText(g2);
+        toasts.paint(g2, 0, (getHeight() - 28) / 2f, getWidth());
+        g2.dispose();
+    }
+}

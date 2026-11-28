@@ -173,7 +173,7 @@ public class ClientHandler implements Runnable {
         this.currentRoom = room;
 
         sendMessage(Protocol.CMD_ROOM_CREATED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getMaxMembers());
-        sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString());
+        sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString() + Protocol.SEPARATOR + room.getMaxMembers());
     }
 
     private synchronized void handleJoin(String[] parts) {
@@ -213,7 +213,16 @@ public class ClientHandler implements Runnable {
         room.broadcast(Protocol.CMD_MEMBER_JOINED + Protocol.SEPARATOR + nickname, this);
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + nickname + " joined the room.", this);
 
-        sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString());
+        sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString() + Protocol.SEPARATOR + room.getMaxMembers());
+        GameRoom game = room.getActiveGame();
+        if (game != null && !game.isGameOver()) {
+            // joining mid-game: you watch until the next match
+            sendMessage(game.buildStateMessage());
+            String testDice = GameRoom.testDiceMessage();
+            if (testDice != null) {
+                sendMessage(testDice);
+            }
+        }
         logger.info("User {} joined room {}", nickname, room.getRoomCode());
     }
 
@@ -374,6 +383,14 @@ public class ClientHandler implements Runnable {
         if (currentRoom.getMemberCount() < 2) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
             return;
+        }
+        GameRoom previous = currentRoom.getActiveGame();
+        if (previous != null && !previous.isGameOver()) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "A game is already in progress.");
+            return;
+        }
+        if (previous != null) {
+            previous.stop(); // shuts down the finished game's timer thread
         }
         GameRoom game = new GameRoom(currentRoom);
         currentRoom.setActiveGame(game);

@@ -1,6 +1,8 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
 import com.ludorooms.client.ServerConnection;
+import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.game.PlayerColor;
@@ -50,22 +52,54 @@ public class MainFrame extends JFrame implements UiEventListener {
     private final List<String> currentMembers = Collections.synchronizedList(new ArrayList<>());
     private String currentCard = CARD_HOME;
 
+    // one copy of the voice toggles, shared by the waiting room and game screens
+    private boolean micOn = false;
+    private boolean deafened = false;
+    private volatile VoiceClient.Status voiceStatus = VoiceClient.Status.OFF;
+    private PushToTalk pushToTalk;
+
+    private static final String TITLE = "Ludo Rooms";
+
     public MainFrame() {
-        super("Ludo Rooms");
+        super(TITLE);
         initUI();
     }
 
     private void initUI() {
+        // cross-platform look and feel: unlike the Windows one it honors our colors everywhere
         try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
         } catch (Exception ignored) {
         }
+        UiTheme.installDefaults();
+        getContentPane().setBackground(UiTheme.BG_MAIN);
 
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                if (CARD_GAME.equals(currentCard) && gamePanel.isMatchActive()) {
+                    if (!ConfirmDialog.ask(MainFrame.this, "Close Ludo Rooms?",
+                            "A match is in progress. Closing leaves the match.", "Close", true)) {
+                        return;
+                    }
+                }
                 shutdown();
+            }
+        });
+
+        // hold Space to talk; let go if the window loses focus mid-press
+        pushToTalk = new PushToTalk(this);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(pushToTalk);
+        addWindowFocusListener(new WindowAdapter() {
+            @Override
+            public void windowLostFocus(WindowEvent e) {
+                pushToTalk.cancel();
+            }
+
+            @Override
+            public void windowGainedFocus(WindowEvent e) {
+                setTitle(TITLE);
             }
         });
 
@@ -90,6 +124,9 @@ public class MainFrame extends JFrame implements UiEventListener {
         getContentPane().setLayout(new BorderLayout());
         getContentPane().add(cardsPanel, BorderLayout.CENTER);
 
+        // anything not built with the ThemedButtonUI factories gets the secondary style
+        ThemedButtonUI.installAll(cardsPanel);
+
         showCard(CARD_HOME);
     }
 
@@ -108,6 +145,28 @@ public class MainFrame extends JFrame implements UiEventListener {
         }
     }
 
+    // after a match: show the waiting room again without resetting it
+    public void returnToRoom() {
+        if (currentRoomCode == null) {
+            showCard(CARD_LOBBY);
+            return;
+        }
+        this.currentCard = CARD_WAITING;
+        cardLayout.show(cardsPanel, CARD_WAITING);
+        waitingRoomPanel.onReturned();
+    }
+
+    // it's our turn and the window is in the background: flash the taskbar and change the title
+    public void requestAttention(String message) {
+        if (isFocused()) {
+            return;
+        }
+        setTitle(message + " - " + TITLE);
+        if (Taskbar.isTaskbarSupported() && Taskbar.getTaskbar().isSupported(Taskbar.Feature.USER_ATTENTION_WINDOW)) {
+            Taskbar.getTaskbar().requestWindowUserAttention(this);
+        }
+    }
+
     public String getCurrentCard() {
         return currentCard;
     }
@@ -117,6 +176,8 @@ public class MainFrame extends JFrame implements UiEventListener {
         Thread.ofVirtual().name("gui-connect-worker").start(() -> {
             try {
                 if (connection != null) {
+                    // old connection closing must not look like the new one dropping
+                    connection.getEventBus().clearListeners();
                     connection.close();
                 }
                 if (voiceClient != null) {
@@ -125,6 +186,9 @@ public class MainFrame extends JFrame implements UiEventListener {
 
                 voiceClient = new VoiceClient(host);
                 voiceClient.setLocalNickname(nickname);
+                voiceClient.setDeafened(deafened);
+                voiceClient.setStatusListener(this::postVoiceStatus);
+                micOn = false;
                 voiceClient.setSpeakingListener((speakerNick, speaking) -> {
                     if (connection != null) {
                         connection.getEventBus().post(l -> l.onSpeakingChanged(speakerNick, speaking));
@@ -162,6 +226,8 @@ public class MainFrame extends JFrame implements UiEventListener {
             voiceClient.stop();
         }
         if (connection != null) {
+            // we're leaving on purpose, so nobody should react to the close as a lost connection
+            connection.getEventBus().clearListeners();
             connection.send(Protocol.CMD_QUIT);
             connection.close();
             connection = null;
@@ -185,12 +251,77 @@ public class MainFrame extends JFrame implements UiEventListener {
     }
 
 
-    public ServerConnection getConnection() {
-        return connection;
-    }
-
     public VoiceClient getVoiceClient() {
         return voiceClient;
+    }
+
+    public boolean isMicOn() {
+        return micOn;
+    }
+
+    public boolean isDeafened() {
+        return deafened;
+    }
+
+    public void setMicOn(boolean on) {
+        this.micOn = on;
+        if (voiceClient != null) {
+            voiceClient.setTransmitting(on);
+        }
+        postVoiceState();
+    }
+
+    public void setDeafened(boolean deafen) {
+        this.deafened = deafen;
+        if (voiceClient != null) {
+            voiceClient.setDeafened(deafen);
+        }
+        postVoiceState();
+    }
+
+    public boolean isSoundOn() {
+        return SoundEffects.isEnabled();
+    }
+
+    public void setSoundOn(boolean on) {
+        SoundEffects.setEnabled(on);
+        if (connection != null) {
+            connection.getEventBus().post(l -> l.onSoundChanged(on));
+        }
+    }
+
+    public boolean isReduceMotion() {
+        return ClientPrefs.isReduceMotion();
+    }
+
+    public void setReduceMotion(boolean on) {
+        ClientPrefs.setReduceMotion(on);
+        if (connection != null) {
+            connection.getEventBus().post(l -> l.onMotionChanged(on));
+        }
+    }
+
+    public VoiceClient.Status getVoiceStatus() {
+        return voiceStatus;
+    }
+
+    private void postVoiceStatus(VoiceClient.Status status) {
+        this.voiceStatus = status;
+        if (status != null && !status.canTalk() && micOn) {
+            micOn = false;
+            postVoiceState();
+        }
+        if (connection != null) {
+            connection.getEventBus().post(l -> l.onVoiceStatusChanged(status));
+        }
+    }
+
+    private void postVoiceState() {
+        if (connection != null) {
+            boolean mic = micOn;
+            boolean deaf = deafened;
+            connection.getEventBus().post(l -> l.onVoiceStateChanged(mic, deaf));
+        }
     }
 
     public String getCurrentNickname() {
@@ -209,15 +340,11 @@ public class MainFrame extends JFrame implements UiEventListener {
         return currentNickname != null && currentNickname.equalsIgnoreCase(currentHost);
     }
 
-    public List<String> getCurrentMembers() {
-        return new ArrayList<>(currentMembers);
-    }
-
 
     @Override
     public void onDisconnected(String reason) {
         if (!CARD_HOME.equals(currentCard)) {
-            JOptionPane.showMessageDialog(this, "Disconnected from server.", "Connection Lost", JOptionPane.WARNING_MESSAGE);
+            ConfirmDialog.inform(this, "Connection lost", reason + " You're back on the home screen.");
             disconnect();
         }
     }
@@ -229,12 +356,14 @@ public class MainFrame extends JFrame implements UiEventListener {
     }
 
     @Override
-    public void onRoomJoined(String roomCode, String hostName, List<String> members) {
+    public void onRoomJoined(String roomCode, String hostName, List<String> members, int capacity) {
         this.currentRoomCode = roomCode;
+        this.currentCapacity = capacity;
         this.currentHost = hostName;
         this.currentMembers.clear();
         this.currentMembers.addAll(members);
         showCard(CARD_WAITING);
+        postVoiceStatus(VoiceClient.Status.CONNECTING);
     }
 
     @Override
@@ -242,6 +371,7 @@ public class MainFrame extends JFrame implements UiEventListener {
         if (!currentMembers.contains(nickname)) {
             currentMembers.add(nickname);
         }
+        SoundEffects.play(SoundEffects.Sound.MEMBER_JOINED);
     }
 
     @Override
@@ -256,7 +386,8 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     @Override
     public void onKicked(String reason) {
-        JOptionPane.showMessageDialog(this, "You have been kicked from the room by the host (" + reason + ").", "Kicked", JOptionPane.INFORMATION_MESSAGE);
+        ConfirmDialog.inform(this, "Removed from room", "The host removed you from the room (" + reason + ").");
+        setMicOn(false);
         if (voiceClient != null) {
             voiceClient.stop();
         }
@@ -268,6 +399,7 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     @Override
     public void onLeftRoom() {
+        setMicOn(false);
         if (voiceClient != null) {
             voiceClient.stop();
         }
@@ -281,6 +413,13 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     @Override
     public void onGameStarted(Map<String, PlayerColor> playerColors) {
+        showCard(CARD_GAME);
+    }
+
+    @Override
+    public void onGameState(Map<String, PlayerColor> playerColors, Map<String, Integer> pawnSteps,
+                            String currentTurnNickname, long localDeadlineMillis, int lastRoll,
+                            Map<String, Integer> places) {
         showCard(CARD_GAME);
     }
 

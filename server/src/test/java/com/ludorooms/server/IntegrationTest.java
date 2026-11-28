@@ -56,6 +56,10 @@ class IntegrationTest {
 
             String joinedResp = in.readLine();
             assertTrue(joinedResp.startsWith(Protocol.CMD_ROOM_JOINED));
+            // ROOM_JOINED|code|host|members|capacity
+            String[] joinedParts = joinedResp.split(Protocol.SEPARATOR_REGEX, -1);
+            assertEquals(5, joinedParts.length);
+            assertEquals("8", joinedParts[4]);
         }
     }
 
@@ -103,5 +107,106 @@ class IntegrationTest {
             String kickedMsgForBob = in2.readLine();
             assertTrue(kickedMsgForBob.startsWith(Protocol.CMD_KICKED));
         }
+    }
+
+    @Test
+    @DisplayName("TCP Integration: START_GAME is rejected while a game is running")
+    void testStartGameRejectedWhileGameRunning() throws IOException {
+        try (Socket s1 = new Socket("127.0.0.1", port);
+             PrintWriter out1 = new PrintWriter(s1.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8));
+             Socket s2 = new Socket("127.0.0.1", port);
+             PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8))) {
+            s1.setSoTimeout(3000);
+            s2.setSoTimeout(3000);
+
+            out1.println("NICK|alice");
+            in1.readLine(); // OK
+            out1.println("CREATE|4");
+            String code = in1.readLine().split(Protocol.SEPARATOR_REGEX)[1];
+            in1.readLine(); // ROOM_JOINED
+
+            out2.println("NICK|bob");
+            in2.readLine(); // OK
+            out2.println("JOIN|" + code);
+            readUntil(in1, Protocol.CMD_MEMBER_JOINED);
+            // bob's join must finish before alice starts, or the two handlers can deadlock
+            // (lock-ordering bug, PROJECT_CONTEXT.md section 7)
+            readUntil(in2, Protocol.CMD_ROOM_JOINED);
+
+            out1.println(Protocol.CMD_START_GAME);
+            readUntil(in1, Protocol.CMD_TURN_CHANGED);
+
+            out1.println(Protocol.CMD_START_GAME);
+            String err = readUntil(in1, Protocol.CMD_ERR);
+            assertTrue(err.contains("already in progress"));
+
+            // Let bob leave first. Closing both sockets at once mid-game can hit the
+            // server's lock-ordering deadlock (PROJECT_CONTEXT.md section 7).
+            out2.println(Protocol.CMD_LEAVE);
+            readUntil(in1, Protocol.CMD_GAME_OVER);
+        }
+    }
+
+    @Test
+    @DisplayName("TCP Integration: Joining during a game sends a GAME_STATE snapshot")
+    void testJoinDuringGameSendsGameState() throws IOException {
+        try (Socket s1 = new Socket("127.0.0.1", port);
+             PrintWriter out1 = new PrintWriter(s1.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8));
+             Socket s2 = new Socket("127.0.0.1", port);
+             PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8));
+             Socket s3 = new Socket("127.0.0.1", port);
+             PrintWriter out3 = new PrintWriter(s3.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in3 = new BufferedReader(new InputStreamReader(s3.getInputStream(), StandardCharsets.UTF_8))) {
+            s1.setSoTimeout(3000);
+            s2.setSoTimeout(3000);
+            s3.setSoTimeout(3000);
+
+            out1.println("NICK|alice");
+            in1.readLine(); // OK
+            out1.println("CREATE|4");
+            String code = in1.readLine().split(Protocol.SEPARATOR_REGEX)[1];
+
+            out2.println("NICK|bob");
+            in2.readLine(); // OK
+            out2.println("JOIN|" + code);
+            readUntil(in1, Protocol.CMD_MEMBER_JOINED);
+            // bob's join must finish before alice starts, or the two handlers can deadlock
+            // (lock-ordering bug, PROJECT_CONTEXT.md section 7)
+            readUntil(in2, Protocol.CMD_ROOM_JOINED);
+
+            out1.println(Protocol.CMD_START_GAME);
+            readUntil(in1, Protocol.CMD_TURN_CHANGED);
+
+            out3.println("NICK|carol");
+            in3.readLine(); // OK
+            out3.println("JOIN|" + code);
+            readUntil(in3, Protocol.CMD_ROOM_JOINED);
+            String state = readUntil(in3, Protocol.CMD_GAME_STATE);
+            String[] parts = state.split(Protocol.SEPARATOR_REGEX, -1);
+            assertEquals(7, parts.length); // ...|lastRoll|places
+            assertEquals("alice:RED,bob:YELLOW", parts[1]);
+            assertEquals("alice", parts[3]);
+
+            // leave one at a time (see the deadlock note in the start-game test)
+            out3.println(Protocol.CMD_LEAVE);
+            readUntil(in1, Protocol.CMD_MEMBER_LEFT);
+            out2.println(Protocol.CMD_LEAVE);
+            readUntil(in1, Protocol.CMD_GAME_OVER);
+        }
+    }
+
+    private static String readUntil(BufferedReader in, String prefix) throws IOException {
+        String line;
+        while ((line = in.readLine()) != null) {
+            if (line.startsWith(prefix)) {
+                return line;
+            }
+        }
+        fail("Connection closed before " + prefix);
+        return null;
     }
 }
