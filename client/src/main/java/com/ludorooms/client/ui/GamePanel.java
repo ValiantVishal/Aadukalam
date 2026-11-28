@@ -55,6 +55,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
     private String lastRoller = "";
     private final Set<String> leftPlayers = new HashSet<>();
+    private String lastTurnNick = "";
     private int lastRoll = 0;
 
     public GamePanel(MainFrame mainFrame) {
@@ -310,6 +311,8 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         matchActive = true;
         leftPlayers.clear();
+        lastTurnNick = "";
+        gameBoardPanel.clearToasts();
         roomCodeLabel.setText(mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------");
 
         gameBoardPanel.setupGame(assignments);
@@ -445,7 +448,12 @@ public class GamePanel extends JPanel implements UiEventListener {
         if (isMe && matchActive) {
             SoundEffects.play(SoundEffects.Sound.YOUR_TURN);
             mainFrame.requestAttention("Your turn");
+            // an extra turn already got its own message
+            if (!currentTurnNick.equalsIgnoreCase(lastTurnNick)) {
+                gameBoardPanel.showToast("Your turn!", c != null ? UiTheme.colorOf(c) : UiTheme.PRIMARY, true);
+            }
         }
+        lastTurnNick = currentTurnNick;
         gameBoardPanel.setTurnColor(c);
         turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, localDeadlineMillis);
         dicePanel.onTurnChanged(currentTurnNick, isMe);
@@ -488,6 +496,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onPawnCaptured(String capturedPawnId, String byPawnId) {
+        toastCapture(capturedPawnId, byPawnId);
         SoundEffects.play(SoundEffects.Sound.CAPTURE);
         pawnSteps.put(capturedPawnId, 0);
         gameBoardPanel.capturePawn(capturedPawnId);
@@ -496,6 +505,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onGameOver(String winnerNickname) {
         matchActive = false;
+        gameBoardPanel.clearToasts();
         turnIndicatorPanel.stopTimer();
         gameBoardPanel.setTurnColor(null);
         dicePanel.onGameOver();
@@ -585,6 +595,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
         for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
             if (entry.getKey().equalsIgnoreCase(nickname)) {
+                gameBoardPanel.showToast(entry.getKey() + " left the match", UiTheme.GOLD, false);
                 leftPlayers.add(entry.getKey());
                 playerListPanel.markLeft(entry.getKey());
                 gameBoardPanel.removePawnsOf(entry.getValue());
@@ -596,6 +607,61 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onSystemMessage(String message) {
         appendSystemChat(message);
+        if (matchActive) {
+            toastFromSystem(message);
+        }
+    }
+
+    // short board messages for the server notices that matter during play (full text stays in chat)
+    private void toastFromSystem(String message) {
+        String extraTurn = " earned an extra turn!";
+        String timedOut = "Turn timed out for ";
+        String forfeited = "Turn forfeited for ";
+        if (message.endsWith(extraTurn)) {
+            String who = message.substring(0, message.length() - extraTurn.length());
+            gameBoardPanel.showToast(isMe(who) ? "Extra turn!" : who + " gets an extra turn", UiTheme.SUCCESS, false);
+        } else if (message.startsWith(timedOut)) {
+            String who = stripDot(message.substring(timedOut.length()));
+            gameBoardPanel.showToast(isMe(who) ? "Your turn timed out" : "Time's up for " + who, UiTheme.GOLD, false);
+        } else if (message.contains(forfeited)) {
+            String who = stripDot(message.substring(message.indexOf(forfeited) + forfeited.length()));
+            gameBoardPanel.showToast(isMe(who) ? "Three 6s: you lose the turn" : "Three 6s: " + who + " loses the turn", UiTheme.GOLD, false);
+        }
+    }
+
+    private void toastCapture(String capturedPawnId, String byPawnId) {
+        String victim = ownerOf(capturedPawnId);
+        String hunter = ownerOf(byPawnId);
+        if (victim == null || hunter == null) {
+            return;
+        }
+        if (isMe(victim)) {
+            gameBoardPanel.showToast(hunter + " captured your pawn!", UiTheme.DANGER, false);
+        } else if (isMe(hunter)) {
+            gameBoardPanel.showToast("You captured " + victim + "'s pawn!", UiTheme.SUCCESS, false);
+        } else {
+            gameBoardPanel.showToast(hunter + " captured " + victim + "'s pawn", UiTheme.TEXT_MUTED, false);
+        }
+    }
+
+    // "RED-2" -> the nickname playing red
+    private String ownerOf(String pawnId) {
+        int dash = pawnId.indexOf('-');
+        PlayerColor color = PlayerColor.fromString(dash > 0 ? pawnId.substring(0, dash) : pawnId);
+        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
+            if (entry.getValue() == color) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
+    private boolean isMe(String nickname) {
+        return nickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
+    }
+
+    private static String stripDot(String s) {
+        return s.endsWith(".") ? s.substring(0, s.length() - 1) : s;
     }
 
     @Override

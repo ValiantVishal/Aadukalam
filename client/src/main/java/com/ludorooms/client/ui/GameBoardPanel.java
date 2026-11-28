@@ -69,6 +69,16 @@ public class GameBoardPanel extends JPanel {
     private PlayerColor turnColor = null;
     private final Timer pulseTimer = new Timer(60, e -> repaintTurnYard());
 
+    // event messages in a strip above the board (never over pawns); only the strip is repainted
+    private final BoardToasts toasts = new BoardToasts();
+    private final Timer toastTimer = new Timer(40, e -> {
+        boolean active = toasts.tick();
+        repaint(toastStripBounds());
+        if (!active) {
+            ((Timer) e.getSource()).stop();
+        }
+    });
+
     // recomputed on every paint
     private float boardOriginX;
     private float boardOriginY;
@@ -182,6 +192,24 @@ public class GameBoardPanel extends JPanel {
             }
         }
         repaint();
+    }
+
+    public void showToast(String text, Color accent, boolean priority) {
+        toasts.add(text, accent, priority);
+        toasts.tick();
+        if (!toastTimer.isRunning()) {
+            toastTimer.start();
+        }
+        repaint(toastStripBounds());
+    }
+
+    public void clearToasts() {
+        toasts.clear();
+        repaint(toastStripBounds());
+    }
+
+    private Rectangle toastStripBounds() {
+        return new Rectangle(0, 0, getWidth(), BoardToasts.stripHeight() + 2);
     }
 
     private void repaintTurnYard() {
@@ -364,7 +392,8 @@ public class GameBoardPanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
         int w = getWidth();
-        int h = getHeight();
+        int strip = BoardToasts.stripHeight(); // reserved above the board for event messages
+        int h = getHeight() - strip;
         int minDim = Math.min(w, h) - 32;
         if (minDim <= 0) {
             g2.dispose();
@@ -374,7 +403,7 @@ public class GameBoardPanel extends JPanel {
         boardSize = minDim;
         cellSize = boardSize / BoardGeometry.GRID_SIZE;
         boardOriginX = (w - boardSize) / 2f;
-        boardOriginY = (h - boardSize) / 2f;
+        boardOriginY = strip + (h - boardSize) / 2f;
 
         // dark rounded frame, light board inside
         g2.setColor(UiTheme.BOARD_FRAME);
@@ -396,6 +425,7 @@ public class GameBoardPanel extends JPanel {
         drawSafeStars(g2);
         drawTurnHighlight(g2);
         drawPawns(g2);
+        toasts.paint(g2, boardOriginX - 12, Math.max(2f, boardOriginY - 12 - BoardToasts.stripHeight() + 2), boardSize + 24);
 
         g2.dispose();
     }
