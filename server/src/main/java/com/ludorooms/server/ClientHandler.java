@@ -60,6 +60,7 @@ public class ClientHandler implements Runnable {
     private volatile int speakerId = 0; // public id other members see in VOICE_USERS and on audio packets
     private volatile boolean running = true;
     private volatile long lastActiveTime = System.currentTimeMillis();
+    private final long connectedAt = System.currentTimeMillis();
 
     public ClientHandler(Socket socket, ChatServer server, RoomManager roomManager, Map<String, ClientHandler> nicknameMap) {
         this.socket = socket;
@@ -93,6 +94,10 @@ public class ClientHandler implements Runnable {
         return lastActiveTime;
     }
 
+    public long getConnectedAt() {
+        return connectedAt;
+    }
+
     @Override
     public void run() {
         readerThread = Thread.currentThread();
@@ -123,6 +128,9 @@ public class ClientHandler implements Runnable {
         } finally {
             disconnect();
             finishOutput();
+            if (server != null) {
+                server.connectionClosed(this);
+            }
         }
     }
 

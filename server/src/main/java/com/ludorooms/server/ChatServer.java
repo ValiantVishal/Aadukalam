@@ -7,9 +7,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -28,12 +31,28 @@ public class ChatServer {
     private final Map<String, ClientHandler> nicknameMap;
     private final VoiceRelay voiceRelay;
     private final ScheduledExecutorService cleanupExecutor;
+    private final ServerLimits limits;
+    // every open connection, with or without a nickname
+    private final Set<ClientHandler> connections = ConcurrentHashMap.newKeySet();
     private volatile boolean running = true;
     private ServerSocket serverSocket;
 
+    // how often the sweeper looks for silent clients and sockets that never sent NICK
+    private static final int SWEEP_INTERVAL_SECONDS = 1;
+    // a refused client gets this long, and this many bytes, to finish sending before we close
+    private static final int REFUSE_DRAIN_TIMEOUT_MS = 1000;
+    private static final int REFUSE_DRAIN_MAX_BYTES = 4096;
+
+    private final CountDownLatch listening = new CountDownLatch(1);
+
     public ChatServer(int tcpPort, int udpPort) {
+        this(tcpPort, udpPort, ServerLimits.fromConfig());
+    }
+
+    public ChatServer(int tcpPort, int udpPort, ServerLimits limits) {
         this.tcpPort = tcpPort;
         this.udpPort = udpPort;
+        this.limits = limits;
         this.roomManager = new RoomManager();
         this.nicknameMap = new ConcurrentHashMap<>();
         this.voiceRelay = new VoiceRelay(udpPort);
@@ -64,6 +83,7 @@ public class ChatServer {
         try {
             serverSocket = new ServerSocket(tcpPort);
             logger.info("Ludo Rooms Server successfully listening on TCP port {}", tcpPort);
+            listening.countDown();
 
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
             voiceThread.start();
@@ -71,15 +91,21 @@ public class ChatServer {
             printServerInfo();
             warnIfDiceFixed();
 
-            // look for silent clients every 10s
-            cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients, 10, 10, TimeUnit.SECONDS);
+            cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients,
+                    SWEEP_INTERVAL_SECONDS, SWEEP_INTERVAL_SECONDS, TimeUnit.SECONDS);
 
             Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "server-shutdown-hook"));
 
             while (running) {
                 try {
                     Socket socket = serverSocket.accept();
+                    String refusal = refusalFor(socket.getInetAddress());
+                    if (refusal != null) {
+                        refuse(socket, refusal);
+                        continue;
+                    }
                     ClientHandler handler = new ClientHandler(socket, this, roomManager, nicknameMap);
+                    connections.add(handler);
 
                     Thread.ofVirtual()
                           .name("client-vt-", 1)
@@ -166,14 +192,78 @@ public class ChatServer {
         return ipToIface;
     }
 
-    // Clients ping every 10s, so 30s of silence means they're gone.
+    // only called from the accept thread, so the counts can't race with another accept
+    private String refusalFor(InetAddress address) {
+        long fromSameHost = connections.stream()
+                .filter(c -> address.equals(c.getRemoteAddress()))
+                .count();
+        return refusalReason(limits, connections.size(), fromSameHost, address);
+    }
+
+    // null when the connection may stay; loopback is exempt from the per-IP cap
+    static String refusalReason(ServerLimits limits, int open, long fromSameHost, InetAddress address) {
+        if (open >= limits.maxConnections()) {
+            return "Server is full, try again later.";
+        }
+        if (!address.isLoopbackAddress() && fromSameHost >= limits.maxConnectionsPerIp()) {
+            return "Too many connections from your address.";
+        }
+        return null;
+    }
+
+    // Off the accept thread. Reads what the client already sent (e.g. its NICK) before closing:
+    // closing with unread input makes the OS reset the connection, and the ERR would be lost.
+    private void refuse(Socket socket, String reason) {
+        logger.warn("Refused connection from {}: {}", socket.getRemoteSocketAddress(), reason);
+        Thread.ofVirtual().name("refuse-", 1).start(() -> {
+            try (socket) {
+                socket.setSoTimeout(REFUSE_DRAIN_TIMEOUT_MS);
+                socket.getOutputStream().write((Protocol.CMD_ERR + Protocol.SEPARATOR + reason + "\n")
+                        .getBytes(StandardCharsets.UTF_8));
+                socket.shutdownOutput();
+                InputStream in = socket.getInputStream();
+                byte[] sink = new byte[Protocol.MAX_LINE_BYTES];
+                int drained = 0;
+                int n;
+                while (drained < REFUSE_DRAIN_MAX_BYTES && (n = in.read(sink)) != -1) {
+                    drained += n;
+                }
+            } catch (IOException e) {
+                logger.debug("Refused socket {}: {}", socket.getRemoteSocketAddress(), e.getMessage());
+            }
+        });
+    }
+
+    // true once the TCP socket is bound and accepting (start() runs on its own thread)
+    public boolean awaitListening(long timeout, TimeUnit unit) throws InterruptedException {
+        return listening.await(timeout, unit);
+    }
+
+    public int getConnectionCount() {
+        return connections.size();
+    }
+
+    // a handler's thread is done; frees its slot
+    void connectionClosed(ClientHandler handler) {
+        connections.remove(handler);
+    }
+
+    // Clients ping every 10s, so 30s of silence means they're gone. A socket that hasn't
+    // sent NICK within the NICK timeout is dropped too, or it could hold a slot forever.
     private void dropSilentClients() {
         long now = System.currentTimeMillis();
-        long timeoutMillis = Protocol.CONNECTION_TIMEOUT_SECONDS * 1000L;
+        long silentMillis = Protocol.CONNECTION_TIMEOUT_SECONDS * 1000L;
+        long nickMillis = limits.nickTimeoutSeconds() * 1000L;
 
-        for (ClientHandler handler : nicknameMap.values()) {
-            if (now - handler.getLastActiveTime() > timeoutMillis) {
-                logger.warn("Disconnecting client {} due to inactivity timeout (>30s silent)", handler.getNickname());
+        for (ClientHandler handler : connections) {
+            if (handler.getNickname() == null) {
+                if (now - handler.getConnectedAt() > nickMillis) {
+                    logger.info("Dropping {}: no NICK within {} s", handler.getRemoteAddress(), limits.nickTimeoutSeconds());
+                    handler.disconnect();
+                }
+            } else if (now - handler.getLastActiveTime() > silentMillis) {
+                logger.warn("Disconnecting client {} due to inactivity timeout (>{}s silent)",
+                        handler.getNickname(), Protocol.CONNECTION_TIMEOUT_SECONDS);
                 handler.disconnect();
             }
         }
