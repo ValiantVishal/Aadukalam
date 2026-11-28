@@ -3,15 +3,26 @@ package com.ludorooms.client.ui;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 
 /**
  * Shown when the match ends. Only way out is back to the lobby.
  */
 public class GameOverDialog extends JDialog {
 
+    private boolean closed = false;
+
     public GameOverDialog(Frame owner, String winnerNickname, boolean isLocalWinner, Runnable onBackToLobby) {
         super(owner, "Game Over", true);
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        // the X button does the same as "Back to Lobby", otherwise we'd be stuck on a dead game screen
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                close(onBackToLobby);
+            }
+        });
         setResizable(false);
 
         JPanel content = new JPanel(new BorderLayout(0, 16));
@@ -47,12 +58,7 @@ public class GameOverDialog extends JDialog {
         lobbyButton.setFocusPainted(false);
         lobbyButton.setPreferredSize(new Dimension(220, 42));
         lobbyButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        lobbyButton.addActionListener(e -> {
-            dispose();
-            if (onBackToLobby != null) {
-                onBackToLobby.run();
-            }
-        });
+        lobbyButton.addActionListener(e -> close(onBackToLobby));
 
         JPanel buttonWrapper = new JPanel(new FlowLayout(FlowLayout.CENTER));
         buttonWrapper.setOpaque(false);
@@ -62,5 +68,16 @@ public class GameOverDialog extends JDialog {
         getContentPane().add(content);
         pack();
         setLocationRelativeTo(owner);
+    }
+
+    private void close(Runnable action) {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        dispose();
+        if (action != null) {
+            action.run();
+        }
     }
 }
