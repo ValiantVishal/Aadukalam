@@ -119,6 +119,7 @@ class IntegrationTest {
              PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8);
              BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8))) {
             s1.setSoTimeout(3000);
+            s2.setSoTimeout(3000);
 
             out1.println("NICK|alice");
             in1.readLine(); // OK
@@ -130,6 +131,9 @@ class IntegrationTest {
             in2.readLine(); // OK
             out2.println("JOIN|" + code);
             readUntil(in1, Protocol.CMD_MEMBER_JOINED);
+            // bob's join must finish before alice starts, or the two handlers can deadlock
+            // (lock-ordering bug, PROJECT_CONTEXT.md section 7)
+            readUntil(in2, Protocol.CMD_ROOM_JOINED);
 
             out1.println(Protocol.CMD_START_GAME);
             readUntil(in1, Protocol.CMD_TURN_CHANGED);
@@ -158,6 +162,7 @@ class IntegrationTest {
              PrintWriter out3 = new PrintWriter(s3.getOutputStream(), true, StandardCharsets.UTF_8);
              BufferedReader in3 = new BufferedReader(new InputStreamReader(s3.getInputStream(), StandardCharsets.UTF_8))) {
             s1.setSoTimeout(3000);
+            s2.setSoTimeout(3000);
             s3.setSoTimeout(3000);
 
             out1.println("NICK|alice");
@@ -169,6 +174,9 @@ class IntegrationTest {
             in2.readLine(); // OK
             out2.println("JOIN|" + code);
             readUntil(in1, Protocol.CMD_MEMBER_JOINED);
+            // bob's join must finish before alice starts, or the two handlers can deadlock
+            // (lock-ordering bug, PROJECT_CONTEXT.md section 7)
+            readUntil(in2, Protocol.CMD_ROOM_JOINED);
 
             out1.println(Protocol.CMD_START_GAME);
             readUntil(in1, Protocol.CMD_TURN_CHANGED);
