@@ -492,8 +492,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             updateRoomState();
         }
         if (MainFrame.CARD_WAITING.equals(mainFrame.getCurrentCard())) {
-            chatArea.append("[Error] " + errorMessage + "
-");
+            chatArea.append("[Error] " + errorMessage + "\n");
             chatArea.setCaretPosition(chatArea.getDocument().getLength());
         }
     }

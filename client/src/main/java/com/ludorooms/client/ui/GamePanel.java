@@ -395,8 +395,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         if (!MainFrame.CARD_GAME.equals(mainFrame.getCurrentCard())) {
             return;
         }
-        chatArea.append("[Error] " + errorMessage + "
-");
+        chatArea.append("[Error] " + errorMessage + "\n");
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
 
         dicePanel.onRequestFailed();
