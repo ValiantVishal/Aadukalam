@@ -50,6 +50,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private List<String> lastValidMoves = new ArrayList<>();
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
     private String lastRoller = "";
+    private final Set<String> leftPlayers = new HashSet<>();
     private int lastRoll = 0;
 
     public GamePanel(MainFrame mainFrame) {
@@ -285,6 +286,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
 
         matchActive = true;
+        leftPlayers.clear();
         roomCodeLabel.setText(mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------");
         chatArea.clear();
 
@@ -302,6 +304,23 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     public boolean isMatchActive() {
         return matchActive;
+    }
+
+    private List<GameOverDialog.Standing> buildStandings() {
+        List<GameOverDialog.Standing> standings = new ArrayList<>();
+        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
+            PlayerColor color = entry.getValue();
+            int finished = 0;
+            for (int i = 0; i < 4; i++) {
+                Integer s = pawnSteps.get(color.name() + "-" + i);
+                if (s != null && s >= BoardGeometry.STEPS_TO_FINISH) {
+                    finished++;
+                }
+            }
+            standings.add(new GameOverDialog.Standing(entry.getKey(), UiTheme.colorOf(color), finished, leftPlayers.contains(entry.getKey())));
+        }
+        standings.sort((a, b) -> Integer.compare(b.finished(), a.finished()));
+        return standings;
     }
 
     // members without a color (joined late, or 5th+ in the room) just watch
@@ -469,6 +488,7 @@ public class GamePanel extends JPanel implements UiEventListener {
                 (Frame) SwingUtilities.getWindowAncestor(this),
                 winnerNickname,
                 isMe,
+                buildStandings(),
                 () -> {
                     gameOverDialog = null;
                     mainFrame.returnToRoom();
@@ -543,6 +563,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
         for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
             if (entry.getKey().equalsIgnoreCase(nickname)) {
+                leftPlayers.add(entry.getKey());
                 playerListPanel.markLeft(entry.getKey());
                 gameBoardPanel.removePawnsOf(entry.getValue());
             }

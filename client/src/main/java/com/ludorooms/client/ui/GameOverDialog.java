@@ -5,15 +5,21 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.List;
 
 /**
  * Shown when the match ends. Back to the room (for a rematch) or leave the room.
  */
 public class GameOverDialog extends JDialog {
 
+    // one row of the final standings
+    public record Standing(String nickname, Color color, int finished, boolean left) {
+    }
+
     private boolean closed = false;
 
-    public GameOverDialog(Frame owner, String winnerNickname, boolean isLocalWinner, Runnable onBackToRoom, Runnable onLeaveRoom) {
+    public GameOverDialog(Frame owner, String winnerNickname, boolean isLocalWinner, List<Standing> standings,
+                          Runnable onBackToRoom, Runnable onLeaveRoom) {
         super(owner, "Game Over", true);
         // the X button does the same as "Back to Room", otherwise we'd be stuck on a dead game screen
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
@@ -44,12 +50,38 @@ public class GameOverDialog extends JDialog {
         centerPanel.add(titleLabel);
         centerPanel.add(Box.createVerticalStrut(6));
 
-        String desc = isLocalWinner
-                ? "Congratulations! You moved all 4 pawns to home!"
-                : winnerNickname + " won the match by finishing all 4 pawns!";
+        // a win with fewer than 4 pawns home means everyone else left
+        boolean byForfeit = standings.stream()
+                .anyMatch(st -> st.nickname().equalsIgnoreCase(winnerNickname) && st.finished() < 4);
+        String desc;
+        if (byForfeit) {
+            desc = isLocalWinner ? "Everyone else left, so you win!" : "Everyone else left, so " + winnerNickname + " wins.";
+        } else {
+            desc = isLocalWinner ? "Congratulations! You moved all 4 pawns home!" : winnerNickname + " moved all 4 pawns home!";
+        }
         JLabel messageLabel = UiTheme.label(desc, UiTheme.FONT_BODY, UiTheme.TEXT_MUTED);
         messageLabel.setAlignmentX(CENTER_ALIGNMENT);
         centerPanel.add(messageLabel);
+        centerPanel.add(Box.createVerticalStrut(18));
+
+        // final standings: most pawns home first
+        JPanel table = UiTheme.card(new JPanel(new GridLayout(0, 1, 0, 6)), 12, 16);
+        table.setBackground(UiTheme.BG_RAISED);
+        for (Standing st : standings) {
+            JPanel row = new JPanel(new BorderLayout(10, 0));
+            row.setOpaque(false);
+            JLabel name = UiTheme.label(st.nickname() + (st.left() ? "  (left)" : ""), UiTheme.FONT_BODY_BOLD,
+                    st.left() ? UiTheme.TEXT_DISABLED : UiTheme.TEXT_PRIMARY);
+            name.setIcon(Icons.chip(st.color(), 12));
+            name.setIconTextGap(10);
+            row.add(name, BorderLayout.WEST);
+            JLabel home = new JLabel(Icons.homePips(st.finished(), st.color()));
+            home.setToolTipText(st.finished() + " of 4 pawns home");
+            row.add(home, BorderLayout.EAST);
+            table.add(row);
+        }
+        table.setAlignmentX(CENTER_ALIGNMENT);
+        centerPanel.add(table);
 
         content.add(centerPanel, BorderLayout.CENTER);
 
