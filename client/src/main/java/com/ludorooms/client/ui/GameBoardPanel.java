@@ -162,6 +162,18 @@ public class GameBoardPanel extends JPanel {
         repaint();
     }
 
+    // jump straight to a position (state snapshot), no animation
+    public void placePawn(String pawnId, int steps) {
+        PawnState p = pawns.get(pawnId);
+        if (p != null) {
+            p.steps = steps;
+            Point2D.Float pt = BoardGeometry.getCoordinates(p.color, p.pawnIndex, steps);
+            p.animX = p.targetX = pt.x;
+            p.animY = p.targetY = pt.y;
+            repaint();
+        }
+    }
+
     // the server drops a player's pawns when they leave mid-game, so we do too
     public void removePawnsOf(PlayerColor color) {
         pawns.values().removeIf(p -> p.color == color);

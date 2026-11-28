@@ -359,6 +359,12 @@ public class MainFrame extends JFrame implements UiEventListener {
     }
 
     @Override
+    public void onGameState(Map<String, PlayerColor> playerColors, Map<String, Integer> pawnSteps,
+                            String currentTurnNickname, long localDeadlineMillis, int lastRoll) {
+        showCard(CARD_GAME);
+    }
+
+    @Override
     public void onVoiceReady(int voiceToken, int udpPort) {
         if (voiceClient != null) {
             voiceClient.start(voiceToken, udpPort);

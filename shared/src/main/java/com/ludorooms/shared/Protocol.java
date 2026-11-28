@@ -67,6 +67,9 @@ public final class Protocol {
     public static final String CMD_PAWN_MOVED = "PAWN_MOVED";
     public static final String CMD_PAWN_CAPTURED = "PAWN_CAPTURED";
     public static final String CMD_GAME_OVER = "GAME_OVER";
+    // snapshot for someone joining mid-game:
+    // GAME_STATE|nick:COLOR,...|pawnId:steps,...|turnNick|millisLeft|lastRoll (0 = not rolled yet)
+    public static final String CMD_GAME_STATE = "GAME_STATE";
 
     // Strip '|' and newlines so user text can't add fields or extra messages.
     public static String sanitizeText(String text) {

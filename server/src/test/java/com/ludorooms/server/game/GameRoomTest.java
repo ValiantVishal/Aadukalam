@@ -83,6 +83,24 @@ public class GameRoomTest {
     }
 
     @Test
+    public void testBuildStateMessage() {
+        gameRoom.startMatch();
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.handleRoll(aliceHandler);
+        gameRoom.handleMove(aliceHandler, "RED-0");
+
+        // GAME_STATE|assignments|pawnSteps|turnNick|millisLeft|lastRoll
+        String[] parts = gameRoom.buildStateMessage().split(Protocol.SEPARATOR_REGEX, -1);
+        assertEquals(Protocol.CMD_GAME_STATE, parts[0]);
+        assertEquals("alice:RED,bob:GREEN", parts[1]);
+        assertTrue(parts[2].contains("RED-0:1"));
+        assertTrue(parts[2].contains("GREEN-3:0"));
+        assertEquals("alice", parts[3]); // a 6 gives an extra turn
+        assertTrue(Long.parseLong(parts[4]) > 0);
+        assertEquals("0", parts[5]); // new turn, not rolled yet
+    }
+
+    @Test
     public void testTurnChangedSendsRemainingMillis() {
         gameRoom.startMatch();
 

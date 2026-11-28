@@ -36,6 +36,7 @@ public class GameRoom {
     private boolean hasRolled = false;
     private List<Pawn> legalMoves = new ArrayList<>();
     private ScheduledFuture<?> turnTimer;
+    private long turnDeadline = 0; // server clock, only used to work out time left for GAME_STATE
     private volatile boolean gameOver = false;
 
     private final int turnTimeoutSeconds;
@@ -104,6 +105,7 @@ public class GameRoom {
 
         Player current = players.get(currentTurnIndex);
         long turnMillis = turnTimeoutSeconds * 1000L;
+        turnDeadline = System.currentTimeMillis() + turnMillis;
 
         // send time left, not a deadline: client and server clocks may not agree
         room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnMillis);
@@ -112,6 +114,27 @@ public class GameRoom {
             turnTimer.cancel(false);
         }
         turnTimer = timerExecutor.schedule(this::handleTurnTimeout, turnTimeoutSeconds, TimeUnit.SECONDS);
+    }
+
+    // everything a late joiner needs to draw the board and the turn
+    public synchronized String buildStateMessage() {
+        String assignments = players.stream()
+                .map(p -> p.getNickname() + ":" + p.getColor().name())
+                .collect(Collectors.joining(","));
+        String pawnSteps = players.stream()
+                .flatMap(p -> p.getPawns().stream())
+                .map(pawn -> pawn.getId() + ":" + pawn.getSteps())
+                .collect(Collectors.joining(","));
+        Player current = getCurrentPlayer();
+        String turnNick = current != null ? current.getNickname() : "";
+        long millisLeft = Math.max(0, turnDeadline - System.currentTimeMillis());
+        int roll = hasRolled ? lastRoll : 0;
+
+        return Protocol.CMD_GAME_STATE + Protocol.SEPARATOR + assignments
+                + Protocol.SEPARATOR + pawnSteps
+                + Protocol.SEPARATOR + turnNick
+                + Protocol.SEPARATOR + millisLeft
+                + Protocol.SEPARATOR + roll;
     }
 
     public synchronized void handleRoll(ClientHandler client) {

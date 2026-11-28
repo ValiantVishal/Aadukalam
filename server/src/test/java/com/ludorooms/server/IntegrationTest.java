@@ -145,6 +145,52 @@ class IntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("TCP Integration: Joining during a game sends a GAME_STATE snapshot")
+    void testJoinDuringGameSendsGameState() throws IOException {
+        try (Socket s1 = new Socket("127.0.0.1", port);
+             PrintWriter out1 = new PrintWriter(s1.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8));
+             Socket s2 = new Socket("127.0.0.1", port);
+             PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8));
+             Socket s3 = new Socket("127.0.0.1", port);
+             PrintWriter out3 = new PrintWriter(s3.getOutputStream(), true, StandardCharsets.UTF_8);
+             BufferedReader in3 = new BufferedReader(new InputStreamReader(s3.getInputStream(), StandardCharsets.UTF_8))) {
+            s1.setSoTimeout(3000);
+            s3.setSoTimeout(3000);
+
+            out1.println("NICK|alice");
+            in1.readLine(); // OK
+            out1.println("CREATE|4");
+            String code = in1.readLine().split(Protocol.SEPARATOR_REGEX)[1];
+
+            out2.println("NICK|bob");
+            in2.readLine(); // OK
+            out2.println("JOIN|" + code);
+            readUntil(in1, Protocol.CMD_MEMBER_JOINED);
+
+            out1.println(Protocol.CMD_START_GAME);
+            readUntil(in1, Protocol.CMD_TURN_CHANGED);
+
+            out3.println("NICK|carol");
+            in3.readLine(); // OK
+            out3.println("JOIN|" + code);
+            readUntil(in3, Protocol.CMD_ROOM_JOINED);
+            String state = readUntil(in3, Protocol.CMD_GAME_STATE);
+            String[] parts = state.split(Protocol.SEPARATOR_REGEX, -1);
+            assertEquals(6, parts.length);
+            assertEquals("alice:RED,bob:GREEN", parts[1]);
+            assertEquals("alice", parts[3]);
+
+            // leave one at a time (see the deadlock note in the start-game test)
+            out3.println(Protocol.CMD_LEAVE);
+            readUntil(in1, Protocol.CMD_MEMBER_LEFT);
+            out2.println(Protocol.CMD_LEAVE);
+            readUntil(in1, Protocol.CMD_GAME_OVER);
+        }
+    }
+
     private static String readUntil(BufferedReader in, String prefix) throws IOException {
         String line;
         while ((line = in.readLine()) != null) {

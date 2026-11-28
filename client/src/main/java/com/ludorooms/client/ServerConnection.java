@@ -251,17 +251,36 @@ public class ServerConnection {
             case Protocol.CMD_GAME_STARTED -> {
                 String assignments = parts.length > 1 ? parts[1] : "";
                 System.out.println("\n[Game] Match started! Assignments: " + assignments);
-                Map<String, PlayerColor> colorMap = new LinkedHashMap<>();
-                for (String pair : assignments.split(",")) {
-                    String[] kv = pair.split(":");
-                    if (kv.length == 2) {
-                        PlayerColor c = PlayerColor.fromString(kv[1]);
-                        if (c != null) {
-                            colorMap.put(kv[0].trim(), c);
+                Map<String, PlayerColor> colorMap = parseAssignments(assignments);
+                eventBus.post(l -> l.onGameStarted(colorMap));
+            }
+            case Protocol.CMD_GAME_STATE -> {
+                // GAME_STATE|nick:COLOR,...|pawnId:steps,...|turnNick|millisLeft|lastRoll
+                Map<String, PlayerColor> colorMap = parseAssignments(parts.length > 1 ? parts[1] : "");
+                Map<String, Integer> steps = new HashMap<>();
+                if (parts.length > 2 && !parts[2].isBlank()) {
+                    for (String pair : parts[2].split(",")) {
+                        String[] kv = pair.split(":");
+                        if (kv.length == 2) {
+                            try {
+                                steps.put(kv[0].trim(), Integer.parseInt(kv[1].trim()));
+                            } catch (NumberFormatException ignored) {
+                            }
                         }
                     }
                 }
-                eventBus.post(l -> l.onGameStarted(colorMap));
+                String turnNick = parts.length > 3 ? parts[3] : "";
+                long millisLeft = 0;
+                int lastRoll = 0;
+                try {
+                    millisLeft = parts.length > 4 ? Long.parseLong(parts[4]) : 0;
+                    lastRoll = parts.length > 5 ? Integer.parseInt(parts[5]) : 0;
+                } catch (NumberFormatException ignored) {
+                }
+                long deadline = System.currentTimeMillis() + millisLeft;
+                int roll = lastRoll;
+                System.out.println("\n[Game] A match is in progress. You're watching.");
+                eventBus.post(l -> l.onGameState(colorMap, steps, turnNick, deadline, roll));
             }
             case Protocol.CMD_TURN_CHANGED -> {
                 // TURN_CHANGED|<nickname>|<millis left>, turned into a deadline on our own clock
@@ -334,6 +353,21 @@ public class ServerConnection {
         }
         System.out.print("> ");
         System.out.flush();
+    }
+
+    // "alice:RED,bob:GREEN" in join order
+    private static Map<String, PlayerColor> parseAssignments(String assignments) {
+        Map<String, PlayerColor> colorMap = new LinkedHashMap<>();
+        for (String pair : assignments.split(",")) {
+            String[] kv = pair.split(":");
+            if (kv.length == 2) {
+                PlayerColor c = PlayerColor.fromString(kv[1]);
+                if (c != null) {
+                    colorMap.put(kv[0].trim(), c);
+                }
+            }
+        }
+        return colorMap;
     }
 
     public synchronized void send(String message) {

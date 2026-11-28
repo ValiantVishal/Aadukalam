@@ -62,4 +62,8 @@ public interface UiEventListener {
     default void onPawnCaptured(String capturedPawnId, String byPawnId) {}
 
     default void onGameOver(String winnerNickname) {}
+
+    // joined while a match was running: full board snapshot, we watch until the next match
+    default void onGameState(Map<String, PlayerColor> playerColors, Map<String, Integer> pawnSteps,
+                             String currentTurnNickname, long localDeadlineMillis, int lastRoll) {}
 }

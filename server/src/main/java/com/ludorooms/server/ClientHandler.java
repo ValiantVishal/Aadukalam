@@ -214,6 +214,11 @@ public class ClientHandler implements Runnable {
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + nickname + " joined the room.", this);
 
         sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString() + Protocol.SEPARATOR + room.getMaxMembers());
+        GameRoom game = room.getActiveGame();
+        if (game != null && !game.isGameOver()) {
+            // joining mid-game: you watch until the next match
+            sendMessage(game.buildStateMessage());
+        }
         logger.info("User {} joined room {}", nickname, room.getRoomCode());
     }
 

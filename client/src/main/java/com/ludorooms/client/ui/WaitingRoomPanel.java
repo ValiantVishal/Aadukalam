@@ -32,6 +32,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private final JButton kickButton;
     private final JButton muteMemberButton;
     private final JButton startGameButton;
+    private final JLabel startNoteLabel;
 
     private final JToggleButton micToggleButton;
     private final JToggleButton deafenToggleButton;
@@ -197,6 +198,11 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         leftBottomPanel.add(startGameButton, BorderLayout.SOUTH);
 
+        startNoteLabel = new JLabel(" ", SwingConstants.CENTER);
+        startNoteLabel.setFont(UiTheme.FONT_SMALL);
+        startNoteLabel.setForeground(UiTheme.TEXT_MUTED);
+        leftBottomPanel.add(startNoteLabel, BorderLayout.CENTER);
+
         leftColumn.add(leftBottomPanel, BorderLayout.SOUTH);
         contentPanel.add(leftColumn, gbc);
 
@@ -311,6 +317,13 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
                 startGameButton.setEnabled(false);
                 startGameButton.setToolTipText("Waiting for at least 2 players to join before starting.");
             }
+        }
+
+        // Ludo has 4 colors; anyone after the 4th member watches
+        if (count > 4) {
+            startNoteLabel.setText("Only the first 4 members play. The rest will watch.");
+        } else {
+            startNoteLabel.setText(" ");
         }
 
         updateMemberActionButtons();

@@ -131,6 +131,15 @@ public class DicePanel extends JPanel {
         }
     }
 
+    // spectators get no Roll button
+    public void setSpectating(boolean spectating) {
+        rollButton.setVisible(!spectating);
+        if (spectating) {
+            statusLabel.setText("You're watching this match.");
+            statusLabel.setForeground(UiTheme.TEXT_MUTED);
+        }
+    }
+
     public void onGameOver() {
         isMyTurn = false;
         awaitingRoll = false;

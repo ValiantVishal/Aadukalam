@@ -34,6 +34,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final JButton sendChatButton;
 
     private final JLabel roomCodeLabel;
+    private final JLabel spectatorBadge;
     private final JButton leaveButton;
 
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
@@ -69,6 +70,18 @@ public class GamePanel extends JPanel implements UiEventListener {
         roomCodeLabel.setFont(UiTheme.FONT_BODY_BOLD);
         roomCodeLabel.setForeground(UiTheme.PRIMARY);
         leftHeader.add(roomCodeLabel);
+
+        spectatorBadge = new JLabel("SPECTATING", new EyeIcon(UiTheme.GOLD), SwingConstants.LEFT);
+        spectatorBadge.setFont(UiTheme.FONT_SMALL.deriveFont(Font.BOLD));
+        spectatorBadge.setForeground(UiTheme.GOLD);
+        spectatorBadge.setIconTextGap(6);
+        spectatorBadge.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UiTheme.GOLD, 1, true),
+                new EmptyBorder(2, 8, 2, 8)
+        ));
+        spectatorBadge.setToolTipText("You're not playing in this match. You'll be able to play in the next one.");
+        spectatorBadge.setVisible(false);
+        leftHeader.add(spectatorBadge);
 
         headerPanel.add(leftHeader, BorderLayout.WEST);
 
@@ -205,6 +218,13 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     public void onMatchStarted(Map<String, PlayerColor> assignments) {
+        setupMatch(assignments);
+        appendSystemChat(isSpectating()
+                ? "Match has started. Only the first 4 members play, so you're watching this one."
+                : "Match has started! Good luck!");
+    }
+
+    private void setupMatch(Map<String, PlayerColor> assignments) {
         // a rematch can start while someone still has the last game's dialog open
         if (gameOverDialog != null) {
             gameOverDialog.dismiss();
@@ -223,12 +243,37 @@ public class GamePanel extends JPanel implements UiEventListener {
         matchActive = true;
         roomCodeLabel.setText("Room: " + (mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------"));
         chatArea.setText("");
-        appendSystemChat("Match has started! Good luck!");
 
         gameBoardPanel.setupGame(assignments);
         playerListPanel.setupPlayers(assignments);
+
+        boolean spectating = isSpectating();
+        spectatorBadge.setVisible(spectating);
+        dicePanel.setSpectating(spectating);
+        leaveButton.setText(spectating ? "Leave Room" : "🚪 Leave Game");
+
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
+    }
+
+    // members without a color (joined late, or 5th+ in the room) just watch
+    private boolean isSpectating() {
+        String me = mainFrame.getCurrentNickname();
+        return playerColors.keySet().stream().noneMatch(n -> n.equalsIgnoreCase(me));
+    }
+
+    private void recountFinished() {
+        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
+            PlayerColor color = entry.getValue();
+            int finished = 0;
+            for (int i = 0; i < 4; i++) {
+                Integer s = pawnSteps.get(color.name() + "-" + i);
+                if (s != null && s >= BoardGeometry.STEPS_TO_FINISH) {
+                    finished++;
+                }
+            }
+            playerListPanel.updateFinishedCount(color, finished);
+        }
     }
 
     private void handlePawnClicked(String pawnId) {
@@ -308,6 +353,22 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     @Override
+    public void onGameState(Map<String, PlayerColor> colors, Map<String, Integer> steps,
+                            String currentTurnNick, long localDeadlineMillis, int lastRoll) {
+        setupMatch(colors);
+        for (Map.Entry<String, Integer> entry : steps.entrySet()) {
+            pawnSteps.put(entry.getKey(), entry.getValue());
+            gameBoardPanel.placePawn(entry.getKey(), entry.getValue());
+        }
+        recountFinished();
+        onTurnChanged(currentTurnNick, localDeadlineMillis);
+        if (lastRoll > 0) {
+            dicePanel.onDiceResult(currentTurnNick, lastRoll);
+        }
+        appendSystemChat("You joined during a match, so you're watching. You can play in the next one.");
+    }
+
+    @Override
     public void onTurnChanged(String currentTurnNick, long localDeadlineMillis) {
         PlayerColor c = playerColors.get(currentTurnNick);
         boolean isMe = currentTurnNick.equalsIgnoreCase(mainFrame.getCurrentNickname());
@@ -339,18 +400,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         pawnSteps.put(pawnId, newSteps);
         gameBoardPanel.updatePawnPosition(pawnId, newSteps);
 
-        // recount finished pawns for the score column
-        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
-            PlayerColor color = entry.getValue();
-            int finished = 0;
-            for (int i = 0; i < 4; i++) {
-                Integer s = pawnSteps.get(color.name() + "-" + i);
-                if (s != null && s >= BoardGeometry.STEPS_TO_FINISH) {
-                    finished++;
-                }
-            }
-            playerListPanel.updateFinishedCount(color, finished);
-        }
+        recountFinished();
     }
 
     @Override
@@ -452,5 +502,35 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onSpeakingChanged(String nickname, boolean speaking) {
         playerListPanel.setSpeaking(nickname, speaking);
+    }
+
+    // outline of an eye with a filled pupil
+    private static class EyeIcon implements Icon {
+        private final Color color;
+
+        EyeIcon(Color color) {
+            this.color = color;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(color);
+            g2.setStroke(new BasicStroke(1.4f));
+            g2.draw(new java.awt.geom.Ellipse2D.Float(x + 0.5f, y + 2.5f, 13, 7));
+            g2.fill(new java.awt.geom.Ellipse2D.Float(x + 4.5f, y + 3.5f, 5, 5));
+            g2.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 14;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 12;
+        }
     }
 }
