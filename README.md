@@ -15,7 +15,7 @@ memory (no database, no accounts), and the client is a Swing app.
 - The host can kick people and start a game once 2-4 people are in the room.
 - Ludo for 2-4 players. The server checks every move: you need a 6 to leave the
   yard, the exact roll to finish, captures send a pawn home, safe cells, extra
-  turns, and three 6s in a row lose your turn. Each turn has a 20 second timer.
+  turns, and three 6s in a row lose your turn. Each turn has a 15 second timer.
   If it runs out, the server rolls and moves for you.
 - A terminal client (`--cli`) for rooms, chat and voice. It can't play the game.
 

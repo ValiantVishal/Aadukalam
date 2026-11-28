@@ -19,6 +19,9 @@ public class GameRoom {
 
     private static final Logger logger = LoggerFactory.getLogger(GameRoom.class);
 
+    // seconds per turn unless config.properties says otherwise (game.turn.timeout.seconds)
+    public static final int DEFAULT_TURN_TIMEOUT_SECONDS = 15;
+
     private final Room room;
     private final List<Player> players = new ArrayList<>();
     // players in the order they got all 4 pawns home: index 0 = 1st place
@@ -45,7 +48,7 @@ public class GameRoom {
 
     public GameRoom(Room room) {
         this.room = room;
-        this.turnTimeoutSeconds = ConfigLoader.getInt("game.turn.timeout.seconds", 20);
+        this.turnTimeoutSeconds = ConfigLoader.getInt("game.turn.timeout.seconds", DEFAULT_TURN_TIMEOUT_SECONDS);
     }
 
     public Dice getDice() {

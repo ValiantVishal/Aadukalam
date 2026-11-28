@@ -8,8 +8,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -144,8 +148,20 @@ public class GameRoomTest {
                 .orElseThrow();
         String[] parts = turnMsg.split(Protocol.SEPARATOR_REGEX, -1);
         assertEquals(3, parts.length);
-        long expected = ConfigLoader.getInt("game.turn.timeout.seconds", 20) * 1000L;
+        long expected = ConfigLoader.getInt("game.turn.timeout.seconds", GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS) * 1000L;
         assertEquals(expected, Long.parseLong(parts[2]));
+    }
+
+    @Test
+    public void testDefaultTurnIsFifteenSeconds() throws Exception {
+        assertEquals(15, GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS);
+
+        // the shipped config.properties (repo root) agrees with the code default
+        Properties props = new Properties();
+        try (InputStream in = Files.newInputStream(Path.of("..", "config.properties"))) {
+            props.load(in);
+        }
+        assertEquals("15", props.getProperty("game.turn.timeout.seconds"));
     }
 
     @Test

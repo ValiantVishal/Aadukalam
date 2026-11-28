@@ -312,7 +312,7 @@ public class ServerConnection {
             case Protocol.CMD_TURN_CHANGED -> {
                 // TURN_CHANGED|<nickname>|<millis left>, turned into a deadline on our own clock
                 String turnNick = parts.length > 1 ? parts[1] : "";
-                long remainingMs = 20000L;
+                long remainingMs = 15000L; // the server's default turn length
                 if (parts.length > 2) {
                     try {
                         remainingMs = Long.parseLong(parts[2]);
