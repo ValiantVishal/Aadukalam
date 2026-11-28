@@ -8,6 +8,12 @@
 > The GUI was overhauled (dark theme, rematch, spectators, push-to-talk, sounds, many fixes) and the protocol changed in three places
 > (`TURN_CHANGED`, `ROOM_JOINED`, new `GAME_STATE`). Sections 3–9 below reflect the branch; old line numbers may be off.
 > Tests: **33, all passing** (8 shared, 22 server, 3 client).
+>
+> **Updated 2026-11-28 after `feature/game-ui` and `cleanup/game-ui`.** New game screen (player cards by the yards,
+> clickable die, icon header, chat-only sidebar), diagonal seats for 2 players, rankings (`PLAYER_FINISHED`),
+> 15 s turns, the own-token sharing rule, the `TEST_DICE` badge, and a cleanup pass (dead code removed, large
+> panels split). Line numbers were removed where they had gone stale.
+> Tests: **62, all passing** (9 shared, 50 server, 3 client).
 
 ---
 
@@ -27,7 +33,7 @@ Ludo Rooms is a desktop app, written in plain Java 21, for playing **Ludo with f
 **Working MVP. It runs locally or on a LAN and is not deployed.**
 - The server, the Swing GUI client, room management, chat, voice relay and the full Ludo match flow are implemented. The project builds and all tests pass.
 - There is no hosting, Docker, CI or release process. Distribution means copying the shaded JARs by hand.
-- The README is **out of date**. It still describes the project as terminal-only with "no GUI dependencies" and does not mention the Ludo game at all (see §7).
+- The README covers the GUI, the rules, building and running, and the known limitations.
 
 ---
 
@@ -64,14 +70,13 @@ The project deliberately uses no frameworks: there is no Spring, Netty, web serv
 ```text
 Aadukalam/
 ├── pom.xml                      Parent POM: modules, versions, plugin management
-├── config.properties            External runtime config (ports, audio). Read from the *working directory*
-├── README.md                    User docs (outdated: no mention of GUI game / Ludo)
+├── config.properties            External runtime config (ports, game, audio). Read from the *working directory*
+├── README.md                    User docs: features, screenshots, build/run, how to play, limitations
 ├── LICENSE                      AGPL-3.0
 ├── mvnw, mvnw.cmd               Maven wrapper (downloads Maven 3.9.9)
 ├── mvn.cmd, mvn.ps1             Helper: use system mvn → ~/.maven/apache-maven-3.9.9 → wrapper
 ├── .mvn/wrapper/                Wrapper properties
-├── .vscode/settings.json        VS Code Java auto-build setting (tracked even though .gitignore lists .vscode/)
-├── src/                         EMPTY directory (leftover, unused)
+├── docs/screenshots/            PNGs used by the README
 │
 ├── shared/                      Code used by both server and client
 │   └── src/main/java/com/ludorooms/shared/
@@ -80,9 +85,8 @@ Aadukalam/
 │       ├── ConfigLoader.java    Loads config.properties (working dir → classpath → defaults; -D overrides for some getters)
 │       ├── MuLawCodec.java      G.711 µ-law encode/decode
 │       └── game/
-│           ├── PlayerColor.java   RED/GREEN/YELLOW/BLUE + track start offsets (0/13/26/39)
+│           ├── PlayerColor.java   RED/GREEN/YELLOW/BLUE, track start offsets (0/13/26/39), seatsFor(n)
 │           └── BoardGeometry.java 15×15 board coordinates, safe cells, home columns, yard spots
-│   └── src/main/resources/config.properties   Classpath fallback copy of config (identical to root file)
 │
 ├── server/                      TCP chat/game server + UDP voice relay
 │   └── src/main/java/com/ludorooms/server/
@@ -93,51 +97,57 @@ Aadukalam/
 │       ├── RateLimiter.java     Sliding-window chat limiter (5 msgs / 10 s)
 │       ├── VoiceRelay.java      UDP loop: token check, address learning, forward audio to room members
 │       └── game/
-│           ├── GameRoom.java    One Ludo match: colors, turns, dice, legal moves, 20 s turn timer, win/leave
-│           ├── RuleEngine.java  Pure Ludo rules (yard exit on 6, exact finish, captures, safe cells, extra turns)
+│           ├── GameRoom.java    One Ludo match: seats, turns, dice, legal moves, 15 s turn timer, rankings, leavers
+│           ├── RuleEngine.java  Pure Ludo rules (yard exit on 6, exact finish, captures, safe cells, own-token blocking, extra turns)
 │           ├── Player.java      Nickname + color + 4 pawns
 │           ├── Pawn.java        Pawn id "COLOR-i" + steps (0 yard, 1–51 track, 52–57 home column, 58 finished)
-│           └── Dice.java        SecureRandom d6 with test hook / config override
-│   └── src/test/java/...        IntegrationTest, RoomManagerTest, RateLimiterTest, VoiceRelayTest, game/*Test
+│           └── Dice.java        SecureRandom d6 with a test hook and the game.dice.fixed.value debug setting
+│   └── src/test/java/...        IntegrationTest, RoomManagerTest, RateLimiterTest, VoiceRelayTest, game/*Test (rules, seats, rankings, test dice)
 │
 └── client/                      Desktop client (Swing GUI by default, CLI with --cli)
     └── src/main/java/com/ludorooms/client/
         ├── ChatClient.java      Entry point (main). Chooses GUI vs CLI; contains the CLI loop
-        ├── ServerConnection.java TCP connection, reader thread, 10 s PING, parses server lines → events
+        ├── ServerConnection.java TCP connection, reader thread, 10 s PING, parses server lines → UiEventBus events (console lines for the CLI)
         ├── CommandParser.java   CLI slash-command parser (/create, /join, /talk, …)
-        ├── VoiceClient.java     UDP send/receive, hello packet, mute list, speaking detection
+        ├── VoiceClient.java     UDP send/receive, hello packet, mute list, speaking detection, status
         ├── AudioCapture.java    Mic → 20 ms PCM frames (push-to-talk gate)
         ├── AudioPlayback.java   Per-speaker jitter buffer, mixing with clipping, speaker output
-        ├── ClientPrefs.java     java.util.prefs: last host/port/nickname, sound on/off
-        ├── SoundEffects.java    Generated sine-tone game sounds (no audio files), own output line
+        ├── ClientPrefs.java     java.util.prefs: last host/port/nickname, sound on/off, reduce motion
+        ├── SoundEffects.java    Generated tone game sounds (no audio files), own output line
         └── ui/
             ├── MainFrame.java       JFrame + CardLayout; owns ServerConnection & VoiceClient; room state,
-            │                        shared mic/deafen/voice-status/sound state, returnToRoom (rematch)
+            │                        shared mic/deafen/voice-status/sound/motion state, returnToRoom (rematch)
             ├── UiEventBus.java      Posts network events onto the Swing EDT
             ├── UiEventListener.java Event interface (default no-op methods), incl. local UI events
-            ├── UiTheme.java         Dark theme: every color/font, contrast notes, card/field/scroll helpers
+            ├── UiTheme.java         Dark theme: every color/font, timings, contrast notes, card/field/scroll/paint helpers
             ├── ThemedButtonUI.java  Custom-painted buttons: PRIMARY/SUCCESS/DANGER/DANGER_SOLID/SECONDARY/LINK, toggles
             ├── CardBorder.java      Rounded card border (fills + outline); FieldBorder.java: rounded text fields
             ├── ThemedScrollBarUI.java Thin dark scrollbar
-            ├── Icons.java           Painted icons (dot, triangle, star, eye, logo, chip, home pips) — no emoji
+            ├── Icons.java           Painted icons (dot, star, eye, logo, player shapes/marks, home pips): no emoji
+            ├── IconButton.java      Round header button with a painted glyph, slash for OFF, status dot
             ├── ChatView.java        Styled read-only chat log + 200-char input counter
+            ├── ChatInputRow.java    Chat input + Send, Enter/Esc focus keys (waiting room and game)
             ├── ConfirmDialog.java   Dark Yes/No and OK dialogs (replaces JOptionPane)
             ├── PushToTalk.java      Hold-Space key dispatcher (ignored while typing)
             ├── HomePanel.java       Screen 1: host/port/nickname → connect (5 s connect + 10 s reply timeouts)
             ├── LobbyChoicePanel.java Screen 2: Create / Join tiles, Disconnect link
             ├── CreateRoomPanel.java Screen 3: 2/3/4 segmented choice → CREATE
             ├── JoinRoomPanel.java   Screen 4: 6-char code → JOIN
-            ├── WaitingRoomPanel.java Screen 5: big room code, members (avatars/tags), kick, mute, voice, chat, Start Game
-            ├── GamePanel.java       Screen 6: board + turn + dice + players + voice + chat; spectator mode; shortcuts
-            ├── GameBoardPanel.java  Graphics2D board, tokens, cell-by-cell walk animation, turn-yard pulse, click-to-move
-            ├── DicePanel.java       Dice face (tumble animation) + Roll button
-            ├── TurnIndicatorPanel.java Turn banner + countdown (tinted on your turn)
-            ├── PlayerListPanel.java Players, pawns-home pips, turn/speaking markers, right-click mute
-            └── GameOverDialog.java  Winner + standings → Back to Room (rematch) / Leave Room
+            ├── WaitingRoomPanel.java Screen 5: big room code, members, kick, mute, voice, chat, Start Game
+            ├── MemberCellRenderer.java Member row: avatar in the seat color/shape, name, YOU/HOST/MUTED tags
+            ├── ToastStrip.java      Event-message strip for the waiting room
+            ├── GamePanel.java       Screen 6: wires board, cards, die, header and chat; game events; shortcuts
+            ├── GameHeader.java      Game header: room code, SPECTATING / TEST DICE pills, sound/motion/mic/deafen/leave buttons
+            ├── GameNotices.java     Server SYSTEM lines and captures → short messages above the board
+            ├── BoardArea.java       Lays out the board, the 4 player cards beside their yards, and the die; turn timer tick
+            ├── PlayerCard.java      Player card: shape, name, tags, pawns home, place pill, draining turn timer, mute menu
+            ├── DiceView.java        Clickable die with ~700 ms roll animation; glow on your turn
+            ├── GameBoardPanel.java  Pawns (walk/slide animation, fan-out, click-to-move), turn-yard pulse, event strip
+            ├── BoardRenderer.java   Paints the static board (frame, yards, track, home columns, centre, stars)
+            ├── BoardToasts.java     Short event messages (queue, fades) painted in a strip; shared by both strips
+            └── GameOverDialog.java  Ranking 1st → 4th, "(left)" at the bottom → Back to Room (rematch) / Leave Room
     └── src/test/java/.../CommandParserTest.java
 ```
-
-`*/target/` (compiled classes and surefire reports, 49 files) and `*/dependency-reduced-pom.xml` are **committed to git** even though `.gitignore` excludes them. See §7.
 
 ### 3.2 How the parts connect
 
@@ -164,7 +174,7 @@ Aadukalam/
 |---|---|---|
 | `ClientHandler` | `nickname`, `currentRoom`, `voiceToken`, `lastActiveTime`, socket I/O | Registered in `ChatServer.nicknameMap` (nickname → handler). Belongs to at most 1 `Room`. |
 | `Room` | `roomCode` (6 chars), `maxMembers` (2–8), `host`, `members` (CopyOnWriteArrayList in join order), `activeGame` | Has 1..8 `ClientHandler`s. Has 0..1 `GameRoom`. Stored in `RoomManager.activeRooms` (code → room). |
-| `GameRoom` | `players`, `currentTurnIndex`, `consecutiveSixes`, `lastRoll`, `rollDoneThisTurn`, `currentLegalMoves`, turn timer | Belongs to 1 `Room`. Has 2–4 `Player`s (the first 4 members, in join order). |
+| `GameRoom` | `players` (seat order), `finishOrder`, `currentTurnIndex`, `consecutiveSixes`, `lastRoll`, legal moves, turn timer | Belongs to 1 `Room`. Has 2–4 `Player`s: the first 4 members, seated by `PlayerColor.seatsFor`. |
 | `Player` | `nickname`, `color` | Has exactly 4 `Pawn`s. |
 | `Pawn` | `id` (`RED-0`…`BLUE-3`), `color`, `index`, `steps` | `steps`: 0 = yard, 1–51 = shared track, 52–57 = home column, 58 = finished. |
 | `VoiceRelay.VoiceClientInfo` | `voiceToken`, `clientHandler`, learned `udpAddress` | Map key is `voiceToken`. Points to a `ClientHandler`. |
@@ -240,19 +250,19 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 **C. Join room**
 1. Lobby → Join, enter the 6-char code (auto-uppercased) → `JOIN|CODE`.
 2. Existing members get `MEMBER_JOINED` and a `SYSTEM` message. The joiner gets `ROOM_JOINED` and the same voice setup as above.
-3. If a match is running, the joiner also gets `GAME_STATE` and goes straight to the board as a **spectator** (SPECTATING badge, no Roll button). Members 5–8 at match start are spectators too.
+3. If a match is running, the joiner also gets `GAME_STATE` (and `TEST_DICE` if the dice are fixed) and goes straight to the board as a **spectator** (SPECTATING pill; the die can't be clicked). Members 5–8 at match start are spectators too.
 
 **D. In the waiting room**
 - Chat with `CHAT|text` (200-char counter). **Hold Space** to talk (or click Mic to latch it on); deafen; both local only and shared between the waiting room and game screens (`MainFrame`). Mute a member locally. The host can kick (themed confirm dialog) and press **Start Game** once there are ≥ 2 members; non-hosts see "Waiting for <host> to start the game."
 
 **E. Play Ludo**
-1. Host → `START_GAME`. The server assigns RED, GREEN, YELLOW, BLUE to the first 4 members by join order and broadcasts `GAME_STARTED` and then `TURN_CHANGED`.
-2. All clients switch to the Game screen.
-3. On your turn, click **Roll Dice** → `ROLL_DICE`. The server broadcasts `DICE_RESULT` and then `VALID_MOVES`.
-4. If there are no legal moves, the turn passes automatically. Otherwise, click a highlighted pawn → `MOVE_PAWN|RED-0`. The server broadcasts `PAWN_MOVED` and any `PAWN_CAPTURED`.
-5. Rolling a 6, capturing, or finishing a pawn gives an extra turn. Three 6s in a row forfeit the turn.
-6. Each turn has a 20 s timer (`game.turn.timeout.seconds`). When it runs out, the server auto-rolls and auto-moves the first legal pawn.
-7. When one player finishes all 4 pawns, or fewer than 2 players remain, the server sends `GAME_OVER`. The dialog shows standings and offers **Back to Room** (default, also the window X: everyone stays in the room and the host can start a **rematch**) or **Leave Room** (sends `LEAVE`).
+1. Host → `START_GAME`. The server seats the first 4 members by join order with `PlayerColor.seatsFor`: 2 players RED and YELLOW (diagonal), 3 players RED, GREEN, YELLOW, 4 players all. It broadcasts `GAME_STARTED` (then `TEST_DICE` if the dice are fixed) and `TURN_CHANGED`. Turns go clockwise RED → GREEN → YELLOW → BLUE, skipping unused colors.
+2. All clients switch to the Game screen. Each player's card sits beside their yard; the die sits next to the current player's card.
+3. On your turn, click the die (or press R) → `ROLL_DICE`. The server broadcasts `DICE_RESULT` and then `VALID_MOVES`. Every client plays the ~700 ms roll animation and shows what follows only after the die lands.
+4. If there are no legal moves, the turn passes automatically. Otherwise, click a highlighted pawn (or press 1–4) → `MOVE_PAWN|RED-0`. The server broadcasts `PAWN_MOVED` and any `PAWN_CAPTURED`.
+5. Rolling a 6, capturing, or finishing a pawn gives an extra turn. Three 6s in a row forfeit the turn. A pawn may not land on its own color's pawn except on a start or star square.
+6. Each turn has a 15 s timer (`game.turn.timeout.seconds`). When it runs out, the server auto-rolls and auto-moves the first legal pawn.
+7. A player with all 4 pawns home gets the next place (`PLAYER_FINISHED`) and is skipped from then on. When one player is left (or leavers leave one), they get the last place and the server sends `GAME_OVER`. The dialog shows the ranking and offers **Back to Room** (default, also the window X: everyone stays in the room and the host can start a **rematch**) or **Leave Room** (sends `LEAVE`).
 
 **F. Leave / kick / disconnect**
 - `LEAVE`: the server unregisters voice, removes the member (and migrates the host if needed), deletes the room if it is empty, and otherwise broadcasts `MEMBER_LEFT` / `HOST_CHANGED` / `VOICE_USERS`.
@@ -276,7 +286,7 @@ There is no `.env` or `.env.example`. Configuration lives in `config.properties`
 
 `ConfigLoader` looks for configuration in this order:
 1. `config.properties` in the **current working directory**.
-2. Otherwise, the classpath copy in `shared/src/main/resources`.
+2. Otherwise, a `/config.properties` on the classpath (none is bundled at the moment).
 3. Otherwise, hard-coded defaults.
 
 JVM `-Dkey=value` overrides work for `getString` and `getInt` only. `getBoolean` and `getFloat` ignore them.
@@ -294,7 +304,7 @@ Keys the code **actually reads**:
 | `game.turn.timeout.seconds` | `15` | Turn timer (`GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS`) |
 | `game.dice.fixed.value` | `0` (off) | **Debug:** forces every dice roll. A `-D` system property overrides the file. When set, the server prints a WARNING at startup and every client shows a "TEST DICE" badge. |
 
-Keys that appear in `config.properties` but are **ignored** because the values are hard-coded in `Protocol`, `ClientHandler` or `RateLimiter`: `room.default.capacity`, `room.min.capacity`, `room.max.capacity`, `room.code.length`, `chat.max.length`, `chat.rate.limit.messages`, `chat.rate.limit.seconds`, `protocol.max.line.bytes`, `audio.frame.ms`.
+Room capacity, code length, chat length, the chat rate limit and the line length are constants in `Protocol` and `RateLimiter`, not config keys.
 
 ### Build and test
 ```bash
@@ -351,31 +361,32 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
   - If there are no legal moves, the turn passes automatically.
   - 15 s turn timeout with auto-roll and auto-move.
   - **Rankings:** a player with all 4 pawns home gets the next place (`PLAYER_FINISHED`), gets no extra turn, and is skipped from then on. When one player is still playing, they get the last place and `GAME_OVER` is sent (with 2 players, at the first finish). If leavers bring the active count to one, the same happens.
-- `Dice` test hook (`setFixedRoll`) and config override.
+- `Dice` test hook (`setFixedRoll`) and the `game.dice.fixed.value` debug setting, with a startup WARNING and `TEST_DICE` to clients when it is on.
 
 ### Client: networking and voice
-- `ServerConnection`: a reader thread, a 10 s ping, and parsing of every server command into `UiEventBus` events and terminal output.
+- `ServerConnection`: a reader thread, a 10 s ping, and parsing of every server command into `UiEventBus` events. The terminal client also gets a console line per event (`setConsoleOutput`).
 - `VoiceClient`: UDP hello, push-to-talk transmit, receive loop, local mute by nickname, deafen, and "is speaking / stopped" detection (1 s of silence).
 - `AudioCapture`: 20 ms frames from the mic.
 - `AudioPlayback`: per-speaker jitter buffer (3 frames ≈ 60 ms), drops out-of-order packets, caps the queue at 10 frames, mixes speakers with clipping protection, cleans up idle streams.
 - Automatic µ-law decode when the payload is 160 bytes.
 
-### Client: Swing GUI (default) — after `feature/frontend`
-- Home → Lobby → Create/Join → Waiting Room → Game screens, using CardLayout. Cross-platform look and feel with a **dark theme**; all colors/fonts in `UiTheme`, text contrast checked against WCAG AA. No emoji anywhere (Java on Windows draws them as boxes); icons are painted (`Icons`).
+### Client: Swing GUI (default)
+- Home → Lobby → Create/Join → Waiting Room → Game screens, using CardLayout. Cross-platform look and feel with a **dark theme**; all colors, fonts and animation timings in `UiTheme`, text contrast checked against WCAG AA. No emoji anywhere (Java on Windows draws them as boxes); icons are painted (`Icons`, `IconButton`).
 - Home: remembers last host/port/nickname (`ClientPrefs`), 5 s connect timeout, 10 s nickname-reply timeout, errors inline.
-- Waiting room: big copyable room code, member rows with colored avatars (join order = game color), YOU/HOST/MUTED tags, speaking ring, kick (themed confirm), local mute, voice card with real status (connecting / connected / no mic / no speaker / failed), styled chat, Start Game (double-click safe) or a waiting note for non-hosts, warning when > 4 members.
+- Waiting room: big copyable room code, member rows with avatars in the color and shape they would play (`PlayerColor.seatsFor`), YOU/HOST/MUTED tags, speaking ring, kick (themed confirm), local mute, voice card with real status, Sound and Reduce motion toggles, chat (joins/leaves as small grey lines, other notices in a message strip), Start Game (double-click safe) or a waiting note for non-hosts, warning when > 4 members.
 - Game screen:
-  - Board with softer colors, rounded token pawns with shadow and number, pawns walk cell by cell, captured pawns slide home after the capturer lands, pulsing glow on the current player's yard (repaints only that yard).
+  - Header: room code, SPECTATING and TEST DICE pills, round icon buttons for sound, reduce motion, mic (status dot), deafen and leave (confirmation). OFF shows as a slashed glyph.
+  - Board: rounded pawns in each player's shape with their number, cell-by-cell walk (slide with Reduce motion), captured pawns slide home after the capturer lands, slow glow on the current player's yard (repaints only that yard).
+  - Player cards beside each yard: shape, name, YOU/HOST/MUTED/LEFT tags, pawns home, a gold place pill once finished, the current player's glow and draining 15 s bar (red in the last 5 s, with a tick sound on your turn). Right-click, M or Shift+F10 on a card mutes that player.
+  - The die sits next to the current player's card; on your turn it glows and you click it (or press R). ~700 ms roll animation seen by everyone; highlights, moves and the next turn wait for it to land. Reduce motion shows the result at once.
   - Only the current player can click movable pawns (gold ring); others see a faint hint.
-  - Dice with tumble animation; "no moves, turn passes" note; roll/move errors shown and recoverable.
-  - Turn banner (tinted with your color on your turn) with a clock-skew-safe countdown; taskbar flash + title change when it's your turn and the window is in the background.
-  - Player list with pawns-home pips, turn/speaking markers, "(left)" players greyed out (their pawns removed), right-click mute.
-  - SYSTEM messages (timeouts, extra turns, three 6s, captures) in game chat; chat kept across rematches.
-  - Spectator mode (badge, no Roll button) for late joiners and members 5–8.
-  - Sounds (dice, your turn, capture, pawn home, win, member joined) with a saved Sound toggle.
-  - Keyboard: hold Space = talk, R / Ctrl+R = roll, 1–4 = move that pawn, Esc = leave the chat box, Enter = send.
-  - Sidebar fits the window height (player list shrinks to 2 rows and scrolls before the chat disappears).
-- Game-over dialog with standings and forfeit message → Back to Room (rematch) / Leave Room.
+  - Event strip above the board for turns, extra turns, captures, timeouts, three 6s, places, joins/leaves and errors (red). The chat only shows what players type.
+  - Taskbar flash + title change when it's your turn and the window is in the background.
+  - Spectator mode for late joiners and members 5–8.
+  - Sounds (dice, your turn, capture, pawn home, 1st place, member joined, low time) with a saved Sound toggle.
+  - Keyboard: hold Space = talk, R / Ctrl+R = roll, 1–4 = move that pawn, Enter = go to chat / send, Esc = leave the chat box, M = mute the focused player card.
+  - The chat sidebar takes about a quarter of the window (240–360 px).
+- Game-over dialog with the full ranking (1st → 4th, players who left at the bottom as "(left)") → Back to Room (rematch) / Leave Room.
 - Themed dialogs for kick, leave match, close-during-match, connection lost (with the real reason) and kicked.
 
 ### Client: CLI
@@ -398,6 +409,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | server | `RuleAuditTest` (13) | One test per rule below that had no test |
 | server | `TestDiceTest` (4) | Shipped config has random dice; TEST_DICE sent only when the dice are fixed |
 | shared | `PlayerColorTest` (1) | `seatsFor` |
+| client | `CommandParserTest` (3) | Chat, room and voice command parsing |
 
 ### Rule audit
 | Rule | Where | Test |
@@ -420,7 +432,9 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | Opponents still captured on normal squares, share safe squares | `RuleEngine.applyMove` | `RuleAuditTest.testOpponentsStillCapturedAndShareSafe` |
 | Only the current player can roll and move | `GameRoom.handleRoll`, `handleMove` | `RuleAuditTest.testServerRejectsOutOfTurnActions` |
 | Blocked move rejected by the server; no legal move → auto-pass | `GameRoom.handleMove`, `handleRoll` | `RuleAuditTest.testBlockedMoveRejectedAndAutoPass`, `GameRoomTest.testNoLegalMovesAutoPassesTurn` |
-| client | `CommandParserTest` (3) | Chat, room and voice command parsing |
+| Diagonal seats for 2 players, clockwise turns | `PlayerColor.seatsFor`, `GameRoom.startMatch` | `GameSeatingTest`, `PlayerColorTest` |
+| Rankings: finished players sit out, last one ranked | `GameRoom.doMove`, `advanceTurn`, `endWithRanking` | `GameRankingTest` |
+| 15 s turn timer | `GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS`, `config.properties` | `GameRoomTest.testDefaultTurnIsFifteenSeconds` |
 
 ---
 
@@ -430,22 +444,9 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 - **None found.** A search for `TODO|FIXME|XXX|HACK` across all `.java` files returned nothing.
 
 ### Half-built or missing features
-- ~~No rematch~~ — **done** on `feature/frontend` (Back to Room).
-- **The CLI cannot play Ludo.** `CommandParser` has no `/start`, `/roll` or `/move` (`client/.../CommandParser.java:71-140`). CLI users see game events printed but cannot act on them.
-- ~~Joining mid-game not handled~~ — **done** (`GAME_STATE` + spectator mode).
-- **No state resync or reconnect.** If a client drops, it cannot rejoin its game. The server has no "game snapshot" message.
-- Rooms with more than 4 members: members 5–8 now get the spectator UI, and the host is warned in the waiting room.
-- **Unused config keys** (listed in §4). The `config.properties` file suggests chat, room and rate-limit settings are tunable, but they are not.
-- **Unused code:**
-  - `AudioPlayback.muteToken/unmuteToken/mutedTokens`: muting is actually done by nickname in `VoiceClient`.
-  - `GameRoom.playerClients` is written but never read.
-  - `UiEventListener.onConnected` is never posted.
-  - `RuleEngine.MoveResult.getMovedPawn/getOldSteps` are never used.
-- ~~`GamePanel` ignores `SYSTEM` messages~~ — **done**.
-- **Leftover scaffolding:**
-  - The root `src/` directory is empty.
-  - `ChatClient`'s Javadoc still says "Main Terminal Client class".
-  - The parent POM `<description>` says "Terminal-based…".
+- **The CLI cannot play Ludo.** `CommandParser` has no `/start`, `/roll` or `/move`. CLI users see game events printed but cannot act on them.
+- **No reconnect.** If a client drops, it cannot rejoin its game (joining mid-game only gives a spectator view).
+- **`ConfigLoader.getBoolean` / `getFloat` ignore `-D` overrides**; `getString` and `getInt` honor them.
 
 ### Placeholder or dummy code
 - `Dice` reads `game.dice.fixed.value` on every roll. This is a debug hook that lives in production code; when it is on, the server warns at startup and clients show a TEST DICE badge.
@@ -454,7 +455,6 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Missing tests
 - No tests for:
   - `ClientHandler` command flows beyond create/chat/kick: leave, host migration over the wire, `START_GAME` permissions, join-full or invalid code.
-  - `GameRoom` turn timeout, `handlePlayerLeft`, capture over the wire, or game over.
   - `ServerConnection` message parsing.
   - `VoiceClient`, `AudioPlayback` mixing and jitter, or any Swing UI.
 - `IntegrationTest` uses `Thread.sleep(200)` and fixed ports, so it can be flaky on slow or busy machines.
@@ -466,28 +466,28 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Security
 | # | Issue | Where | Impact |
 |---|---|---|---|
-| S1 | **Voice tokens are broadcast to every room member, and a "hello" packet re-learns the sender address with no other proof.** Any member can send `[victimToken][0]` from their own socket. The relay then forwards the victim's incoming audio to the attacker, and the attacker can speak as the victim. | `Room.getVoiceUsersMapString` (`Room.java:151-156`), `VoiceRelay.java:118-121` | Voice hijacking and impersonation inside a room |
+| S1 | **Voice tokens are broadcast to every room member, and a "hello" packet re-learns the sender address with no other proof.** Any member can send `[victimToken][0]` from their own socket. The relay then forwards the victim's incoming audio to the attacker, and the attacker can speak as the victim. | `Room.getVoiceUsersMapString` (`Room.java`), `VoiceRelay.java` | Voice hijacking and impersonation inside a room |
 | S2 | **No encryption or authentication.** TCP and UDP are plaintext, there are no passwords, and anyone who can reach port 5000 can connect. The room code is the only access control (32^6 ≈ 1 billion codes, with no limit on join attempts). | whole design | Fine on a LAN or Tailscale. Unsafe if exposed directly to the internet. |
-| S3 | **Unbounded line read.** `BufferedReader.readLine()` reads the whole line into memory *before* the 512-byte check runs. | `ClientHandler.java:76-81` | Memory denial of service from a single client |
-| S4 | **Unregistered sockets are never timed out.** The inactivity sweeper only checks clients in `nicknameMap`, so a client that never sends `NICK` holds a socket forever. There is also no connection limit. | `ChatServer.java:171-181` | Resource exhaustion |
-| S5 | Voice tokens are random but not checked for collisions (`10000000 + nextInt(89999999)`). Collisions are unlikely but possible. | `ClientHandler.java:289` | Mixed-up voice routing (rare) |
-| S6 | `game.dice.fixed.value` lets whoever runs the server fix every roll. This is only a risk if someone else hosts. | `Dice.java:34` | Cheating by the server host |
+| S3 | **Unbounded line read.** `BufferedReader.readLine()` reads the whole line into memory *before* the 512-byte check runs. | `ClientHandler.java` | Memory denial of service from a single client |
+| S4 | **Unregistered sockets are never timed out.** The inactivity sweeper only checks clients in `nicknameMap`, so a client that never sends `NICK` holds a socket forever. There is also no connection limit. | `ChatServer.java` | Resource exhaustion |
+| S5 | Voice tokens are random but not checked for collisions (`10000000 + nextInt(89999999)`). Collisions are unlikely but possible. | `ClientHandler.java` | Mixed-up voice routing (rare) |
+| S6 | `game.dice.fixed.value` lets whoever runs the server fix every roll. This is only a risk if someone else hosts. | `Dice.java` | Cheating by the server host |
 
 There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 
 ### Bugs (confirmed by reading the code)
 | # | Bug | Where |
 |---|---|---|
-| B1 | **Fixed on `feature/frontend`:** `START_GAME` is rejected while a game runs, and a finished game is stopped before being replaced. *Original:* **`START_GAME` is accepted while a game is already running.** A new `GameRoom` replaces the old one, but the old game's timer thread and its pending turn timeout are never stopped. The stale timer can still fire and broadcast old `DICE_RESULT` / `PAWN_MOVED` messages into the room. | `ClientHandler.java:405-421` |
-| B2 | **Mostly fixed:** the previous game is now stopped when a new one starts (rematch) and when the room empties; a finished game's thread still lives until then. *Original:* **Every finished game leaks a thread.** Each `GameRoom` creates its own `ScheduledExecutorService`, and `stop()` is only called when the room becomes empty, not on `GAME_OVER`. | `GameRoom.java:30-34, 233-238, 351-357` |
-| B3 | **Client side fixed** (only the current player can click; others see a faint hint). The server still broadcasts. *Original:* **`VALID_MOVES` is broadcast to all players**, so every client highlights the current player's pawns and lets others click them. The server rejects those clicks with "Not your turn", but the UI is misleading. | `GameRoom.java:159,170,175` → `GamePanel.java:336-338` |
-| B4 | **Fixed.** *Original:* **Spurious "Connection Lost" dialog on intentional disconnect.** The Lobby "Disconnect" button calls `connection.close()` on the EDT, which dispatches `onDisconnected` synchronously while `currentCard` is still LOBBY. | `MainFrame.java:169-182, 229-234` |
-| B5 | **Fixed** (one state in `MainFrame`, `VoiceClient.setDeafened`). *Original:* **Mic and deafen toggles are separate per screen.** The waiting room and the game panel each keep their own toggle state, and deafen uses `toggleDeafen()` instead of setting an explicit value. Switching screens can show "OFF" while the mic is actually on, or flip deafen the wrong way. | `WaitingRoomPanel.java:346-376`, `GamePanel.java:258-290` |
-| B6 | **CLI chat drops text after a `|`.** The CLI sends raw text, and the server only reads `parts[1]`. The GUI is not affected because it sanitizes first. | `CommandParser.java:61-62`, `ClientHandler.java:323` |
-| B7 | **Log spam while deafened.** `AudioPlayback.enqueueFrame` prints a line for *every* dropped packet (≈ 50 per second per speaker). | `AudioPlayback.java:96-99` |
-| B8 | **Fixed** (X = Back to Room). *Original:* Closing `GameOverDialog` with the window "X" skips the callback. The user stays on a dead game screen without having sent `LEAVE`. | `GameOverDialog.java:15` |
-| B9 | Changing nickname (`NICK`) while in a room or game is allowed. The game identifies players by nickname string, so turn checks would break. The GUI never does this, but the protocol permits it. | `ClientHandler.java:129-156` |
-| B10 | **Fixed** (`TURN_CHANGED` carries millis left). *Original:* The turn countdown uses the **server's** epoch time compared with the **client's** clock, so clock skew between machines shows the wrong remaining time. | `GameRoom.java:117-119`, `TurnIndicatorPanel.java:100` |
+| B1 | **Fixed on `feature/frontend`:** `START_GAME` is rejected while a game runs, and a finished game is stopped before being replaced. *Original:* **`START_GAME` is accepted while a game is already running.** A new `GameRoom` replaces the old one, but the old game's timer thread and its pending turn timeout are never stopped. The stale timer can still fire and broadcast old `DICE_RESULT` / `PAWN_MOVED` messages into the room. | `ClientHandler.java` |
+| B2 | **Mostly fixed:** the previous game is now stopped when a new one starts (rematch) and when the room empties; a finished game's thread still lives until then. *Original:* **Every finished game leaks a thread.** Each `GameRoom` creates its own `ScheduledExecutorService`, and `stop()` is only called when the room becomes empty, not on `GAME_OVER`. | `GameRoom.java` |
+| B3 | **Client side fixed** (only the current player can click; others see a faint hint). The server still broadcasts. *Original:* **`VALID_MOVES` is broadcast to all players**, so every client highlights the current player's pawns and lets others click them. The server rejects those clicks with "Not your turn", but the UI is misleading. | `GameRoom.java` → `GamePanel.java` |
+| B4 | **Fixed.** *Original:* **Spurious "Connection Lost" dialog on intentional disconnect.** The Lobby "Disconnect" button calls `connection.close()` on the EDT, which dispatches `onDisconnected` synchronously while `currentCard` is still LOBBY. | `MainFrame.java` |
+| B5 | **Fixed** (one state in `MainFrame`, `VoiceClient.setDeafened`). *Original:* **Mic and deafen toggles are separate per screen.** The waiting room and the game panel each keep their own toggle state, and deafen uses `toggleDeafen()` instead of setting an explicit value. Switching screens can show "OFF" while the mic is actually on, or flip deafen the wrong way. | `WaitingRoomPanel.java`, `GamePanel.java` |
+| B6 | **CLI chat drops text after a `|`.** The CLI sends raw text, and the server only reads `parts[1]`. The GUI is not affected because it sanitizes first. | `CommandParser.java`, `ClientHandler.java` |
+| B7 | **Fixed.** *Original:* log spam while deafened (a line per dropped packet). | `AudioPlayback.java` |
+| B8 | **Fixed** (X = Back to Room). *Original:* Closing `GameOverDialog` with the window "X" skips the callback. The user stays on a dead game screen without having sent `LEAVE`. | `GameOverDialog.java` |
+| B9 | Changing nickname (`NICK`) while in a room or game is allowed. The game identifies players by nickname string, so turn checks would break. The GUI never does this, but the protocol permits it. | `ClientHandler.java` |
+| B10 | **Fixed** (`TURN_CHANGED` carries millis left). *Original:* The turn countdown uses the **server's** epoch time compared with the **client's** clock, so clock skew between machines shows the wrong remaining time. | `GameRoom.java` (and the old `TurnIndicatorPanel`, since removed) |
 
 ### Concurrency risks
 - **Deadlock (lock-ordering) — confirmed in testing on `feature/frontend`, not fixed there.**
@@ -496,25 +496,14 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
   - `ClientHandler` methods are `synchronized` on the handler, and `sendMessage` is also `synchronized` on the *receiving* handler.
   - `handleLeave`/`disconnect` hold handler A's lock, then `Room` (synchronized), then `GameRoom` (synchronized), and then broadcast, which needs handler B's lock.
   - If B is doing the same thing toward A at the same moment (two players leaving at once, or a kick racing a leave), the two threads can deadlock.
-  - Files: `ClientHandler.java:238,339,462,471`, `Room.java:88-113`.
+  - Files: `ClientHandler.java`, `Room.java`.
 - **Thread pinning on Java 21.** On Java 21, `synchronized` blocks pin virtual threads to carrier threads. JDK 24+ fixed this. It hurts scalability, not correctness.
 - `handleKick` changes the *target's* `voiceToken` and `currentRoom` fields from the host's thread without holding the target's lock.
 
 ### Performance and quality concerns
-- **~40 `System.out.println("[VOICE-DEBUG…]")` calls** in the server and client hot paths: `VoiceRelay` 13, `AudioPlayback` 10, `AudioCapture` 7, `VoiceClient` 7, `ServerConnection` 2, `ClientHandler` 1. They should go through SLF4J at debug level.
-- In `VoiceRelay`, each forwarded packet does an O(members × registeredClients) search (`VoiceRelay.java:141-169`). This is fine at the current scale.
-- The microphone line opens as soon as voice starts, even when push-to-talk is off. The OS mic indicator stays on, and the frames are read and thrown away (`AudioCapture.java:49-53`).
+- In `VoiceRelay`, each forwarded packet does an O(members × registeredClients) search. This is fine at the current scale.
+- The microphone line opens as soon as voice starts, even when push-to-talk is off. The OS mic indicator stays on, and the frames are read and thrown away (`AudioCapture.java`).
 - Playback timing uses `Thread.sleep` with `currentTimeMillis`. On Windows, sleep granularity is about 15 ms, which may cause small gaps or drift.
-- **Repo hygiene:**
-  - `*/target/**` (49 files) and `dependency-reduced-pom.xml` are committed despite `.gitignore`, so every build dirties `git status`.
-  - `.vscode/settings.json` is also tracked despite being ignored.
-  - `config.properties` is duplicated in the root and in `shared/src/main/resources`.
-- **Style inconsistencies:**
-  - Fully qualified class names used inline (e.g. `com.ludorooms.server.game.GameRoom` in `ClientHandler`/`Room`, `java.util.concurrent.atomic.AtomicLong` in the audio classes).
-  - Player colors are hard-coded as RGB in 3 UI classes instead of using `PlayerColor.getHexColor()`.
-- **Docs drift:**
-  - The README calls the project "terminal-based" with "no GUI dependencies", says capacity is "2 to 8" (the GUI allows 2–4), and does not mention Ludo gameplay.
-  - The README has two sections both numbered "2.", and a `file:///c:/Users/...` link to LICENSE that only works on the author's machine.
 
 ---
 
@@ -535,24 +524,14 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 7. ~~Handle join during an active game~~ — done (`GAME_STATE`). *Original:* **Handle join during an active game.** Either reject it with an error or add a `GAME_STATE` snapshot message so the joiner can spectate. *Reason: today the joiner gets a silently broken experience.*
 8. ~~Move mic and deafen state into one place~~ — done. *Original:* **Move mic and deafen state into one place** (`MainFrame`/`VoiceClient`) and sync both panels from it (B5). Use an explicit `setDeafened(boolean)` instead of `toggleDeafen()`. *Reason: the toggles currently show the wrong state.*
 9. ~~Fix the spurious disconnect dialog (B4), the GameOverDialog close path (B8), add onSystemMessage to GamePanel~~ — done. *Reason: these are visible UI annoyances.*
-10. **Replace `[VOICE-DEBUG]` printlns with `logger.debug`**, and remove the per-packet print when deafened (B7). *Reason: console noise and wasted CPU in the hot path.*
-11. **Stop tracking `target/`, `dependency-reduced-pom.xml` and `.vscode/`** (`git rm -r --cached …`). *Reason: every build creates noisy diffs.*
-12. **Update the README** to cover the Swing GUI, Ludo rules and flow, GUI capacity 2–4, and the CLI's limits. Fix the section numbering and the LICENSE link. *Reason: new users currently get wrong information.*
-13. **Either wire the unused config keys** (rate limit, capacity, chat length) into `Protocol`, `RateLimiter` and `ClientHandler`, **or delete them.** Make `getBoolean`/`getFloat` honor `-D` overrides like the other getters. *Reason: the config file currently suggests settings that do nothing.*
+10. **Make `getBoolean`/`getFloat` honor `-D` overrides** like the other `ConfigLoader` getters. *Reason: consistency; today only some settings can be overridden on the command line.*
 
 ### Low
-14. **Add tests** for leave and host migration over TCP, `START_GAME` permissions, `GameRoom` timeout and player-left, `ServerConnection` parsing, and the CLI chat-with-pipe case. *Reason: these code paths currently have no tests.*
+14. **Add tests** for leave and host migration over TCP, `START_GAME` permissions, `ServerConnection` parsing, and the CLI chat-with-pipe case. *Reason: these code paths currently have no tests.*
 15. **Add CLI game commands** (`/start`, `/roll`, `/move <id>`) or clearly document that the CLI is chat-only. Sanitize CLI chat on the client side (B6). *Reason: CLI users see game events but cannot play.*
 16. ~~Send the remaining turn time in milliseconds (B10)~~ — done. *Reason: clock skew currently breaks the countdown.*
 17. **Open the mic only while transmitting.** Use nanoTime-based pacing for playback. *Reason: privacy, because the OS mic indicator stays on, and smoother audio.*
-18. **Tidy up:**
-    - Delete the empty `src/` and the duplicate config file.
-    - Use `PlayerColor.getHexColor()` in the UI instead of hard-coded RGB.
-    - Replace inline fully qualified names with imports.
-    - Remove the unused fields and methods.
-    - Use a `ReentrantLock` instead of `synchronized` if staying on Java 21.
-
-    *Reason: these are maintainability improvements.*
+18. **Use a `ReentrantLock` instead of `synchronized`** if staying on Java 21 (virtual-thread pinning). *Reason: scalability.*
 19. If internet play without a VPN is ever a goal, add **TLS for TCP**, an optional room password, and rate-limiting on `JOIN`. *Reason: S2.*
 
 ---
@@ -581,11 +560,13 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
   - Client: network and audio run on daemon platform threads. **All Swing updates must go through `UiEventBus.post(...)`**, which hops onto the EDT. Never touch Swing components from the reader or audio threads.
 - **UI:**
   - Each screen is a `JPanel` registered in `MainFrame` with a `CARD_*` constant and shown with `showCard` (or `returnToRoom()` to go back to the waiting room without resetting it).
-  - Panels that react to server events implement `UiEventListener` and **must be added to the event bus in `MainFrame.connect()`**. Local UI events also go through the bus: `onVoiceStateChanged`, `onVoiceStatusChanged`, `onSoundChanged` (posted by `MainFrame`).
+  - Panels that react to server events implement `UiEventListener` and **must be added to the event bus in `MainFrame.connect()`**. Local UI events also go through the bus: `onVoiceStateChanged`, `onVoiceStatusChanged`, `onSoundChanged`, `onMotionChanged` (posted by `MainFrame`).
   - **All colors and fonts come from `UiTheme`** (dark theme). Use `UiTheme.card(panel)` for rounded cards (panel becomes non-opaque; the border paints the fill), `UiTheme.styleField`, `UiTheme.styleScroll`, `UiTheme.label`, `UiTheme.wrap` (escaped HTML wrapping), and `UiTheme.mix/lighten/darken/withAlpha`.
+  - Painting: start with `UiTheme.antialias(g2)` (or `antialiasWithText`), centre text with `UiTheme.centeredBaseline`, and use `UiTheme.FRAME_MS` / `PULSE_FRAME_MS` for animation timers. Player colors come from `UiTheme.colorOf(PlayerColor)` and shapes from `Icons.playerShape`.
   - Buttons: create with `ThemedButtonUI.primary/success/danger/dangerSolid/secondary/link(...)` or `ThemedButtonUI.toggle(text, selectedVariant)`. `MainFrame` styles any leftover plain button as SECONDARY.
   - Dialogs: `ConfirmDialog.ask(...)` / `ConfirmDialog.inform(...)`, never `JOptionPane`. Destructive confirms default to Cancel.
-  - Chat: `ChatView` (appendChat/appendSystem/appendError) and `ChatView.withCounter(field)`.
+  - Chat: `ChatView` (appendChat/appendNotice) and `ChatInputRow` (input, Send, Enter/Esc focus keys).
+  - Game events that arrive while the die rolls are queued in `GamePanel.afterDice` and run when it lands; new game handlers should go through it too.
   - **No emoji in UI text** (they render as boxes on Windows Java). Use plain text or `Icons`.
   - Text on player colors uses `UiTheme.TEXT_ON_PLAYER` (dark): white fails contrast on yellow (1.8:1). Filled buttons use the `*_FILL` colors behind white text.
   - The look and feel is the **cross-platform** one on purpose: the Windows L&F ignores button and list colors.
@@ -600,11 +581,11 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 - **Pawn ids (`RED-0`) and color order (RED, GREEN, YELLOW, BLUE) are part of the protocol.** The client derives pawn IDs from colors and draws positions with the shared `BoardGeometry`. Change both sides together.
 - **The step model (0 / 1–51 / 52–57 / 58) and the `startOffset`s are shared** by `RuleEngine`, `Pawn` and the board renderer. If you change one, check all three and rerun `RuleEngineTest`.
 - **Players are identified by nickname string** across `Room`, `GameRoom` and the UI, and comparisons are mostly case-insensitive (`equalsIgnoreCase`). Keep that consistent.
-- **Host = `members.get(0)` after migration**, which is join order. Game colors are also assigned in join order.
-- **The client detects "left room" by matching the `OK` message text** (`"left room"`) in `ServerConnection.java:146`. If you reword the server's `OK|Left room …` message, update the client too.
+- **Host = `members.get(0)` after migration**, which is join order. Game colors follow join order through `PlayerColor.seatsFor` (two players are RED and YELLOW).
+- **The client detects "left room" by matching the `OK` message text** (`"left room"`) in `ServerConnection.java`. If you reword the server's `OK|Left room …` message, update the client too.
 - **The GUI room capacity is 2–4** (`CreateRoomPanel`) and the server's is 2–8 (`Protocol.MAX_ROOM_CAPACITY`). Ludo supports only 4 colors.
 - **Config lookup depends on the working directory.** Run the JARs from the folder that contains `config.properties`, or rely on the bundled defaults.
 - **Voice is push-to-talk and starts automatically on `ROOM_JOINED`** (the client sends `VOICE_REGISTER` itself). The audio format must match on all clients (8 kHz / 16-bit / mono / LE). µ-law is detected on receive by payload length (160 bytes).
-- **Don't commit build output.** `target/` is ignored, but existing tracked files keep reappearing in `git status` until they are removed from the index.
-- The **README is not reliable** for game features. Trust the code and this file.
-- Commit style so far: Conventional-Commit-like messages (`feat: …`). All work is on `main`.
+- **Don't commit build output.** `target/` is ignored. `.agents/` and `skills-lock.json` are ignored too.
+- `GameNotices` matches the server's SYSTEM wording (extra turn, timeout, forfeit, join/leave, host, kick). If you reword those messages in `GameRoom`/`ClientHandler`, update it.
+- Commit style: short lowercase messages (`rules: …`, `ui: …`). Work happens on feature branches (`feature/frontend`, `feature/game-ui`, `cleanup/game-ui`) and merges into `main`.

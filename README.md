@@ -18,6 +18,9 @@ memory (no database, no accounts), and the client is a Swing app.
   turns, and three 6s in a row lose your turn. Two of your own pawns can only
   share a square if it's a start or star square. Each turn has a 15 second timer.
   If it runs out, the server rolls and moves for you.
+- Rankings: when someone gets all 4 pawns home they take the next place and sit
+  out, and the game goes on until one player is left. With 2 players it ends at
+  the first finish.
 - A terminal client (`--cli`) for rooms, chat and voice. It can't play the game.
 
 ## Screenshots
@@ -29,7 +32,7 @@ memory (no database, no accounts), and the client is a Swing app.
 | ![Home](docs/screenshots/home.png) Home | ![Lobby](docs/screenshots/lobby.png) Lobby |
 | ![Create a room](docs/screenshots/create-room.png) Create a room | ![Join a room](docs/screenshots/join-room.png) Join a room |
 | ![Waiting room](docs/screenshots/waiting-room.png) Waiting room | ![Kick confirmation](docs/screenshots/kick-confirm.png) Kick confirmation |
-| ![Spectating](docs/screenshots/spectator.png) Spectating a match | ![Game over](docs/screenshots/game-over.png) Game over and standings |
+| ![Spectating](docs/screenshots/spectator.png) Spectating a match | ![Game over](docs/screenshots/game-over.png) Game over and ranking |
 | ![Low time](docs/screenshots/game-low-time.png) Last 5 seconds of a turn | ![Reduce motion](docs/screenshots/game-reduced-motion.png) Reduce motion on |
 
 ## Building
@@ -41,7 +44,7 @@ You need JDK 21 or newer. Maven is optional because the repo includes the wrappe
 .\mvnw.cmd clean package    # Windows
 ```
 
-This runs the tests and builds two runnable jars:
+This runs the tests (62 of them) and builds two runnable jars:
 
 - `server/target/server-1.0.0-SNAPSHOT.jar`
 - `client/target/client-1.0.0-SNAPSHOT.jar`
@@ -87,16 +90,30 @@ The server and client read `config.properties` from the directory you run them i
 It holds the ports, the default server host, the turn timer and the audio format.
 If the file isn't there, the same values are used as defaults.
 
+`game.dice.fixed.value` (default `0`) makes every roll the same number, for
+testing. When it's set, the server prints a warning at startup and every player
+sees a "TEST DICE" badge in the game, so keep it at `0` for real games. A
+`-Dgame.dice.fixed.value=6` on the server's command line overrides the file.
+
 ## How to play
 
 1. Enter the server address and a nickname (2-16 letters, digits, `_` or `-`).
 2. Create a room (2-4 players) or join one with a code. The host can copy the code
    from the room screen.
 3. Chat, turn your mic on to talk, and wait for everyone.
-4. The host presses **Start Game**. Colors go out in join order: red, green, yellow, blue.
-5. On your turn, press **Roll Dice**. If you can move, the pawns you can move get a
-   gold ring, so click one. If you have no legal move, the turn passes on its own.
-6. The first player to get all 4 pawns home wins.
+4. The host presses **Start Game**. The first 4 members play, seated in join order:
+   2 players are red and yellow (opposite corners), 3 are red, green and yellow,
+   4 use every color. Turns go clockwise. Anyone else watches.
+5. Each player's card sits next to their yard. On your turn the die next to your
+   card glows: click it (or press R). When it lands, the pawns you can move get a
+   gold ring, so click one (or press 1-4). If you have no legal move, the turn
+   passes on its own.
+6. Getting all 4 pawns home gives you a place (1st, 2nd, ...). The game ends when
+   only one player is left, and the last screen shows the full ranking. **Back to
+   Room** keeps everyone together for a rematch.
+
+Keyboard: hold Space to talk, R to roll, 1-4 to move a pawn, Enter to chat, Esc to
+leave the chat box, M to mute the player card that has focus.
 
 Use headphones for voice. Java's sound API has no echo cancellation.
 
@@ -134,12 +151,9 @@ example `CHAT|alice|12:00:00|hi`. All the commands are in `shared/.../Protocol.j
   and the room code is the only thing keeping people out.
 - Everything is in memory. Restarting the server ends all rooms and games, and
   a dropped client can't rejoin its game.
-- After a game ends, everyone goes back to the lobby. There's no rematch yet.
-- Someone who joins a room mid-game doesn't get the game state.
+- Someone who joins a room mid-game watches until the next match.
 - Rooms created from the terminal client can hold up to 8 people, but only the
   first 4 get to play.
-- Every player sees the current player's movable pawns highlighted. Only the
-  current player's clicks count, but it's confusing.
 - The microphone stays open while you're in a room, even with push-to-talk off.
   Audio is only sent while it's on.
 - Voice tokens are visible to everyone in the room. Someone in your room could
