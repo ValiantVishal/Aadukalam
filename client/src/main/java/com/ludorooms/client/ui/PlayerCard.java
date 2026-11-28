@@ -19,7 +19,8 @@ public class PlayerCard extends JComponent {
     public static final int HEIGHT = 112;
     private static final int GLOW = 4;     // margin kept free for the turn glow
     private static final int PAD = 12;
-    private static final int LOW_TIME_SECONDS = 5;
+    static final int LOW_TIME_SECONDS = 5;          // timer turns red (and BoardArea plays a tick)
+    private static final double LOW_TIME_FLASH = 160.0; // ms per radian of the red bar's flash
 
     private final MainFrame mainFrame;
     private final PlayerColor color;
@@ -301,7 +302,7 @@ public class PlayerCard extends JComponent {
             if (fraction > 0) {
                 Color fill = low ? UiTheme.DANGER : playerColor;
                 if (low && !ClientPrefs.isReduceMotion()) {
-                    double pulse = (Math.sin(System.currentTimeMillis() / 160.0) + 1) / 2;
+                    double pulse = (Math.sin(System.currentTimeMillis() / LOW_TIME_FLASH) + 1) / 2;
                     fill = UiTheme.mix(fill, UiTheme.TEXT_PRIMARY, 0.25 * pulse);
                 }
                 g2.setColor(fill);

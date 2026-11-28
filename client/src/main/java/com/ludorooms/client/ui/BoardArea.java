@@ -18,7 +18,7 @@ public class BoardArea extends JPanel {
     private static final int GAP = 10;
     private static final int MIN_COLUMN = 116;
     private static final int MAX_COLUMN = 190;
-    private static final int LOW_TIME_SECONDS = 5;
+    private static final int TURN_TICK_MS = 100;
 
     private final MainFrame mainFrame;
     private final GameBoardPanel board;
@@ -29,7 +29,7 @@ public class BoardArea extends JPanel {
     private PlayerCard turnCard;
     private boolean lowTimeWarned = false;
     // repaints only the current player's card while their timer drains
-    private final Timer turnTimer = new Timer(100, e -> tickTurn());
+    private final Timer turnTimer = new Timer(TURN_TICK_MS, e -> tickTurn());
 
     public BoardArea(MainFrame mainFrame, GameBoardPanel board, DiceView dice) {
         super(null); // positioned in doLayout
@@ -144,7 +144,7 @@ public class BoardArea extends JPanel {
         long remaining = turnCard.remainingMs();
         boolean mine = turnCard.getNickname() != null
                 && turnCard.getNickname().equalsIgnoreCase(mainFrame.getCurrentNickname());
-        if (mine && !lowTimeWarned && remaining > 0 && remaining <= LOW_TIME_SECONDS * 1000L) {
+        if (mine && !lowTimeWarned && remaining > 0 && remaining <= PlayerCard.LOW_TIME_SECONDS * 1000L) {
             lowTimeWarned = true;
             SoundEffects.play(SoundEffects.Sound.TIME_LOW); // one tick, only on your own turn
         }

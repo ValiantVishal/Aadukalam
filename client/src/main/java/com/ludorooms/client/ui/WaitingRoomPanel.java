@@ -18,6 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
+    private static final int COPIED_FEEDBACK_MS = 1500; // how long "Copied!" stays on the button
+
     private final MainFrame mainFrame;
 
     private final JLabel codeLabel;
@@ -379,7 +381,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         if (roomCode != null && !roomCode.isBlank()) {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(roomCode), null);
             copyCodeButton.setText("Copied!");
-            Timer timer = new Timer(1500, e -> copyCodeButton.setText("Copy Code"));
+            Timer timer = new Timer(COPIED_FEEDBACK_MS, e -> copyCodeButton.setText("Copy Code"));
             timer.setRepeats(false);
             timer.start();
         }

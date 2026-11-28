@@ -26,11 +26,12 @@ public class DiceView extends JComponent {
     private static final int ROLL_MS = 700;
     private static final int FAST_UNTIL = 460;    // quick face changes and strong shake
     private static final int LAND_AT = 600;       // shows the result, then bounces until ROLL_MS
+    private static final double GLOW_PERIOD = 220.0; // ms per radian of the roll-me glow
 
     private final MainFrame mainFrame;
     private final Random random = new Random();
-    private final Timer rollTimer = new Timer(16, e -> rollStep());
-    private final Timer glowTimer = new Timer(60, e -> repaint());
+    private final Timer rollTimer = new Timer(UiTheme.FRAME_MS, e -> rollStep());
+    private final Timer glowTimer = new Timer(UiTheme.PULSE_FRAME_MS, e -> repaint());
 
     private int face = 0;            // 0 = not rolled yet this turn
     private int finalValue = 1;
@@ -227,7 +228,7 @@ public class DiceView extends JComponent {
 
         // your turn to roll: glow (pulsing, or a steady outline with Reduce motion on)
         if (canRoll()) {
-            double pulse = ClientPrefs.isReduceMotion() ? 0.7 : (Math.sin(System.currentTimeMillis() / 220.0) + 1) / 2;
+            double pulse = ClientPrefs.isReduceMotion() ? 0.7 : (Math.sin(System.currentTimeMillis() / GLOW_PERIOD) + 1) / 2;
             for (int i = 3; i >= 1; i--) {
                 g2.setColor(UiTheme.withAlpha(UiTheme.MOVE_RING, (int) ((60 + 120 * pulse) / i)));
                 g2.setStroke(new BasicStroke(i * 2.4f));

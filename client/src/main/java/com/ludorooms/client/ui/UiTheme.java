@@ -83,6 +83,10 @@ public final class UiTheme {
     public static final Font FONT_CODE = new Font("Consolas", Font.BOLD, 34);
     public static final Font FONT_CODE_INPUT = new Font("Consolas", Font.BOLD, 28);
 
+    // animation timer periods: smooth motion, and slow glows that only need a few frames a second
+    public static final int FRAME_MS = 16;
+    public static final int PULSE_FRAME_MS = 60;
+
     public static final int CARD_RADIUS = 14;
     public static final int GAP = 12;
 

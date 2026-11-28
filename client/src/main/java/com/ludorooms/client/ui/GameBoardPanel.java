@@ -53,7 +53,8 @@ public class GameBoardPanel extends JPanel {
         }
     }
 
-    private static final float HOP_SPEED = 0.2f; // fraction of a cell per 16 ms frame
+    private static final float HOP_SPEED = 0.2f;  // fraction of a cell per frame
+    private static final float SLIDE_EASE = 0.25f; // a sliding pawn covers 25% of the remaining way each frame
 
     private final Map<String, PawnState> pawns = new ConcurrentHashMap<>();
     private final Set<String> validPawnIds = Collections.synchronizedSet(new HashSet<>());
@@ -66,7 +67,7 @@ public class GameBoardPanel extends JPanel {
     // whose turn it is: their yard gets a slow pulse; the timer repaints only that yard
     private static final int PULSE_PERIOD_MS = 2400;
     private PlayerColor turnColor = null;
-    private final Timer pulseTimer = new Timer(60, e -> repaintTurnYard());
+    private final Timer pulseTimer = new Timer(UiTheme.PULSE_FRAME_MS, e -> repaintTurnYard());
 
     // event messages in a strip above the board (never over pawns); only the strip is repainted
     private final BoardToasts toasts = new BoardToasts(() -> repaint(toastStripBounds()));
@@ -110,9 +111,8 @@ public class GameBoardPanel extends JPanel {
     }
 
     private void initAnimationTimer() {
-        animTimer = new Timer(16, e -> {
+        animTimer = new Timer(UiTheme.FRAME_MS, e -> {
             boolean stillMoving = false;
-            float stepSpeed = 0.25f; // ease 25% of the way each frame
             boolean anyWalking = pawns.values().stream().anyMatch(p -> !p.waypoints.isEmpty());
 
             for (PawnState p : pawns.values()) {
@@ -131,8 +131,8 @@ public class GameBoardPanel extends JPanel {
                 float dx = p.targetX - p.animX;
                 float dy = p.targetY - p.animY;
                 if (Math.abs(dx) > 0.01f || Math.abs(dy) > 0.01f) {
-                    p.animX += dx * stepSpeed;
-                    p.animY += dy * stepSpeed;
+                    p.animX += dx * SLIDE_EASE;
+                    p.animY += dy * SLIDE_EASE;
                     stillMoving = true;
                 } else {
                     p.animX = p.targetX;
