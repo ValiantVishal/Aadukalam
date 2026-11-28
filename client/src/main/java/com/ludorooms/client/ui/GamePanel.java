@@ -59,6 +59,8 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final Set<String> leftPlayers = new HashSet<>();
     private String lastTurnNick = "";
     private int lastRoll = 0;
+    // while the die rolls, what happens next (highlights, moves, next turn...) waits for it to land
+    private final Deque<Runnable> afterLanding = new ArrayDeque<>();
 
     public GamePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
@@ -134,6 +136,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         // each player's card sits beside their own yard, outside the board
         // the die sits next to the current player's card; on your turn you click it to roll
         diceView = new DiceView(mainFrame);
+        diceView.setOnLanded(this::flushAfterDice);
         boardArea = new BoardArea(mainFrame, gameBoardPanel, diceView);
         mainContent.add(boardArea, BorderLayout.CENTER);
 
@@ -292,6 +295,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
 
         matchActive = true;
+        afterLanding.clear();
         leftPlayers.clear();
         lastTurnNick = "";
         gameBoardPanel.clearToasts();
@@ -309,6 +313,21 @@ public class GamePanel extends JPanel implements UiEventListener {
         applyVoiceStatus(mainFrame.getVoiceStatus());
         // focus the board, not the chat box, so hold-Space push-to-talk works straight away
         SwingUtilities.invokeLater(gameBoardPanel::requestFocusInWindow);
+    }
+
+    private void afterDice(Runnable action) {
+        if (diceView.isRolling() || !afterLanding.isEmpty()) {
+            afterLanding.addLast(action);
+        } else {
+            action.run();
+        }
+    }
+
+    // run queued events in order; stop if one of them starts another roll
+    private void flushAfterDice() {
+        while (!afterLanding.isEmpty() && !diceView.isRolling()) {
+            afterLanding.pollFirst().run();
+        }
     }
 
     public boolean isMatchActive() {
@@ -420,13 +439,17 @@ public class GamePanel extends JPanel implements UiEventListener {
         recountFinished();
         onTurnChanged(currentTurnNick, localDeadlineMillis);
         if (lastRoll > 0) {
-            diceView.onDiceResult(currentTurnNick, lastRoll);
+            diceView.onDiceResult(currentTurnNick, lastRoll, false);
         }
         gameBoardPanel.showToast("You joined mid-match: watching until the next one", UiTheme.PRIMARY, false);
     }
 
     @Override
     public void onTurnChanged(String currentTurnNick, long localDeadlineMillis) {
+        afterDice(() -> applyTurnChanged(currentTurnNick, localDeadlineMillis));
+    }
+
+    private void applyTurnChanged(String currentTurnNick, long localDeadlineMillis) {
         PlayerColor c = playerColors.get(currentTurnNick);
         boolean isMe = currentTurnNick.equalsIgnoreCase(mainFrame.getCurrentNickname());
         myTurn = isMe;
@@ -450,14 +473,22 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onDiceResult(String rollerNick, int value) {
+        afterDice(() -> applyDiceResult(rollerNick, value));
+    }
+
+    private void applyDiceResult(String rollerNick, int value) {
         lastRoller = rollerNick;
         lastRoll = value;
         SoundEffects.play(SoundEffects.Sound.DICE);
-        diceView.onDiceResult(rollerNick, value);
+        diceView.onDiceResult(rollerNick, value, true);
     }
 
     @Override
     public void onValidMoves(List<String> validPawnIds) {
+        afterDice(() -> applyValidMoves(validPawnIds));
+    }
+
+    private void applyValidMoves(List<String> validPawnIds) {
         lastValidMoves = new ArrayList<>(validPawnIds);
         // empty list = nothing to move; the turn passes right away, so say so.
         // (an empty list after a 6 is the three-6s forfeit, which has its own message)
@@ -471,6 +502,10 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onPawnMoved(String pawnId, int newSteps) {
+        afterDice(() -> applyPawnMoved(pawnId, newSteps));
+    }
+
+    private void applyPawnMoved(String pawnId, int newSteps) {
         movePending = false;
         if (newSteps >= BoardGeometry.STEPS_TO_FINISH) {
             SoundEffects.play(SoundEffects.Sound.PAWN_HOME);
@@ -483,6 +518,10 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onPawnCaptured(String capturedPawnId, String byPawnId) {
+        afterDice(() -> applyPawnCaptured(capturedPawnId, byPawnId));
+    }
+
+    private void applyPawnCaptured(String capturedPawnId, String byPawnId) {
         toastCapture(capturedPawnId, byPawnId);
         SoundEffects.play(SoundEffects.Sound.CAPTURE);
         pawnSteps.put(capturedPawnId, 0);
@@ -491,6 +530,10 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onGameOver(String winnerNickname) {
+        afterDice(() -> applyGameOver(winnerNickname));
+    }
+
+    private void applyGameOver(String winnerNickname) {
         matchActive = false;
         gameBoardPanel.clearToasts();
         boardArea.stopTimer();
@@ -598,6 +641,10 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onMemberLeft(String nickname) {
+        afterDice(() -> applyMemberLeft(nickname));
+    }
+
+    private void applyMemberLeft(String nickname) {
         if (!matchActive) {
             return;
         }
@@ -614,6 +661,10 @@ public class GamePanel extends JPanel implements UiEventListener {
     // the game chat only shows what players type; server notices become messages above the board
     @Override
     public void onSystemMessage(String message) {
+        afterDice(() -> applySystemMessage(message));
+    }
+
+    private void applySystemMessage(String message) {
         if (matchActive) {
             toastFromSystem(message);
         }
