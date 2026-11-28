@@ -10,7 +10,6 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
-import java.awt.geom.Ellipse2D;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
@@ -77,7 +76,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         roomCodeLabel.setForeground(UiTheme.PRIMARY);
         leftHeader.add(roomCodeLabel);
 
-        spectatorBadge = new JLabel("SPECTATING", new EyeIcon(UiTheme.GOLD), SwingConstants.LEFT);
+        spectatorBadge = new JLabel("SPECTATING", Icons.eye(UiTheme.GOLD), SwingConstants.LEFT);
         spectatorBadge.setFont(UiTheme.FONT_SMALL.deriveFont(Font.BOLD));
         spectatorBadge.setForeground(UiTheme.GOLD);
         spectatorBadge.setIconTextGap(6);
@@ -91,7 +90,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         headerPanel.add(leftHeader, BorderLayout.WEST);
 
-        leaveButton = new JButton("🚪 Leave Game");
+        leaveButton = new JButton("Leave Game");
         leaveButton.setFont(UiTheme.FONT_BODY_BOLD);
         leaveButton.setBackground(Color.WHITE);
         leaveButton.setForeground(UiTheme.DANGER);
@@ -156,7 +155,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         JPanel voiceButtons = new JPanel(new GridLayout(1, 2, 6, 0));
         voiceButtons.setOpaque(false);
 
-        micToggleButton = new JToggleButton("🎙️ Mic: OFF");
+        micToggleButton = new JToggleButton("Mic: OFF");
         micToggleButton.setFont(UiTheme.FONT_SMALL);
         micToggleButton.setBackground(Color.WHITE);
         micToggleButton.setForeground(UiTheme.TEXT_MUTED);
@@ -165,7 +164,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         micToggleButton.addActionListener(e -> toggleMic());
         voiceButtons.add(micToggleButton);
 
-        deafenToggleButton = new JToggleButton("🔊 Deafen: OFF");
+        deafenToggleButton = new JToggleButton("Deafen: OFF");
         deafenToggleButton.setFont(UiTheme.FONT_SMALL);
         deafenToggleButton.setBackground(Color.WHITE);
         deafenToggleButton.setForeground(UiTheme.TEXT_MUTED);
@@ -339,7 +338,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         boolean spectating = isSpectating();
         spectatorBadge.setVisible(spectating);
         dicePanel.setSpectating(spectating);
-        leaveButton.setText(spectating ? "Leave Room" : "🚪 Leave Game");
+        leaveButton.setText(spectating ? "Leave Room" : "Leave Game");
 
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
@@ -400,22 +399,22 @@ public class GamePanel extends JPanel implements UiEventListener {
     private void applyVoiceState(boolean micOn, boolean deafened) {
         micToggleButton.setSelected(micOn);
         if (micOn) {
-            micToggleButton.setText("🎙️ Mic: ON");
+            micToggleButton.setText("Mic: ON");
             micToggleButton.setBackground(UiTheme.PRIMARY);
             micToggleButton.setForeground(Color.WHITE);
         } else {
-            micToggleButton.setText("🎙️ Mic: OFF");
+            micToggleButton.setText("Mic: OFF");
             micToggleButton.setBackground(Color.WHITE);
             micToggleButton.setForeground(UiTheme.TEXT_MUTED);
         }
 
         deafenToggleButton.setSelected(deafened);
         if (deafened) {
-            deafenToggleButton.setText("🔇 Deafen: ON");
+            deafenToggleButton.setText("Deafen: ON");
             deafenToggleButton.setBackground(UiTheme.DANGER);
             deafenToggleButton.setForeground(Color.WHITE);
         } else {
-            deafenToggleButton.setText("🔊 Deafen: OFF");
+            deafenToggleButton.setText("Deafen: OFF");
             deafenToggleButton.setBackground(Color.WHITE);
             deafenToggleButton.setForeground(UiTheme.TEXT_MUTED);
         }
@@ -620,35 +619,5 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onSpeakingChanged(String nickname, boolean speaking) {
         playerListPanel.setSpeaking(nickname, speaking);
-    }
-
-    // outline of an eye with a filled pupil
-    private static class EyeIcon implements Icon {
-        private final Color color;
-
-        EyeIcon(Color color) {
-            this.color = color;
-        }
-
-        @Override
-        public void paintIcon(Component c, Graphics g, int x, int y) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(color);
-            g2.setStroke(new BasicStroke(1.4f));
-            g2.draw(new Ellipse2D.Float(x + 0.5f, y + 2.5f, 13, 7));
-            g2.fill(new Ellipse2D.Float(x + 4.5f, y + 3.5f, 5, 5));
-            g2.dispose();
-        }
-
-        @Override
-        public int getIconWidth() {
-            return 14;
-        }
-
-        @Override
-        public int getIconHeight() {
-            return 12;
-        }
     }
 }

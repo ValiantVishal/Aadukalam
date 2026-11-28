@@ -31,6 +31,9 @@ public class PlayerListPanel extends JPanel {
         }
     }
 
+    private static final Icon SPEAKING_DOT = Icons.dot(UiTheme.SUCCESS, 12, true);
+    private static final Icon EMPTY_MARKER = Icons.dot(new Color(0, 0, 0, 0), 12, true);
+
     private final MainFrame mainFrame;
     private final DefaultListModel<PlayerEntry> listModel = new DefaultListModel<>();
     private final JList<PlayerEntry> list = new JList<>(listModel);
@@ -176,7 +179,7 @@ public class PlayerListPanel extends JPanel {
             colorSwatch.setOpaque(false);
             leftBox.add(colorSwatch);
 
-            statusLabel = new JLabel("");
+            statusLabel = new JLabel(EMPTY_MARKER);
             statusLabel.setFont(UiTheme.FONT_BODY_BOLD);
             leftBox.add(statusLabel);
 
@@ -186,7 +189,7 @@ public class PlayerListPanel extends JPanel {
 
             add(leftBox, BorderLayout.WEST);
 
-            scoreLabel = new JLabel("🏁 0/4");
+            scoreLabel = new JLabel("Home 0/4");
             scoreLabel.setFont(UiTheme.FONT_SMALL);
             scoreLabel.setForeground(UiTheme.TEXT_MUTED);
             add(scoreLabel, BorderLayout.EAST);
@@ -206,23 +209,22 @@ public class PlayerListPanel extends JPanel {
             colorSwatch.setToolTipText(p.color.getDisplayName());
 
             boolean isSpeaking = speakingUsers.contains(p.nickname);
+            // painted markers: green dot = speaking, triangle in their color = their turn
             if (isSpeaking) {
-                statusLabel.setText("🎙️");
-                statusLabel.setForeground(UiTheme.SUCCESS);
+                statusLabel.setIcon(SPEAKING_DOT);
             } else if (p.isTurn) {
-                statusLabel.setText("▶");
-                statusLabel.setForeground(c);
+                statusLabel.setIcon(Icons.triangle(c, 12));
             } else {
-                statusLabel.setText("  ");
+                statusLabel.setIcon(EMPTY_MARKER);
             }
 
             boolean isHost = p.nickname.equalsIgnoreCase(mainFrame.getCurrentHost());
             boolean isMe = p.nickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
             StringBuilder sb = new StringBuilder();
-            if (isHost) {
-                sb.append("👑 ");
-            }
             sb.append(p.nickname);
+            if (isHost) {
+                sb.append(" [Host]");
+            }
             if (isMe) {
                 sb.append(" (You)");
             }
@@ -241,7 +243,7 @@ public class PlayerListPanel extends JPanel {
                 colorSwatch.setBackground(new Color(c.getRed(), c.getGreen(), c.getBlue(), 70));
             }
 
-            scoreLabel.setText("🏁 " + p.finishedCount + "/4");
+            scoreLabel.setText("Home " + p.finishedCount + "/4");
             if (p.finishedCount == 4) {
                 scoreLabel.setForeground(UiTheme.SUCCESS);
                 scoreLabel.setFont(UiTheme.FONT_BODY_BOLD);

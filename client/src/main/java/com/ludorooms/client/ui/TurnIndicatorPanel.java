@@ -51,7 +51,7 @@ public class TurnIndicatorPanel extends JPanel {
 
         add(topRow, BorderLayout.WEST);
 
-        countdownLabel = new JLabel("⏱️ 20s", SwingConstants.RIGHT);
+        countdownLabel = new JLabel("20s", SwingConstants.RIGHT);
         countdownLabel.setFont(UiTheme.FONT_BODY_BOLD);
         countdownLabel.setForeground(UiTheme.PRIMARY);
         add(countdownLabel, BorderLayout.EAST);
@@ -97,7 +97,7 @@ public class TurnIndicatorPanel extends JPanel {
         }
         setBackground(UiTheme.BG_CARD);
         setBorder(UiTheme.createCardBorder());
-        countdownLabel.setText("⏱️ --");
+        countdownLabel.setText("--");
     }
 
     // 85% white, 15% player color
@@ -112,7 +112,7 @@ public class TurnIndicatorPanel extends JPanel {
         long remainingMs = turnDeadline - System.currentTimeMillis();
         int remainingSec = (int) Math.max(0, Math.ceil(remainingMs / 1000.0));
 
-        countdownLabel.setText("⏱️ " + remainingSec + "s");
+        countdownLabel.setText(remainingSec + "s");
 
         if (remainingSec <= 5) {
             countdownLabel.setForeground(UiTheme.DANGER);

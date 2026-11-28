@@ -69,7 +69,7 @@ public class DicePanel extends JPanel {
 
         add(centerBox, BorderLayout.CENTER);
 
-        rollButton = new JButton("🎲  Roll Dice");
+        rollButton = new JButton("Roll Dice");
         rollButton.setFont(UiTheme.FONT_HEADER);
         rollButton.setBackground(UiTheme.PRIMARY);
         rollButton.setForeground(Color.WHITE);

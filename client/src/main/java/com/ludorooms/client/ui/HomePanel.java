@@ -45,7 +45,7 @@ public class HomePanel extends JPanel implements UiEventListener {
         gbc.gridy = 0;
         gbc.gridwidth = 2;
 
-        JLabel titleLabel = new JLabel("🎲 Ludo Rooms", SwingConstants.CENTER);
+        JLabel titleLabel = new JLabel("Ludo Rooms", SwingConstants.CENTER);
         titleLabel.setFont(UiTheme.FONT_TITLE);
         titleLabel.setForeground(UiTheme.PRIMARY);
         card.add(titleLabel, gbc);

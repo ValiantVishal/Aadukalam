@@ -76,7 +76,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         codeLabel.setForeground(UiTheme.PRIMARY);
         leftHeader.add(codeLabel);
 
-        copyCodeButton = new JButton("📋 Copy Code");
+        copyCodeButton = new JButton("Copy Code");
         copyCodeButton.setFont(UiTheme.FONT_BODY);
         copyCodeButton.setFocusPainted(false);
         copyCodeButton.setBackground(Color.WHITE);
@@ -86,7 +86,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         headerPanel.add(leftHeader, BorderLayout.WEST);
 
-        leaveButton = new JButton("🚪 Leave Room");
+        leaveButton = new JButton("Leave Room");
         leaveButton.setFont(UiTheme.FONT_BODY_BOLD);
         leaveButton.setBackground(Color.WHITE);
         leaveButton.setForeground(UiTheme.DANGER);
@@ -172,7 +172,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         JPanel voiceButtonsRow = new JPanel(new GridLayout(1, 2, 8, 0));
         voiceButtonsRow.setOpaque(false);
 
-        micToggleButton = new JToggleButton("🎙️ Mic: OFF");
+        micToggleButton = new JToggleButton("Mic: OFF");
         micToggleButton.setFont(UiTheme.FONT_BODY_BOLD);
         micToggleButton.setBackground(Color.WHITE);
         micToggleButton.setForeground(UiTheme.TEXT_MUTED);
@@ -181,7 +181,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         micToggleButton.addActionListener(e -> toggleMic());
         voiceButtonsRow.add(micToggleButton);
 
-        deafenToggleButton = new JToggleButton("🔊 Deafen: OFF");
+        deafenToggleButton = new JToggleButton("Deafen: OFF");
         deafenToggleButton.setFont(UiTheme.FONT_BODY_BOLD);
         deafenToggleButton.setBackground(Color.WHITE);
         deafenToggleButton.setForeground(UiTheme.TEXT_MUTED);
@@ -199,7 +199,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         leftBottomPanel.add(voiceCard, BorderLayout.NORTH);
 
-        startGameButton = new JButton("🎮  Start Game");
+        startGameButton = new JButton("Start Game");
         startGameButton.setFont(UiTheme.FONT_HEADER);
         startGameButton.setBackground(UiTheme.PRIMARY);
         startGameButton.setForeground(Color.WHITE);
@@ -330,7 +330,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         // only the host sees Start Game, and it needs 2+ people
         startGameButton.setVisible(isHost);
-        startGameButton.setText(startPending ? "Starting..." : "🎮  Start Game");
+        startGameButton.setText(startPending ? "Starting..." : "Start Game");
         if (isHost) {
             if (startPending) {
                 startGameButton.setEnabled(false);
@@ -393,22 +393,22 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private void applyVoiceState(boolean micOn, boolean deafened) {
         micToggleButton.setSelected(micOn);
         if (micOn) {
-            micToggleButton.setText("🎙️ Mic: ON (Speaking)");
+            micToggleButton.setText("Mic: ON");
             micToggleButton.setBackground(UiTheme.SUCCESS);
             micToggleButton.setForeground(Color.WHITE);
         } else {
-            micToggleButton.setText("🎙️ Mic: OFF");
+            micToggleButton.setText("Mic: OFF");
             micToggleButton.setBackground(Color.WHITE);
             micToggleButton.setForeground(UiTheme.TEXT_MUTED);
         }
 
         deafenToggleButton.setSelected(deafened);
         if (deafened) {
-            deafenToggleButton.setText("🔇 Deafen: ON");
+            deafenToggleButton.setText("Deafen: ON");
             deafenToggleButton.setBackground(UiTheme.DANGER);
             deafenToggleButton.setForeground(Color.WHITE);
         } else {
-            deafenToggleButton.setText("🔊 Deafen: OFF");
+            deafenToggleButton.setText("Deafen: OFF");
             deafenToggleButton.setBackground(Color.WHITE);
             deafenToggleButton.setForeground(UiTheme.TEXT_MUTED);
         }
@@ -473,8 +473,8 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private void copyRoomCode() {
         if (roomCode != null && !roomCode.isBlank()) {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(roomCode), null);
-            copyCodeButton.setText("✓ Copied!");
-            Timer timer = new Timer(1500, e -> copyCodeButton.setText("📋 Copy Code"));
+            copyCodeButton.setText("Copied!");
+            Timer timer = new Timer(1500, e -> copyCodeButton.setText("Copy Code"));
             timer.setRepeats(false);
             timer.start();
         }
@@ -589,6 +589,9 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
 
+    private static final Icon SPEAKING_DOT = Icons.dot(UiTheme.SUCCESS, 10, true);
+    private static final Icon IDLE_DOT = Icons.dot(UiTheme.BORDER_COLOR.darker(), 10, false);
+
     private class MemberCellRenderer extends DefaultListCellRenderer {
         @Override
         public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
@@ -605,23 +608,19 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             boolean isMuted = mainFrame.getVoiceClient() != null && mainFrame.getVoiceClient().isUserMuted(nick);
             boolean isSelf = nick.equalsIgnoreCase(mainFrame.getCurrentNickname());
 
-            StringBuilder sb = new StringBuilder();
-            if (isSpeaking) {
-                sb.append("🟢 ");
-            } else {
-                sb.append("⚪ ");
-            }
+            // painted dot: filled green while speaking, grey outline otherwise
+            label.setIcon(isSpeaking ? SPEAKING_DOT : IDLE_DOT);
+            label.setIconTextGap(8);
 
-            sb.append(nick);
-
+            StringBuilder sb = new StringBuilder(nick);
             if (isSelf) {
                 sb.append(" (You)");
             }
             if (isHost) {
-                sb.append(" 👑[Host]");
+                sb.append(" [Host]");
             }
             if (isMuted) {
-                sb.append(" 🔇[Muted]");
+                sb.append(" [Muted]");
             }
 
             label.setText(sb.toString());

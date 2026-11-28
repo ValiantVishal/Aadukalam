@@ -86,7 +86,7 @@ public class CreateRoomPanel extends JPanel implements UiEventListener {
         card.add(createButton, gbc);
 
         gbc.gridy++;
-        backButton = new JButton("← Back to Lobby");
+        backButton = new JButton("Back to Lobby");
         backButton.setFont(UiTheme.FONT_BODY);
         backButton.setBackground(Color.WHITE);
         backButton.setForeground(UiTheme.TEXT_MUTED);

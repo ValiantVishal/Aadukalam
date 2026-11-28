@@ -32,8 +32,7 @@ public class GameOverDialog extends JDialog {
         JPanel centerPanel = new JPanel(new GridLayout(3, 1, 6, 8));
         centerPanel.setOpaque(false);
 
-        JLabel trophyLabel = new JLabel("🏆", SwingConstants.CENTER);
-        trophyLabel.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 56));
+        JLabel trophyLabel = new JLabel(Icons.star(UiTheme.GOLD, 56), SwingConstants.CENTER);
         centerPanel.add(trophyLabel);
 
         JLabel titleLabel = new JLabel(isLocalWinner ? "Victory!" : "Game Over", SwingConstants.CENTER);

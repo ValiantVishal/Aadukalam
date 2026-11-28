@@ -473,8 +473,7 @@ public class GameBoardPanel extends JPanel {
         g2.setStroke(new BasicStroke(1.5f));
         g2.draw(new Ellipse2D.Float(midX - cr, midY - cr, cr * 2, cr * 2));
 
-        g2.setFont(new Font("Segoe UI Emoji", Font.BOLD, (int) (cellSize * 0.45f)));
-        drawCenteredString(g2, "⭐", midX, midY, new Color(180, 83, 9));
+        Icons.fillStar(g2, midX, midY, cellSize * 0.3f, new Color(180, 83, 9));
     }
 
     private void drawGridLines(Graphics2D g2) {
@@ -514,13 +513,7 @@ public class GameBoardPanel extends JPanel {
             float cy = boardOriginY + pt.y * cellSize + cellSize / 2f;
 
             boolean isStartCell = (safeIndex == 0 || safeIndex == 13 || safeIndex == 26 || safeIndex == 39);
-            g2.setFont(new Font("Segoe UI", Font.BOLD, (int) (cellSize * 0.52f)));
-
-            if (isStartCell) {
-                drawCenteredString(g2, "★", cx, cy, Color.WHITE);
-            } else {
-                drawCenteredString(g2, "★", cx, cy, new Color(217, 119, 6));
-            }
+            Icons.fillStar(g2, cx, cy, cellSize * 0.3f, isStartCell ? Color.WHITE : new Color(217, 119, 6));
         }
     }
 

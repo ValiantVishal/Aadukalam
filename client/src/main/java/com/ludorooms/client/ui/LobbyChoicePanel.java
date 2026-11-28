@@ -46,7 +46,7 @@ public class LobbyChoicePanel extends JPanel {
 
         gbc.gridy++;
         gbc.insets = new Insets(10, 16, 10, 16);
-        JButton createButton = new JButton("➕  Create Private Room");
+        JButton createButton = new JButton("Create Private Room");
         createButton.setFont(UiTheme.FONT_HEADER);
         createButton.setBackground(UiTheme.PRIMARY);
         createButton.setForeground(Color.WHITE);
@@ -57,7 +57,7 @@ public class LobbyChoicePanel extends JPanel {
         card.add(createButton, gbc);
 
         gbc.gridy++;
-        JButton joinButton = new JButton("🔑  Join Existing Room");
+        JButton joinButton = new JButton("Join Existing Room");
         joinButton.setFont(UiTheme.FONT_HEADER);
         joinButton.setBackground(UiTheme.SUCCESS);
         joinButton.setForeground(Color.WHITE);
