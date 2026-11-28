@@ -9,8 +9,7 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 
 /**
- * Renders the dice face (with pips), last roll result,
- * and the "Roll Dice" button with turn-aware enabled/disabled state.
+ * Dice face and the Roll button.
  */
 public class DicePanel extends JPanel {
 
@@ -19,9 +18,8 @@ public class DicePanel extends JPanel {
     private final JLabel statusLabel;
     private int currentDiceValue = 1;
     private boolean isMyTurn = false;
-    private boolean hasRolledThisTurn = false;
+    private boolean hasRolled = false;
 
-    // Custom dice face renderer
     private final JPanel diceFacePanel;
 
     public DicePanel(MainFrame mainFrame) {
@@ -30,13 +28,11 @@ public class DicePanel extends JPanel {
         setBackground(UiTheme.BG_CARD);
         setBorder(UiTheme.createCardBorder());
 
-        // Top Status
         statusLabel = new JLabel("Waiting for match...", SwingConstants.CENTER);
         statusLabel.setFont(UiTheme.FONT_BODY_BOLD);
         statusLabel.setForeground(UiTheme.TEXT_MUTED);
         add(statusLabel, BorderLayout.NORTH);
 
-        // Center: Dice Graphic Box
         JPanel centerBox = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 8));
         centerBox.setOpaque(false);
 
@@ -51,20 +47,16 @@ public class DicePanel extends JPanel {
                 int x = (getWidth() - size) / 2;
                 int y = (getHeight() - size) / 2;
 
-                // Subtle shadow
                 g2.setColor(new Color(0, 0, 0, 30));
                 g2.fill(new RoundRectangle2D.Float(x + 2, y + 3, size, size, 14, 14));
 
-                // Dice Body
                 g2.setColor(new Color(255, 255, 255));
                 g2.fill(new RoundRectangle2D.Float(x, y, size, size, 14, 14));
 
-                // Border
                 g2.setColor(new Color(203, 213, 225));
                 g2.setStroke(new BasicStroke(2.0f));
                 g2.draw(new RoundRectangle2D.Float(x, y, size, size, 14, 14));
 
-                // Draw Pips (Dots)
                 drawPips(g2, x, y, size, currentDiceValue);
 
                 g2.dispose();
@@ -76,7 +68,6 @@ public class DicePanel extends JPanel {
 
         add(centerBox, BorderLayout.CENTER);
 
-        // Bottom: Roll Button
         rollButton = new JButton("🎲  Roll Dice");
         rollButton.setFont(UiTheme.FONT_HEADER);
         rollButton.setBackground(UiTheme.PRIMARY);
@@ -94,19 +85,19 @@ public class DicePanel extends JPanel {
     }
 
     private void onRollClicked() {
-        if (!isMyTurn || hasRolledThisTurn) {
+        if (!isMyTurn || hasRolled) {
             return;
         }
-        // Disable immediately to prevent double-click
+        // disable right away so it can't be double clicked
         rollButton.setEnabled(false);
-        hasRolledThisTurn = true;
+        hasRolled = true;
         statusLabel.setText("Rolling...");
         mainFrame.send(Protocol.CMD_ROLL_DICE);
     }
 
     public void onTurnChanged(String currentTurnNick, boolean isMe) {
         this.isMyTurn = isMe;
-        this.hasRolledThisTurn = false;
+        this.hasRolled = false;
 
         if (isMe) {
             statusLabel.setText("Your turn! Roll the dice.");
@@ -124,7 +115,7 @@ public class DicePanel extends JPanel {
         diceFacePanel.repaint();
 
         if (isMyTurn) {
-            hasRolledThisTurn = true;
+            hasRolled = true;
             rollButton.setEnabled(false);
             if (value == 6) {
                 statusLabel.setText("You rolled a 6! Select a pawn.");

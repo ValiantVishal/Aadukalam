@@ -1,8 +1,7 @@
 package com.ludorooms.shared.game;
 
 /**
- * Represents the four playable colors in Ludo.
- * Each color has a distinct start offset on the 52-cell shared track.
+ * startOffset is the color's start cell on the 52-cell shared track.
  */
 public enum PlayerColor {
     RED(0, "Red", "#EF4444"),

@@ -9,9 +9,10 @@ import java.io.InputStream;
 import java.util.Properties;
 
 /**
- * Utility for loading configuration settings from config.properties.
- * First checks working directory for an external config.properties file,
- * then falls back to classpath resources, and finally hardcoded defaults.
+ * Reads config.properties from the working directory (or the classpath, though
+ * nothing is bundled there now). If a key is missing, callers use their own
+ * default, which match the values in the repo's config.properties.
+ * -D system properties override the file for getString/getInt.
  */
 public final class ConfigLoader {
 
@@ -23,11 +24,9 @@ public final class ConfigLoader {
     }
 
     private ConfigLoader() {
-        // Utility class
     }
 
     private static void loadConfig() {
-        // Try external config.properties first
         File externalFile = new File("config.properties");
         if (externalFile.exists()) {
             try (InputStream is = new FileInputStream(externalFile)) {
@@ -39,7 +38,6 @@ public final class ConfigLoader {
             }
         }
 
-        // Fall back to classpath config.properties
         try (InputStream is = ConfigLoader.class.getResourceAsStream("/config.properties")) {
             if (is != null) {
                 properties.load(is);

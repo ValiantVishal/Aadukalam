@@ -11,8 +11,7 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Displays active game players with color swatches, finished pawns count (e.g. 🏁 2/4),
- * current turn indicator, and voice speaking activity.
+ * Players in the match: color, finished pawns, and a turn/speaking marker.
  */
 public class PlayerListPanel extends JPanel {
 
@@ -105,12 +104,7 @@ public class PlayerListPanel extends JPanel {
             JPanel leftBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             leftBox.setOpaque(false);
 
-            colorSwatch = new JPanel() {
-                @Override
-                protected void paintComponent(Graphics g) {
-                    super.paintComponent(g);
-                }
-            };
+            colorSwatch = new JPanel();
             colorSwatch.setPreferredSize(new Dimension(14, 14));
             colorSwatch.setOpaque(false);
             leftBox.add(colorSwatch);
@@ -139,18 +133,11 @@ public class PlayerListPanel extends JPanel {
 
             setBackground(isSelected ? new Color(241, 245, 249) : Color.WHITE);
 
-            // Color swatch
-            Color c = switch (p.color) {
-                case RED -> new Color(239, 68, 68);
-                case GREEN -> new Color(16, 185, 129);
-                case YELLOW -> new Color(245, 158, 11);
-                case BLUE -> new Color(59, 130, 246);
-            };
+            Color c = UiTheme.colorOf(p.color);
 
             colorSwatch.setBackground(c);
             colorSwatch.setToolTipText(p.color.getDisplayName());
 
-            // Status indicator: Turn arrow or speaking
             boolean isSpeaking = speakingUsers.contains(p.nickname);
             if (isSpeaking) {
                 statusLabel.setText("🎙️");
@@ -162,7 +149,6 @@ public class PlayerListPanel extends JPanel {
                 statusLabel.setText("  ");
             }
 
-            // Name
             boolean isHost = p.nickname.equalsIgnoreCase(mainFrame.getCurrentHost());
             boolean isMe = p.nickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
             StringBuilder sb = new StringBuilder();
@@ -176,7 +162,6 @@ public class PlayerListPanel extends JPanel {
             nameLabel.setText(sb.toString());
             nameLabel.setFont(p.isTurn ? UiTheme.FONT_BODY_BOLD : UiTheme.FONT_BODY);
 
-            // Finished pawns count
             scoreLabel.setText("🏁 " + p.finishedCount + "/4");
             if (p.finishedCount == 4) {
                 scoreLabel.setForeground(UiTheme.SUCCESS);

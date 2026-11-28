@@ -4,14 +4,8 @@ import com.ludorooms.shared.game.BoardGeometry;
 import com.ludorooms.shared.game.PlayerColor;
 
 /**
- * Represents a single Ludo pawn.
- * Each player controls 4 pawns identified as <COLOR>-<INDEX> (e.g. "RED-0" to "RED-3").
- *
- * Steps model:
- * - 0 = in yard
- * - 1..51 = on 52-cell shared track
- * - 52..57 = in color-specific home column (6 cells)
- * - 58 = finished (center triangle)
+ * Pawn ids are COLOR-index, e.g. RED-0 .. RED-3. The client relies on that format.
+ * steps: 0 = yard, 1..51 = shared track, 52..57 = home column, 58 = finished.
  */
 public class Pawn {
 
@@ -24,7 +18,7 @@ public class Pawn {
         this.color = color;
         this.index = index;
         this.id = color.name() + "-" + index;
-        this.steps = 0; // Starts in yard
+        this.steps = 0;
     }
 
     public String getId() {
@@ -63,10 +57,7 @@ public class Pawn {
         return steps >= BoardGeometry.STEPS_TO_FINISH;
     }
 
-    /**
-     * Returns the absolute 0..51 cell index on the outer track if this pawn is on the track,
-     * or -1 if the pawn is in yard, home column, or finished.
-     */
+    // -1 unless the pawn is on the shared track
     public int getAbsoluteTrackIndex() {
         if (!isOnTrack()) {
             return -1;

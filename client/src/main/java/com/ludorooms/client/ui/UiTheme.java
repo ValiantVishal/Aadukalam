@@ -1,13 +1,12 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.shared.game.PlayerColor;
+
 import javax.swing.BorderFactory;
 import javax.swing.border.Border;
 import java.awt.Color;
 import java.awt.Font;
 
-/**
- * Styling constants and helpers for the Ludo Rooms Swing GUI.
- */
 public final class UiTheme {
 
     private UiTheme() {
@@ -30,6 +29,10 @@ public final class UiTheme {
     public static final Font FONT_BODY_BOLD = new Font("Segoe UI", Font.BOLD, 13);
     public static final Font FONT_SMALL = new Font("Segoe UI", Font.PLAIN, 11);
     public static final Font FONT_CODE = new Font("Consolas", Font.BOLD, 20);
+
+    public static Color colorOf(PlayerColor color) {
+        return Color.decode(color.getHexColor());
+    }
 
     public static Border createCardBorder() {
         return BorderFactory.createCompoundBorder(

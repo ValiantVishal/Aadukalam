@@ -6,8 +6,7 @@ import java.security.SecureRandom;
 import java.util.Random;
 
 /**
- * Standard 6-sided dice with testing/debug hook support.
- * Can be fixed to a static value via setFixedRoll(int) or config property game.dice.fixed.value.
+ * A d6. Can be forced to one value with setFixedRoll (tests) or game.dice.fixed.value in config.
  */
 public class Dice {
 
@@ -22,10 +21,6 @@ public class Dice {
         this.random = random;
     }
 
-    /**
-     * Rolls the dice, generating a number between 1 and 6.
-     * If a fixed roll is set via test hook or config, that value is returned instead.
-     */
     public int roll() {
         if (fixedRoll != null && fixedRoll >= 1 && fixedRoll <= 6) {
             return fixedRoll;
@@ -39,9 +34,7 @@ public class Dice {
         return random.nextInt(6) + 1;
     }
 
-    /**
-     * Test/Debug hook to force a specific roll (1..6). Pass null to return to random rolls.
-     */
+    // for tests, null goes back to random
     public void setFixedRoll(Integer fixedRoll) {
         this.fixedRoll = fixedRoll;
     }

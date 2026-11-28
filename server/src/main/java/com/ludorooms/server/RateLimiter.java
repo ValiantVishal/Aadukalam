@@ -4,8 +4,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 /**
- * Sliding-window rate limiter to prevent chat spam.
- * Restricts user to a maximum number of requests within a rolling time window (e.g. 5 messages per 10 seconds).
+ * Sliding window chat limiter: at most maxRequests per window.
  */
 public class RateLimiter {
 
@@ -18,15 +17,10 @@ public class RateLimiter {
         this.windowMillis = windowSeconds * 1000L;
     }
 
-    /**
-     * Checks if a request is allowed under the rate limit.
-     *
-     * @return true if allowed, false if rate limit exceeded
-     */
     public synchronized boolean allowRequest() {
         long now = System.currentTimeMillis();
 
-        // Evict timestamps older than the rolling window
+        // drop timestamps that fell out of the window
         while (!timestamps.isEmpty() && (now - timestamps.peekFirst()) > windowMillis) {
             timestamps.removeFirst();
         }

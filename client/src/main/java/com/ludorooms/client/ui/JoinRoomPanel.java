@@ -11,10 +11,10 @@ import javax.swing.text.DocumentFilter;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.util.List;
 
 /**
- * Screen 4: Join Room Panel.
- * Validates and auto-uppercases 6-character room codes to join an existing room.
+ * Join a room by code.
  */
 public class JoinRoomPanel extends JPanel implements UiEventListener {
 
@@ -60,7 +60,6 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
         sep.setForeground(UiTheme.BORDER_COLOR);
         card.add(sep, gbc);
 
-        // Code Input
         gbc.gridy++;
         gbc.insets = new Insets(8, 16, 4, 16);
         JLabel codeLabel = new JLabel("Room Code (6 characters):");
@@ -74,7 +73,7 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
         codeField.setHorizontalAlignment(JTextField.CENTER);
         codeField.setPreferredSize(new Dimension(400, 46));
 
-        // Auto-uppercase and 6-character length limit filter
+        // uppercase as you type, max 6 chars
         ((AbstractDocument) codeField.getDocument()).setDocumentFilter(new DocumentFilter() {
             @Override
             public void insertString(FilterBypass fb, int offset, String string, AttributeSet attr) throws BadLocationException {
@@ -97,7 +96,6 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
 
         card.add(codeField, gbc);
 
-        // Inline Error Label
         gbc.gridy++;
         gbc.insets = new Insets(6, 16, 6, 16);
         errorLabel = new JLabel(" ", SwingConstants.CENTER);
@@ -105,7 +103,6 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
         errorLabel.setForeground(UiTheme.DANGER);
         card.add(errorLabel, gbc);
 
-        // Join Button
         gbc.gridy++;
         gbc.insets = new Insets(8, 16, 8, 16);
         joinButton = new JButton("Join Room");
@@ -118,7 +115,6 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
         joinButton.addActionListener(e -> attemptJoin());
         card.add(joinButton, gbc);
 
-        // Back Button
         gbc.gridy++;
         backButton = new JButton("← Back to Lobby");
         backButton.setFont(UiTheme.FONT_BODY);
@@ -134,7 +130,6 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
         });
         card.add(backButton, gbc);
 
-        // Enter submits
         codeField.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
@@ -180,7 +175,7 @@ public class JoinRoomPanel extends JPanel implements UiEventListener {
     }
 
     @Override
-    public void onRoomJoined(String roomCode, String hostName, java.util.List<String> members) {
+    public void onRoomJoined(String roomCode, String hostName, List<String> members) {
         setJoiningState(false);
         errorLabel.setText(" ");
     }

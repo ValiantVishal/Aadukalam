@@ -1,9 +1,7 @@
 package com.ludorooms.shared;
 
 /**
- * ITU-T G.711 Mu-Law (µ-law) PCM Encoder/Decoder.
- * Converts 16-bit linear PCM audio samples (little-endian byte array)
- * to 8-bit Mu-Law compressed bytes and vice versa to halve voice bandwidth.
+ * G.711 µ-law codec: 16-bit little-endian PCM <-> 8-bit µ-law. Halves the voice bandwidth.
  */
 public final class MuLawCodec {
 
@@ -30,15 +28,8 @@ public final class MuLawCodec {
     };
 
     private MuLawCodec() {
-        // Utility class
     }
 
-    /**
-     * Encodes a single 16-bit signed PCM sample to an 8-bit Mu-Law byte.
-     *
-     * @param pcmSample 16-bit signed PCM sample (-32768 to 32767)
-     * @return 8-bit mu-law encoded byte
-     */
     public static byte encodeSample(short pcmSample) {
         int sign = (pcmSample >> 8) & 0x80;
         int sample = pcmSample;
@@ -57,12 +48,6 @@ public final class MuLawCodec {
         return mulaw;
     }
 
-    /**
-     * Decodes a single 8-bit Mu-Law byte to a 16-bit signed PCM sample.
-     *
-     * @param mulawByte 8-bit mu-law encoded byte
-     * @return 16-bit signed PCM sample
-     */
     public static short decodeSample(byte mulawByte) {
         int mulaw = ~mulawByte & 0xFF;
         int sign = mulaw & 0x80;
@@ -78,14 +63,7 @@ public final class MuLawCodec {
         return (short) Math.max(-32768, Math.min(32767, sample));
     }
 
-    /**
-     * Encodes a buffer of 16-bit PCM (little endian) into 8-bit Mu-Law bytes.
-     *
-     * @param pcmBytes little-endian 16-bit PCM bytes
-     * @param offset starting index in pcmBytes
-     * @param length number of PCM bytes to process (must be even)
-     * @return compressed Mu-Law byte array of size length / 2
-     */
+    // length is in PCM bytes, result is length / 2 bytes
     public static byte[] encode(byte[] pcmBytes, int offset, int length) {
         int numSamples = length / 2;
         byte[] mulawBytes = new byte[numSamples];
@@ -98,14 +76,7 @@ public final class MuLawCodec {
         return mulawBytes;
     }
 
-    /**
-     * Decodes a buffer of 8-bit Mu-Law bytes into 16-bit PCM (little endian) bytes.
-     *
-     * @param mulawBytes compressed Mu-Law byte array
-     * @param offset starting index in mulawBytes
-     * @param length number of bytes to decode
-     * @return decompressed 16-bit little-endian PCM byte array of size length * 2
-     */
+    // result is length * 2 bytes of PCM
     public static byte[] decode(byte[] mulawBytes, int offset, int length) {
         byte[] pcmBytes = new byte[length * 2];
 

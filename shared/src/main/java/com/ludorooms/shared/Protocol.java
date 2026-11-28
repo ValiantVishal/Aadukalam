@@ -1,19 +1,17 @@
 package com.ludorooms.shared;
 
+import java.nio.charset.StandardCharsets;
+
 /**
- * Defines text-based protocol constants, separators, command types,
- * and text sanitization helpers for the Ludo Rooms network application.
- *
- * All TCP messages are sent as single UTF-8 encoded lines terminated by '\n'.
- * Fields within a message line are delimited by '|'.
+ * Wire protocol constants. Every TCP message is one UTF-8 line ending in '\n',
+ * fields separated by '|', e.g. CHAT|alice|12:00:00|hi
  */
 public final class Protocol {
 
     private Protocol() {
-        // Utility class, prevent instantiation
     }
 
-    // Protocol Delimiters and Limits
+    // limits
     public static final String SEPARATOR = "|";
     public static final String SEPARATOR_REGEX = "\\|";
     public static final int MAX_LINE_BYTES = 512;
@@ -25,11 +23,11 @@ public final class Protocol {
     public static final int MIN_ROOM_CAPACITY = 2;
     public static final int MAX_ROOM_CAPACITY = 8;
 
-    // Heartbeat configuration
+    // client pings every 10s, server drops anyone silent for 30s
     public static final int HEARTBEAT_INTERVAL_SECONDS = 10;
     public static final int CONNECTION_TIMEOUT_SECONDS = 30;
 
-    // Client-to-Server Command Constants
+    // client -> server
     public static final String CMD_NICK = "NICK";
     public static final String CMD_CREATE = "CREATE";
     public static final String CMD_JOIN = "JOIN";
@@ -41,12 +39,12 @@ public final class Protocol {
     public static final String CMD_PING = "PING";
     public static final String CMD_QUIT = "QUIT";
 
-    // Ludo Gameplay Commands (Client to Server)
+    // client -> server (game)
     public static final String CMD_START_GAME = "START_GAME";
     public static final String CMD_ROLL_DICE = "ROLL_DICE";
     public static final String CMD_MOVE_PAWN = "MOVE_PAWN";
 
-    // Server-to-Client Command Constants
+    // server -> client
     public static final String CMD_OK = "OK";
     public static final String CMD_ERR = "ERR";
     public static final String CMD_ROOM_CREATED = "ROOM_CREATED";
@@ -61,7 +59,7 @@ public final class Protocol {
     public static final String CMD_MEMBERS = "MEMBERS";
     public static final String CMD_PONG = "PONG";
 
-    // Ludo Gameplay Events (Server to Client)
+    // server -> client (game)
     public static final String CMD_GAME_STARTED = "GAME_STARTED";
     public static final String CMD_TURN_CHANGED = "TURN_CHANGED";
     public static final String CMD_DICE_RESULT = "DICE_RESULT";
@@ -70,18 +68,11 @@ public final class Protocol {
     public static final String CMD_PAWN_CAPTURED = "PAWN_CAPTURED";
     public static final String CMD_GAME_OVER = "GAME_OVER";
 
-    /**
-     * Sanitizes user input text by removing vertical bars '|' and newline characters
-     * to prevent line-based protocol injection.
-     *
-     * @param text raw user input string
-     * @return sanitized string safe to transmit over the protocol
-     */
+    // Strip '|' and newlines so user text can't add fields or extra messages.
     public static String sanitizeText(String text) {
         if (text == null) {
             return "";
         }
-        // Replace '|', '\r', '\n' with spaces or empty strings
         String sanitized = text.replace("|", " ")
                                .replace("\r", "")
                                .replace("\n", " ")
@@ -92,16 +83,11 @@ public final class Protocol {
         return sanitized;
     }
 
-    /**
-     * Checks if a raw command line exceeds maximum protocol line length limit.
-     *
-     * @param line UTF-8 line string
-     * @return true if valid line length, false if exceeds 512 bytes limit
-     */
+    // Limit is in UTF-8 bytes, not chars.
     public static boolean isValidLineLength(String line) {
         if (line == null) {
             return false;
         }
-        return line.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= MAX_LINE_BYTES;
+        return line.getBytes(StandardCharsets.UTF_8).length <= MAX_LINE_BYTES;
     }
 }

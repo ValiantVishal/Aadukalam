@@ -6,9 +6,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/**
- * Represents a player in an active Ludo game, controlling 4 pawns of an assigned color.
- */
 public class Player {
 
     private final String nickname;

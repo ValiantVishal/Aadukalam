@@ -6,8 +6,7 @@ import javax.swing.*;
 import java.awt.*;
 
 /**
- * Screen 3: Create Room Panel.
- * Allows host to choose maximum players (2–4, default 4) and create a private room.
+ * Create a room. Capped at 4 here since Ludo only has 4 colors (the server allows 8).
  */
 public class CreateRoomPanel extends JPanel implements UiEventListener {
 
@@ -53,7 +52,6 @@ public class CreateRoomPanel extends JPanel implements UiEventListener {
         sep.setForeground(UiTheme.BORDER_COLOR);
         card.add(sep, gbc);
 
-        // Capacity Spinner Row
         gbc.gridy++;
         gbc.insets = new Insets(8, 16, 4, 16);
         JLabel capacityLabel = new JLabel("Maximum Players (2 to 4):");
@@ -68,7 +66,6 @@ public class CreateRoomPanel extends JPanel implements UiEventListener {
         capacitySpinner.setPreferredSize(new Dimension(400, 38));
         card.add(capacitySpinner, gbc);
 
-        // Error message label
         gbc.gridy++;
         gbc.insets = new Insets(6, 16, 6, 16);
         errorLabel = new JLabel(" ", SwingConstants.CENTER);
@@ -76,7 +73,6 @@ public class CreateRoomPanel extends JPanel implements UiEventListener {
         errorLabel.setForeground(UiTheme.DANGER);
         card.add(errorLabel, gbc);
 
-        // Create Button
         gbc.gridy++;
         gbc.insets = new Insets(8, 16, 8, 16);
         createButton = new JButton("Create Room & Enter");
@@ -89,7 +85,6 @@ public class CreateRoomPanel extends JPanel implements UiEventListener {
         createButton.addActionListener(e -> attemptCreate());
         card.add(createButton, gbc);
 
-        // Back Button
         gbc.gridy++;
         backButton = new JButton("← Back to Lobby");
         backButton.setFont(UiTheme.FONT_BODY);

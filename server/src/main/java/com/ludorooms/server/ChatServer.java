@@ -14,9 +14,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Main TCP & UDP Server class for Ludo Rooms.
- * Listens for incoming TCP client connections and launches a virtual thread per client connection.
- * Runs a VoiceRelay thread for UDP voice audio forwarding and a cleanup task for silent connections.
+ * Server entry point. Accepts TCP clients (one virtual thread each), runs the
+ * UDP voice relay, and drops clients that stop pinging.
  */
 public class ChatServer {
 
@@ -60,25 +59,19 @@ public class ChatServer {
         return voiceRelay;
     }
 
-    /**
-     * Starts listening for client TCP connections and initializes the UDP VoiceRelay listener.
-     */
     public void start() {
         try {
             serverSocket = new ServerSocket(tcpPort);
             logger.info("Ludo Rooms Server successfully listening on TCP port {}", tcpPort);
 
-            // Start UDP Voice Relay thread
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
             voiceThread.start();
 
-            // Print server IP and port instructions for local network devices
             printServerInfo();
 
-            // Start heartbeat cleanup check every 10 seconds
-            cleanupExecutor.scheduleAtFixedRate(this::cleanInactiveConnections, 10, 10, TimeUnit.SECONDS);
+            // look for silent clients every 10s
+            cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients, 10, 10, TimeUnit.SECONDS);
 
-            // Register shutdown hook for graceful termination
             Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "server-shutdown-hook"));
 
             while (running) {
@@ -86,14 +79,13 @@ public class ChatServer {
                     Socket socket = serverSocket.accept();
                     ClientHandler handler = new ClientHandler(socket, this, roomManager, nicknameMap);
 
-                    // Launch each client handler on a dedicated Java 21 Virtual Thread
                     Thread.ofVirtual()
                           .name("client-vt-", 1)
                           .start(handler);
 
                 } catch (IOException e) {
                     if (!running) {
-                        break; // Server socket closed normally on shutdown
+                        break; // closed by stop()
                     }
                     logger.error("Error accepting client connection: {}", e.getMessage());
                 }
@@ -105,9 +97,6 @@ public class ChatServer {
         }
     }
 
-    /**
-     * Prints the server's network addresses so devices on the local network can easily connect.
-     */
     private void printServerInfo() {
         System.out.println();
         System.out.println("==================================================");
@@ -136,9 +125,7 @@ public class ChatServer {
         System.out.println();
     }
 
-    /**
-     * Discovers all active, non-loopback IPv4 addresses across network interfaces.
-     */
+    // LAN IPv4 addresses, printed at startup so people know what to type on the other machines.
     public static Map<String, String> getLocalIpAddresses() {
         Map<String, String> ipToIface = new LinkedHashMap<>();
         try {
@@ -165,10 +152,8 @@ public class ChatServer {
         return ipToIface;
     }
 
-    /**
-     * Periodically checks connected clients and disconnects those silent for > 30 seconds.
-     */
-    private void cleanInactiveConnections() {
+    // Clients ping every 10s, so 30s of silence means they're gone.
+    private void dropSilentClients() {
         long now = System.currentTimeMillis();
         long timeoutMillis = Protocol.CONNECTION_TIMEOUT_SECONDS * 1000L;
 
@@ -180,9 +165,6 @@ public class ChatServer {
         }
     }
 
-    /**
-     * Gracefully stops the server and closes active sockets.
-     */
     public synchronized void stop() {
         if (!running) {
             return;
@@ -201,7 +183,6 @@ public class ChatServer {
             logger.debug("Error closing server socket: {}", e.getMessage());
         }
 
-        // Disconnect all connected clients
         for (ClientHandler handler : nicknameMap.values()) {
             handler.disconnect();
         }
