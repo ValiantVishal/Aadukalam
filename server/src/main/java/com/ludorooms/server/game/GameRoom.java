@@ -155,6 +155,11 @@ public class GameRoom {
                 + Protocol.SEPARATOR + places;
     }
 
+    // runs action while holding this game's lock: no game message goes out meanwhile (Room.join)
+    public synchronized void runLocked(Runnable action) {
+        action.run();
+    }
+
     // TEST_DICE|value when the dice are fixed by config, otherwise null
     public static String testDiceMessage() {
         int fixed = Dice.configuredFixedValue();

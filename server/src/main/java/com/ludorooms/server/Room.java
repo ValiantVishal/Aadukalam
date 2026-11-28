@@ -1,6 +1,7 @@
 package com.ludorooms.server;
 
 import com.ludorooms.server.game.GameRoom;
+import com.ludorooms.shared.Protocol;
 
 import java.util.Collections;
 import java.util.List;
@@ -72,6 +73,66 @@ public class Room {
         }
         members.add(client);
         return true;
+    }
+
+    // Adds a joiner and queues its ROOM_JOINED (plus GAME_STATE mid-match) in one step.
+    // Under the room lock, so a START_GAME can't land in between, and under the game lock,
+    // so no game message is sent between the snapshot and the add. The joiner is added last:
+    // until then broadcasts skip it, so nothing reaches it before ROOM_JOINED.
+    // Lock order is always room, then game (same as removeMember and startGame).
+    public synchronized boolean join(ClientHandler client) {
+        if (members.size() >= maxMembers || members.contains(client)) {
+            return false;
+        }
+        GameRoom game = activeGame;
+        Runnable add = () -> {
+            client.sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + roomCode
+                    + Protocol.SEPARATOR + host.getNickname()
+                    + Protocol.SEPARATOR + memberListWith(client)
+                    + Protocol.SEPARATOR + maxMembers);
+            if (game != null && !game.isGameOver()) {
+                // joining mid-game: you watch until the next match
+                client.sendMessage(game.buildStateMessage());
+                String testDice = GameRoom.testDiceMessage();
+                if (testDice != null) {
+                    client.sendMessage(testDice);
+                }
+            }
+            members.add(client);
+        };
+        if (game != null) {
+            game.runLocked(add);
+        } else {
+            add.run();
+        }
+        return true;
+    }
+
+    // Starts a match; returns an error for the requester, or null when it started.
+    // Under the room lock so a join can't see a half-started game.
+    public synchronized String startGame(ClientHandler requester) {
+        if (!requester.equals(host)) {
+            return "Only the host can start the game.";
+        }
+        if (members.size() < 2) {
+            return "Need at least 2 players to start.";
+        }
+        GameRoom previous = activeGame;
+        if (previous != null && !previous.isGameOver()) {
+            return "A game is already in progress.";
+        }
+        if (previous != null) {
+            previous.stop(); // shuts down the finished game's timer thread
+        }
+        GameRoom game = new GameRoom(this);
+        activeGame = game; // set first: a ROLL_DICE right after TURN_CHANGED must find this game
+        game.startMatch();
+        return null;
+    }
+
+    private String memberListWith(ClientHandler extra) {
+        String others = getMemberListString();
+        return others.isEmpty() ? extra.getNickname() : others + "," + extra.getNickname();
     }
 
     // Returns the new host if the host left and someone is still here, otherwise null.

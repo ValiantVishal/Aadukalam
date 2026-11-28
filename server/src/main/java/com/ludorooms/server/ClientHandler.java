@@ -281,7 +281,8 @@ public class ClientHandler implements Runnable {
             return;
         }
 
-        if (!room.addMember(this)) {
+        // sends our ROOM_JOINED (and GAME_STATE mid-match) before any room message can reach us
+        if (!room.join(this)) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Failed to join room.");
             return;
         }
@@ -290,17 +291,6 @@ public class ClientHandler implements Runnable {
 
         room.broadcast(Protocol.CMD_MEMBER_JOINED + Protocol.SEPARATOR + nickname, this);
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + nickname + " joined the room.", this);
-
-        sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString() + Protocol.SEPARATOR + room.getMaxMembers());
-        GameRoom game = room.getActiveGame();
-        if (game != null && !game.isGameOver()) {
-            // joining mid-game: you watch until the next match
-            sendMessage(game.buildStateMessage());
-            String testDice = GameRoom.testDiceMessage();
-            if (testDice != null) {
-                sendMessage(testDice);
-            }
-        }
         logger.info("User {} joined room {}", nickname, room.getRoomCode());
     }
 
@@ -454,25 +444,10 @@ public class ClientHandler implements Runnable {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
             return;
         }
-        if (!currentRoom.getHost().equals(this)) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the host can start the game.");
-            return;
+        String error = currentRoom.startGame(this);
+        if (error != null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + error);
         }
-        if (currentRoom.getMemberCount() < 2) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
-            return;
-        }
-        GameRoom previous = currentRoom.getActiveGame();
-        if (previous != null && !previous.isGameOver()) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "A game is already in progress.");
-            return;
-        }
-        if (previous != null) {
-            previous.stop(); // shuts down the finished game's timer thread
-        }
-        GameRoom game = new GameRoom(currentRoom);
-        currentRoom.setActiveGame(game);
-        game.startMatch();
     }
 
     private void handleRollDice() {
