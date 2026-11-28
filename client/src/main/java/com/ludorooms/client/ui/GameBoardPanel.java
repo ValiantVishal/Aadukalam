@@ -162,6 +162,14 @@ public class GameBoardPanel extends JPanel {
         repaint();
     }
 
+    // the server drops a player's pawns when they leave mid-game, so we do too
+    public void removePawnsOf(PlayerColor color) {
+        pawns.values().removeIf(p -> p.color == color);
+        validPawnIds.removeIf(id -> id.startsWith(color.name() + "-"));
+        hoveredPawnId = null;
+        repaint();
+    }
+
     public void capturePawn(String capturedPawnId) {
         updatePawnPosition(capturedPawnId, 0);
     }

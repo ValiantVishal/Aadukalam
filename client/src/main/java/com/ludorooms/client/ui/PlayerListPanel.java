@@ -20,6 +20,7 @@ public class PlayerListPanel extends JPanel {
         public final PlayerColor color;
         public int finishedCount = 0;
         public boolean isTurn = false;
+        public boolean left = false;
 
         public PlayerEntry(String nickname, PlayerColor color) {
             this.nickname = nickname;
@@ -75,6 +76,17 @@ public class PlayerListPanel extends JPanel {
             PlayerEntry p = listModel.get(i);
             if (p.color == color) {
                 p.finishedCount = finishedCount;
+            }
+        }
+        list.repaint();
+    }
+
+    public void markLeft(String nickname) {
+        for (int i = 0; i < listModel.size(); i++) {
+            PlayerEntry p = listModel.get(i);
+            if (p.nickname.equalsIgnoreCase(nickname)) {
+                p.left = true;
+                p.isTurn = false;
             }
         }
         list.repaint();
@@ -169,8 +181,16 @@ public class PlayerListPanel extends JPanel {
             if (isMe) {
                 sb.append(" (You)");
             }
+            if (p.left) {
+                sb.append(" (left)");
+            }
             nameLabel.setText(sb.toString());
             nameLabel.setFont(p.isTurn ? UiTheme.FONT_BODY_BOLD : UiTheme.FONT_BODY);
+            nameLabel.setForeground(p.left ? UiTheme.TEXT_MUTED : UiTheme.TEXT_PRIMARY);
+            if (p.left) {
+                // faded swatch for players who are out of the match
+                colorSwatch.setBackground(new Color(c.getRed(), c.getGreen(), c.getBlue(), 70));
+            }
 
             scoreLabel.setText("🏁 " + p.finishedCount + "/4");
             if (p.finishedCount == 4) {

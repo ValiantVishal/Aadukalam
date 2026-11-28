@@ -40,6 +40,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
     private boolean myTurn = false;
     private GameOverDialog gameOverDialog;
+    private boolean matchActive = false;
     private List<String> lastValidMoves = new ArrayList<>();
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
 
@@ -219,6 +220,7 @@ public class GamePanel extends JPanel implements UiEventListener {
             }
         }
 
+        matchActive = true;
         roomCodeLabel.setText("Room: " + (mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------"));
         chatArea.setText("");
         appendSystemChat("Match has started! Good luck!");
@@ -359,6 +361,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onGameOver(String winnerNickname) {
+        matchActive = false;
         turnIndicatorPanel.stopTimer();
         dicePanel.onGameOver();
         gameBoardPanel.clearValidMoves();
@@ -424,6 +427,19 @@ public class GamePanel extends JPanel implements UiEventListener {
             // the move was rejected, so put the highlights back
             movePending = false;
             gameBoardPanel.setValidMoves(lastValidMoves, true);
+        }
+    }
+
+    @Override
+    public void onMemberLeft(String nickname) {
+        if (!matchActive) {
+            return;
+        }
+        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(nickname)) {
+                playerListPanel.markLeft(entry.getKey());
+                gameBoardPanel.removePawnsOf(entry.getValue());
+            }
         }
     }
 
