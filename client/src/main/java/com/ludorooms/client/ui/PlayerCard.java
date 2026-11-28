@@ -119,10 +119,6 @@ public class PlayerCard extends JComponent {
         repaint();
     }
 
-    public boolean isLeft() {
-        return left;
-    }
-
     public void setSpeaking(boolean speaking) {
         this.speaking = speaking;
         repaint();
@@ -135,10 +131,6 @@ public class PlayerCard extends JComponent {
             this.turnLengthMs = Math.max(1, localDeadline - System.currentTimeMillis());
         }
         repaint();
-    }
-
-    public boolean isTurn() {
-        return turn;
     }
 
     public long remainingMs() {

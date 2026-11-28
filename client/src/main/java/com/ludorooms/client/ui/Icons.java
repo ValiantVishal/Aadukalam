@@ -32,19 +32,6 @@ public final class Icons {
         });
     }
 
-    // right-pointing triangle (whose turn)
-    public static Icon triangle(Color color, int size) {
-        return new PaintedIcon(size, size, (g2, x, y) -> {
-            Path2D.Float path = new Path2D.Float();
-            path.moveTo(x + size * 0.2f, y + size * 0.1f);
-            path.lineTo(x + size * 0.9f, y + size * 0.5f);
-            path.lineTo(x + size * 0.2f, y + size * 0.9f);
-            path.closePath();
-            g2.setColor(color);
-            g2.fill(path);
-        });
-    }
-
     public static Icon star(Color color, int size) {
         return new PaintedIcon(size, size, (g2, x, y) -> fillStar(g2, x + size / 2f, y + size / 2f, size / 2f, color));
     }
@@ -86,15 +73,6 @@ public final class Icons {
             }
             case YELLOW -> polygon(cx, cy, r * 1.15f, 4, -Math.PI / 2);   // diamond
             case BLUE -> polygon(cx, cy, r * 1.05f, 6, -Math.PI / 2);     // hexagon
-        };
-    }
-
-    public static String shapeName(PlayerColor color) {
-        return switch (color) {
-            case RED -> "circle";
-            case GREEN -> "square";
-            case YELLOW -> "diamond";
-            case BLUE -> "hexagon";
         };
     }
 

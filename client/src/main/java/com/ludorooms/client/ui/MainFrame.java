@@ -251,10 +251,6 @@ public class MainFrame extends JFrame implements UiEventListener {
     }
 
 
-    public ServerConnection getConnection() {
-        return connection;
-    }
-
     public VoiceClient getVoiceClient() {
         return voiceClient;
     }
@@ -342,10 +338,6 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     public boolean isCurrentUserHost() {
         return currentNickname != null && currentNickname.equalsIgnoreCase(currentHost);
-    }
-
-    public List<String> getCurrentMembers() {
-        return new ArrayList<>(currentMembers);
     }
 
 

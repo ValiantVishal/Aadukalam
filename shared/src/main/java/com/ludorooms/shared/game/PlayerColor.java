@@ -6,19 +6,17 @@ import java.util.List;
  * startOffset is the color's start cell on the 52-cell shared track.
  */
 public enum PlayerColor {
-    RED(0, "Red", "#EF4444"),
-    GREEN(13, "Green", "#10B981"),
-    YELLOW(26, "Yellow", "#F59E0B"),
-    BLUE(39, "Blue", "#3B82F6");
+    RED(0, "Red"),
+    GREEN(13, "Green"),
+    YELLOW(26, "Yellow"),
+    BLUE(39, "Blue");
 
     private final int startOffset;
     private final String displayName;
-    private final String hexColor;
 
-    PlayerColor(int startOffset, String displayName, String hexColor) {
+    PlayerColor(int startOffset, String displayName) {
         this.startOffset = startOffset;
         this.displayName = displayName;
-        this.hexColor = hexColor;
     }
 
     public int getStartOffset() {
@@ -27,10 +25,6 @@ public enum PlayerColor {
 
     public String getDisplayName() {
         return displayName;
-    }
-
-    public String getHexColor() {
-        return hexColor;
     }
 
     // Colors for a game of this many players, in turn order (clockwise RED, GREEN, YELLOW, BLUE).

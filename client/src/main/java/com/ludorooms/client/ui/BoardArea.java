@@ -96,10 +96,6 @@ public class BoardArea extends JPanel {
         }
     }
 
-    public PlayerCard cardOf(PlayerColor c) {
-        return cards.get(c);
-    }
-
     public void setupPlayers(Map<String, PlayerColor> playerColors) {
         stopTimer();
         for (PlayerCard card : cards.values()) {

@@ -22,10 +22,6 @@ public class UiEventBus {
         }
     }
 
-    public void removeListener(UiEventListener listener) {
-        listeners.remove(listener);
-    }
-
     public void clearListeners() {
         listeners.clear();
     }

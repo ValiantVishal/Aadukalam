@@ -4,7 +4,6 @@ import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
-import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.ColorUIResource;
 import javax.swing.plaf.FontUIResource;
@@ -69,7 +68,6 @@ public final class UiTheme {
     public static final Color STAR_ON_COLOR = Color.WHITE;  // safe stars on the colored start cells
     public static final Color TURN_GLOW = Color.WHITE;      // reads on every yard color
     public static final Color SHADOW = Color.BLACK;         // always used with alpha
-    public static final Color TRANSPARENT = new Color(0, 0, 0, 0);
 
     public static final Font FONT_TITLE = new Font("Segoe UI", Font.BOLD, 26);
     public static final Font FONT_SUBTITLE = new Font("Segoe UI", Font.PLAIN, 14);
@@ -134,10 +132,6 @@ public final class UiTheme {
         panel.setBackground(BG_CARD);
         panel.setBorder(new CardBorder(CARD_RADIUS, new Insets(padV, padH, padV, padH)));
         return panel;
-    }
-
-    public static Border createCardBorder() {
-        return new CardBorder(CARD_RADIUS, new Insets(20, 22, 20, 22));
     }
 
     public static JLabel label(String text, Font font, Color color) {
