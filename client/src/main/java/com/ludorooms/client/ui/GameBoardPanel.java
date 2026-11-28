@@ -10,9 +10,7 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
-import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
-import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.*;
 import java.util.List;
@@ -386,17 +384,15 @@ public class GameBoardPanel extends JPanel {
     }
 
 
-    private static final int FRAME = 12; // dark frame around the light board
-
     // Where the board's dark frame sits inside a panel of this size. BoardArea uses the same
     // numbers to line the player cards up with the yards. The event strip is reserved on top.
     public static Rectangle frameBounds(int panelWidth, int panelHeight) {
         int strip = BoardToasts.stripHeight();
         int h = panelHeight - strip;
         int boardSize = Math.max(0, Math.min(panelWidth, h) - 32);
-        int x = (panelWidth - boardSize) / 2 - FRAME;
-        int y = strip + (h - boardSize) / 2 - FRAME;
-        return new Rectangle(x, y, boardSize + FRAME * 2, boardSize + FRAME * 2);
+        int x = (panelWidth - boardSize) / 2 - BoardRenderer.FRAME;
+        int y = strip + (h - boardSize) / 2 - BoardRenderer.FRAME;
+        return new Rectangle(x, y, boardSize + BoardRenderer.FRAME * 2, boardSize + BoardRenderer.FRAME * 2);
     }
 
     @Override
@@ -407,168 +403,36 @@ public class GameBoardPanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
         Rectangle frame = frameBounds(getWidth(), getHeight());
-        if (frame.width <= FRAME * 2) {
+        if (frame.width <= BoardRenderer.FRAME * 2) {
             g2.dispose();
             return;
         }
 
-        boardSize = frame.width - FRAME * 2;
+        boardSize = frame.width - BoardRenderer.FRAME * 2;
         cellSize = boardSize / BoardGeometry.GRID_SIZE;
-        boardOriginX = frame.x + FRAME;
-        boardOriginY = frame.y + FRAME;
+        boardOriginX = frame.x + BoardRenderer.FRAME;
+        boardOriginY = frame.y + BoardRenderer.FRAME;
 
-        // dark rounded frame, light board inside
-        g2.setColor(UiTheme.BOARD_FRAME);
-        g2.fill(new RoundRectangle2D.Float(boardOriginX - 12, boardOriginY - 12, boardSize + 24, boardSize + 24, 22, 22));
-        g2.setColor(UiTheme.BORDER_COLOR);
-        g2.draw(new RoundRectangle2D.Float(boardOriginX - 12, boardOriginY - 12, boardSize + 24, boardSize + 24, 22, 22));
-        g2.setColor(UiTheme.BOARD_CELL);
-        g2.fill(new RoundRectangle2D.Float(boardOriginX, boardOriginY, boardSize, boardSize, 10, 10));
-
-        drawYard(g2, 0, 0, PlayerColor.RED);
-        drawYard(g2, 9, 0, PlayerColor.GREEN);
-        drawYard(g2, 9, 9, PlayerColor.YELLOW);
-        drawYard(g2, 0, 9, PlayerColor.BLUE);
-
-        drawTrackCells(g2);
-        drawHomeColumns(g2);
-        drawCenterFinish(g2);
-        drawGridLines(g2);
-        drawSafeStars(g2);
+        BoardRenderer.paint(g2, boardOriginX, boardOriginY, boardSize);
         drawTurnHighlight(g2);
         drawPawns(g2);
-        toasts.paint(g2, boardOriginX - 12, Math.max(2f, boardOriginY - 12 - BoardToasts.stripHeight() + 2), boardSize + 24);
+        // the strip lines up with the frame's left edge, just above it
+        float stripX = boardOriginX - BoardRenderer.FRAME;
+        float stripY = Math.max(2f, boardOriginY - BoardRenderer.FRAME - BoardToasts.stripHeight() + 2);
+        toasts.paint(g2, stripX, stripY, boardSize + BoardRenderer.FRAME * 2);
 
         g2.dispose();
     }
 
-    // grid position of each color's 6x6 yard
-    private static Point yardOrigin(PlayerColor color) {
-        return switch (color) {
-            case RED -> new Point(0, 0);
-            case GREEN -> new Point(9, 0);
-            case YELLOW -> new Point(9, 9);
-            case BLUE -> new Point(0, 9);
-        };
-    }
-
     // pixel bounds of a yard, a little padded so the glow is fully repainted
     private Rectangle yardBounds(PlayerColor color) {
-        Point p = yardOrigin(color);
+        Point p = BoardRenderer.yardOrigin(color);
         int pad = 4;
         return new Rectangle(
                 (int) (boardOriginX + p.x * cellSize) - pad,
                 (int) (boardOriginY + p.y * cellSize) - pad,
-                (int) (6 * cellSize) + pad * 2,
-                (int) (6 * cellSize) + pad * 2);
-    }
-
-    private void drawYard(Graphics2D g2, int gridX, int gridY, PlayerColor color) {
-        float x = boardOriginX + gridX * cellSize;
-        float y = boardOriginY + gridY * cellSize;
-        float size = 6 * cellSize;
-        Color base = UiTheme.colorOf(color);
-
-        g2.setColor(base);
-        g2.fill(new Rectangle2D.Float(x, y, size, size));
-
-        float margin = cellSize * 0.85f;
-        float innerSize = size - margin * 2;
-        g2.setColor(UiTheme.BOARD_YARD_INNER);
-        g2.fill(new RoundRectangle2D.Float(x + margin, y + margin, innerSize, innerSize, cellSize * 0.8f, cellSize * 0.8f));
-
-        // soft spots where the pawns wait, in the player's shape
-        Color spot = UiTheme.lighten(base, 0.75);
-        for (Point2D.Float pos : BoardGeometry.YARD_POSITIONS.get(color)) {
-            float cx = boardOriginX + pos.x * cellSize + cellSize / 2f;
-            float cy = boardOriginY + pos.y * cellSize + cellSize / 2f;
-            g2.setColor(spot);
-            g2.fill(Icons.playerShape(color, cx, cy, cellSize * 0.42f));
-        }
-    }
-
-    private void drawTrackCells(Graphics2D g2) {
-        for (int i = 0; i < BoardGeometry.TRACK_CELL_COUNT; i++) {
-            Point2D.Float pt = BoardGeometry.TRACK_COORDINATES[i];
-            float cx = boardOriginX + pt.x * cellSize;
-            float cy = boardOriginY + pt.y * cellSize;
-            // start cells are filled with their color
-            Color fill = switch (i) {
-                case 0 -> UiTheme.colorOf(PlayerColor.RED);
-                case 13 -> UiTheme.colorOf(PlayerColor.GREEN);
-                case 26 -> UiTheme.colorOf(PlayerColor.YELLOW);
-                case 39 -> UiTheme.colorOf(PlayerColor.BLUE);
-                default -> UiTheme.BOARD_CELL;
-            };
-            g2.setColor(fill);
-            g2.fill(new Rectangle2D.Float(cx, cy, cellSize, cellSize));
-        }
-    }
-
-    private void drawHomeColumns(Graphics2D g2) {
-        for (PlayerColor color : PlayerColor.values()) {
-            // a lighter tint so pawns on the column stand out
-            g2.setColor(UiTheme.lighten(UiTheme.colorOf(color), 0.25));
-            for (Point2D.Float pt : BoardGeometry.HOME_COLUMNS.get(color)) {
-                g2.fill(new Rectangle2D.Float(boardOriginX + pt.x * cellSize, boardOriginY + pt.y * cellSize, cellSize, cellSize));
-            }
-        }
-    }
-
-    private void drawCenterFinish(Graphics2D g2) {
-        float cx = boardOriginX + 6 * cellSize;
-        float cy = boardOriginY + 6 * cellSize;
-        float centerSize = 3 * cellSize;
-        float midX = cx + centerSize / 2f;
-        float midY = cy + centerSize / 2f;
-
-        // one triangle per color, pointing at the middle from that color's home column
-        float[][] corners = {
-                {cx, cy, cx, cy + centerSize},                              // RED: left
-                {cx, cy, cx + centerSize, cy},                              // GREEN: top
-                {cx + centerSize, cy, cx + centerSize, cy + centerSize},    // YELLOW: right
-                {cx, cy + centerSize, cx + centerSize, cy + centerSize}     // BLUE: bottom
-        };
-        PlayerColor[] order = {PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW, PlayerColor.BLUE};
-        for (int i = 0; i < 4; i++) {
-            Path2D.Float tri = new Path2D.Float();
-            tri.moveTo(corners[i][0], corners[i][1]);
-            tri.lineTo(midX, midY);
-            tri.lineTo(corners[i][2], corners[i][3]);
-            tri.closePath();
-            g2.setColor(UiTheme.colorOf(order[i]));
-            g2.fill(tri);
-        }
-
-        float cr = cellSize * 0.42f;
-        g2.setColor(UiTheme.BOARD_YARD_INNER);
-        g2.fill(new Ellipse2D.Float(midX - cr, midY - cr, cr * 2, cr * 2));
-        Icons.fillStar(g2, midX, midY, cellSize * 0.28f, UiTheme.BOARD_STAR);
-    }
-
-    private void drawGridLines(Graphics2D g2) {
-        g2.setColor(UiTheme.BOARD_GRID);
-        g2.setStroke(new BasicStroke(0.8f));
-        for (int i = 0; i < BoardGeometry.TRACK_CELL_COUNT; i++) {
-            Point2D.Float pt = BoardGeometry.TRACK_COORDINATES[i];
-            g2.draw(new Rectangle2D.Float(boardOriginX + pt.x * cellSize, boardOriginY + pt.y * cellSize, cellSize, cellSize));
-        }
-        for (PlayerColor color : PlayerColor.values()) {
-            for (Point2D.Float pt : BoardGeometry.HOME_COLUMNS.get(color)) {
-                g2.draw(new Rectangle2D.Float(boardOriginX + pt.x * cellSize, boardOriginY + pt.y * cellSize, cellSize, cellSize));
-            }
-        }
-    }
-
-    private void drawSafeStars(Graphics2D g2) {
-        for (int safeIndex : BoardGeometry.SAFE_CELLS) {
-            Point2D.Float pt = BoardGeometry.TRACK_COORDINATES[safeIndex];
-            float cx = boardOriginX + pt.x * cellSize + cellSize / 2f;
-            float cy = boardOriginY + pt.y * cellSize + cellSize / 2f;
-            // white star on the colored start cells, amber on the others
-            boolean isStartCell = (safeIndex == 0 || safeIndex == 13 || safeIndex == 26 || safeIndex == 39);
-            Icons.fillStar(g2, cx, cy, cellSize * 0.3f, isStartCell ? UiTheme.STAR_ON_COLOR : UiTheme.BOARD_STAR);
-        }
+                (int) (BoardRenderer.YARD_CELLS * cellSize) + pad * 2,
+                (int) (BoardRenderer.YARD_CELLS * cellSize) + pad * 2);
     }
 
     // slow, subtle glow inside the current player's yard (only this area is repainted by the pulse timer)
@@ -576,14 +440,14 @@ public class GameBoardPanel extends JPanel {
         if (turnColor == null) {
             return;
         }
-        Point yard = yardOrigin(turnColor);
+        Point yard = BoardRenderer.yardOrigin(turnColor);
         double phase = (System.currentTimeMillis() % PULSE_PERIOD_MS) / (double) PULSE_PERIOD_MS;
         // Reduce motion: a steady outline at mid strength instead of the pulse
         double pulse = reduceMotion ? 0.6 : (Math.sin(phase * 2 * Math.PI) + 1) / 2; // 0..1..0
 
         float x = boardOriginX + yard.x * cellSize;
         float y = boardOriginY + yard.y * cellSize;
-        float size = 6 * cellSize;
+        float size = BoardRenderer.YARD_CELLS * cellSize;
         // white rim reads on every yard color
         for (int i = 0; i < 3; i++) {
             int alpha = (int) ((50 + pulse * 70) / (i + 1));
