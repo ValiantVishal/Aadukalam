@@ -343,12 +343,15 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             }
         }
 
-        // Ludo has 4 colors; anyone after the 4th member watches
+        // non-hosts get a note where the Start button would be.
+        // Ludo has 4 colors, so anyone after the 4th member watches.
+        String note = isHost ? "" : "Waiting for " + hostName + " to start the game.";
         if (count > 4) {
-            startNoteLabel.setText("Only the first 4 members play. The rest will watch.");
-        } else {
-            startNoteLabel.setText(" ");
+            note = (note.isEmpty() ? "" : note + " ") + "Only the first 4 members play. The rest will watch.";
         }
+        startNoteLabel.setText(note.isEmpty() ? " " : "<html><div style='text-align:center'>" + note + "</div></html>");
+        startNoteLabel.setFont(isHost ? UiTheme.FONT_SMALL : UiTheme.FONT_BODY_BOLD);
+        startNoteLabel.setForeground(isHost ? UiTheme.TEXT_MUTED : UiTheme.PRIMARY);
 
         updateMemberActionButtons();
         memberList.repaint();
