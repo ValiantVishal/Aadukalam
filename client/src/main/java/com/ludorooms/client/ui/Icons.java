@@ -2,6 +2,7 @@ package com.ludorooms.client.ui;
 
 import javax.swing.Icon;
 import java.awt.*;
+import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 
@@ -52,6 +53,21 @@ public final class Icons {
             g2.setStroke(new BasicStroke(1.4f));
             g2.draw(new Ellipse2D.Float(x + 0.5f, y + 2.5f, 13, 7));
             g2.fill(new Ellipse2D.Float(x + 4.5f, y + 3.5f, 5, 5));
+        });
+    }
+
+    // app logo: a circle split into the four player colors with a dark center dot
+    public static Icon logo(int size) {
+        return new PaintedIcon(size, size, (g2, x, y) -> {
+            Color[] colors = {UiTheme.PLAYER_RED, UiTheme.PLAYER_GREEN, UiTheme.PLAYER_YELLOW, UiTheme.PLAYER_BLUE};
+            int[] starts = {90, 0, 270, 180};
+            for (int i = 0; i < 4; i++) {
+                g2.setColor(colors[i]);
+                g2.fill(new Arc2D.Float(x, y, size, size, starts[i], 90, Arc2D.PIE));
+            }
+            float hole = size * 0.36f;
+            g2.setColor(UiTheme.BG_CARD);
+            g2.fill(new Ellipse2D.Float(x + (size - hole) / 2f, y + (size - hole) / 2f, hole, hole));
         });
     }
 

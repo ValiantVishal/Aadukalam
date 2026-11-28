@@ -65,10 +65,13 @@ public class MainFrame extends JFrame implements UiEventListener {
     }
 
     private void initUI() {
+        // cross-platform look and feel: unlike the Windows one it honors our colors everywhere
         try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
         } catch (Exception ignored) {
         }
+        UiTheme.installDefaults();
+        getContentPane().setBackground(UiTheme.BG_MAIN);
 
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -126,7 +129,7 @@ public class MainFrame extends JFrame implements UiEventListener {
         getContentPane().setLayout(new BorderLayout());
         getContentPane().add(cardsPanel, BorderLayout.CENTER);
 
-        // our own button painting, so UiTheme colors show on every look and feel
+        // anything not built with the ThemedButtonUI factories gets the secondary style
         ThemedButtonUI.installAll(cardsPanel);
 
         showCard(CARD_HOME);
