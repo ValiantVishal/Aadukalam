@@ -297,12 +297,12 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     @Override
-    public void onTurnChanged(String currentTurnNick, long deadlineEpochMillis) {
+    public void onTurnChanged(String currentTurnNick, long localDeadlineMillis) {
         PlayerColor c = playerColors.get(currentTurnNick);
         boolean isMe = currentTurnNick.equalsIgnoreCase(mainFrame.getCurrentNickname());
         myTurn = isMe;
 
-        turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, deadlineEpochMillis);
+        turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, localDeadlineMillis);
         dicePanel.onTurnChanged(currentTurnNick, isMe);
         playerListPanel.setTurn(currentTurnNick);
         gameBoardPanel.clearValidMoves();

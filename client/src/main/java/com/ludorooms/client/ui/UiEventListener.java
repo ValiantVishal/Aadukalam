@@ -50,7 +50,8 @@ public interface UiEventListener {
     // game
     default void onGameStarted(Map<String, PlayerColor> playerColors) {}
 
-    default void onTurnChanged(String currentTurnNickname, long deadlineEpochMillis) {}
+    // deadline is on the local clock (see ServerConnection)
+    default void onTurnChanged(String currentTurnNickname, long localDeadlineMillis) {}
 
     default void onDiceResult(String rollerNickname, int diceValue) {}
 

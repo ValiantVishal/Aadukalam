@@ -63,8 +63,8 @@ public class TurnIndicatorPanel extends JPanel {
         countdownTimer = new Timer(100, e -> updateCountdown());
     }
 
-    public void setTurn(String nickname, PlayerColor color, boolean isMe, long deadlineEpochMillis) {
-        this.turnDeadline = deadlineEpochMillis;
+    public void setTurn(String nickname, PlayerColor color, boolean isMe, long localDeadlineMillis) {
+        this.turnDeadline = localDeadlineMillis;
         this.currentColor = color != null ? color : PlayerColor.RED;
         colorBadge.repaint();
 

@@ -2,6 +2,7 @@ package com.ludorooms.server.game;
 
 import com.ludorooms.server.ClientHandler;
 import com.ludorooms.server.Room;
+import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -79,6 +80,20 @@ public class GameRoomTest {
 
         // Verify TURN_CHANGED broadcast
         assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|alice")));
+    }
+
+    @Test
+    public void testTurnChangedSendsRemainingMillis() {
+        gameRoom.startMatch();
+
+        String turnMsg = sentToAlice.stream()
+                .filter(m -> m.startsWith(Protocol.CMD_TURN_CHANGED))
+                .findFirst()
+                .orElseThrow();
+        String[] parts = turnMsg.split(Protocol.SEPARATOR_REGEX, -1);
+        assertEquals(3, parts.length);
+        long expected = ConfigLoader.getInt("game.turn.timeout.seconds", 20) * 1000L;
+        assertEquals(expected, Long.parseLong(parts[2]));
     }
 
     @Test

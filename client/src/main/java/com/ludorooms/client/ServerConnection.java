@@ -252,14 +252,16 @@ public class ServerConnection {
                 eventBus.post(l -> l.onGameStarted(colorMap));
             }
             case Protocol.CMD_TURN_CHANGED -> {
+                // TURN_CHANGED|<nickname>|<millis left>, turned into a deadline on our own clock
                 String turnNick = parts.length > 1 ? parts[1] : "";
-                long deadline = System.currentTimeMillis() + 20000L;
+                long remainingMs = 20000L;
                 if (parts.length > 2) {
                     try {
-                        deadline = Long.parseLong(parts[2]);
+                        remainingMs = Long.parseLong(parts[2]);
                     } catch (NumberFormatException ignored) {
                     }
                 }
+                long deadline = System.currentTimeMillis() + remainingMs;
                 System.out.println("\n[Game] Turn changed to: " + turnNick);
                 long finalDeadline = deadline;
                 eventBus.post(l -> l.onTurnChanged(turnNick, finalDeadline));

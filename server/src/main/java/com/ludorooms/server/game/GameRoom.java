@@ -35,7 +35,6 @@ public class GameRoom {
     private int lastRoll = 0;
     private boolean hasRolled = false;
     private List<Pawn> legalMoves = new ArrayList<>();
-    private long turnDeadline = 0;
     private ScheduledFuture<?> turnTimer;
     private volatile boolean gameOver = false;
 
@@ -104,9 +103,10 @@ public class GameRoom {
         legalMoves.clear();
 
         Player current = players.get(currentTurnIndex);
-        turnDeadline = System.currentTimeMillis() + (turnTimeoutSeconds * 1000L);
+        long turnMillis = turnTimeoutSeconds * 1000L;
 
-        room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnDeadline);
+        // send time left, not a deadline: client and server clocks may not agree
+        room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnMillis);
 
         if (turnTimer != null) {
             turnTimer.cancel(false);
