@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.RoomCodeUtil;
 
@@ -25,6 +26,10 @@ public class HomePanel extends JPanel implements UiEventListener {
     private static final int REPLY_TIMEOUT_MS = 10000;
 
     private volatile boolean connecting = false;
+    // what we're connecting with; saved once the server accepts the nickname
+    private String pendingHost;
+    private int pendingPort;
+    private String pendingNickname;
     // gives up if the server accepts the socket but never answers NICK
     private final Timer replyTimer;
 
@@ -57,9 +62,10 @@ public class HomePanel extends JPanel implements UiEventListener {
         subtitleLabel.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(subtitleLabel, gbc);
 
-        hostField = new JTextField(ConfigLoader.getString("server.host", "127.0.0.1"));
-        portField = new JTextField(String.valueOf(ConfigLoader.getInt("server.tcp.port", 5000)));
-        nicknameField = new JTextField();
+        // last successful connection, falling back to config.properties
+        hostField = new JTextField(ClientPrefs.getLastHost(ConfigLoader.getString("server.host", "127.0.0.1")));
+        portField = new JTextField(String.valueOf(ClientPrefs.getLastPort(ConfigLoader.getInt("server.tcp.port", 5000))));
+        nicknameField = new JTextField(ClientPrefs.getLastNickname());
         addField(card, gbc, "Server address", hostField);
         addField(card, gbc, "Port", portField);
         addField(card, gbc, "Nickname (2-16 letters, numbers, _ or -)", nicknameField);
@@ -150,6 +156,9 @@ public class HomePanel extends JPanel implements UiEventListener {
             return;
         }
 
+        pendingHost = host;
+        pendingPort = port;
+        pendingNickname = nickname;
         setConnectingState(true);
         mainFrame.connect(host, port, nickname);
     }
@@ -184,6 +193,7 @@ public class HomePanel extends JPanel implements UiEventListener {
     @Override
     public void onOk(String message) {
         if (connecting) {
+            ClientPrefs.saveLastConnection(pendingHost, pendingPort, pendingNickname);
             setConnectingState(false);
             showError(" ");
             mainFrame.showCard(MainFrame.CARD_LOBBY);
