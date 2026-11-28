@@ -32,7 +32,7 @@ public class PlayerListPanel extends JPanel {
 
     private static final int ROW_HEIGHT = 32;
     private static final Icon SPEAKING_DOT = Icons.dot(UiTheme.SUCCESS, 10, true);
-    private static final Icon EMPTY_MARKER = Icons.dot(new Color(0, 0, 0, 0), 10, true);
+    private static final Icon EMPTY_MARKER = Icons.dot(UiTheme.TRANSPARENT, 10, true);
 
     private final MainFrame mainFrame;
     private final DefaultListModel<PlayerEntry> listModel = new DefaultListModel<>();
@@ -202,7 +202,7 @@ public class PlayerListPanel extends JPanel {
             setBackground(p.isTurn || isSelected ? UiTheme.BG_RAISED : UiTheme.BG_CARD);
 
             Color c = UiTheme.colorOf(p.color);
-            Color chip = p.left ? ThemedButtonUI.mix(c, UiTheme.BG_CARD, 0.7) : c;
+            Color chip = p.left ? UiTheme.mix(c, UiTheme.BG_CARD, 0.7) : c;
             chipLabel.setIcon(Icons.chip(chip, 12));
             chipLabel.setToolTipText(p.color.getDisplayName());
 

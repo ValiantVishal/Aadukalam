@@ -107,7 +107,7 @@ public class ThemedButtonUI extends BasicButtonUI {
             case PRIMARY -> UiTheme.PRIMARY_FILL;
             case SUCCESS -> UiTheme.SUCCESS_FILL;
             case DANGER_SOLID -> UiTheme.DANGER_FILL;
-            case DANGER -> hover ? withAlpha(UiTheme.DANGER, 36) : null;
+            case DANGER -> hover ? UiTheme.withAlpha(UiTheme.DANGER, 36) : null;
             case SECONDARY -> hover ? UiTheme.BG_RAISED : null;
             case LINK -> null;
         };
@@ -119,11 +119,11 @@ public class ThemedButtonUI extends BasicButtonUI {
 
         if (fill != null && isFilled(variant)) {
             if (!enabled) {
-                fill = mix(fill, UiTheme.BG_CARD, 0.6);
+                fill = UiTheme.mix(fill, UiTheme.BG_CARD, 0.6);
             } else if (pressed) {
-                fill = mix(fill, Color.BLACK, 0.2);
+                fill = UiTheme.darken(fill, 0.2);
             } else if (hover) {
-                fill = mix(fill, Color.WHITE, 0.12);
+                fill = UiTheme.lighten(fill, 0.12);
             }
         } else if (pressed && enabled && variant != Variant.LINK) {
             fill = UiTheme.BORDER_COLOR;
@@ -189,15 +189,4 @@ public class ThemedButtonUI extends BasicButtonUI {
         return v == Variant.PRIMARY || v == Variant.SUCCESS || v == Variant.DANGER_SOLID;
     }
 
-    private static Color withAlpha(Color c, int alpha) {
-        return new Color(c.getRed(), c.getGreen(), c.getBlue(), alpha);
-    }
-
-    static Color mix(Color a, Color b, double amountOfB) {
-        double k = 1 - amountOfB;
-        return new Color(
-                (int) (a.getRed() * k + b.getRed() * amountOfB),
-                (int) (a.getGreen() * k + b.getGreen() * amountOfB),
-                (int) (a.getBlue() * k + b.getBlue() * amountOfB));
-    }
 }

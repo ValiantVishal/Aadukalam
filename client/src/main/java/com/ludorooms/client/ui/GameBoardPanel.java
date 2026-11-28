@@ -372,7 +372,7 @@ public class GameBoardPanel extends JPanel {
         g2.fill(new RoundRectangle2D.Float(x + margin, y + margin, innerSize, innerSize, cellSize * 0.8f, cellSize * 0.8f));
 
         // soft colored spots where the pawns wait
-        Color spot = ThemedButtonUI.mix(base, Color.WHITE, 0.75);
+        Color spot = UiTheme.lighten(base, 0.75);
         for (Point2D.Float pos : BoardGeometry.YARD_POSITIONS.get(color)) {
             float cx = boardOriginX + pos.x * cellSize + cellSize / 2f;
             float cy = boardOriginY + pos.y * cellSize + cellSize / 2f;
@@ -403,7 +403,7 @@ public class GameBoardPanel extends JPanel {
     private void drawHomeColumns(Graphics2D g2) {
         for (PlayerColor color : PlayerColor.values()) {
             // a lighter tint so pawns on the column stand out
-            g2.setColor(ThemedButtonUI.mix(UiTheme.colorOf(color), Color.WHITE, 0.25));
+            g2.setColor(UiTheme.lighten(UiTheme.colorOf(color), 0.25));
             for (Point2D.Float pt : BoardGeometry.HOME_COLUMNS.get(color)) {
                 g2.fill(new Rectangle2D.Float(boardOriginX + pt.x * cellSize, boardOriginY + pt.y * cellSize, cellSize, cellSize));
             }
@@ -462,7 +462,7 @@ public class GameBoardPanel extends JPanel {
             float cy = boardOriginY + pt.y * cellSize + cellSize / 2f;
             // white star on the colored start cells, amber on the others
             boolean isStartCell = (safeIndex == 0 || safeIndex == 13 || safeIndex == 26 || safeIndex == 39);
-            Icons.fillStar(g2, cx, cy, cellSize * 0.3f, isStartCell ? Color.WHITE : UiTheme.BOARD_STAR);
+            Icons.fillStar(g2, cx, cy, cellSize * 0.3f, isStartCell ? UiTheme.STAR_ON_COLOR : UiTheme.BOARD_STAR);
         }
     }
 
@@ -481,7 +481,7 @@ public class GameBoardPanel extends JPanel {
         // white rim reads on every yard color
         for (int i = 0; i < 3; i++) {
             int alpha = (int) ((50 + pulse * 70) / (i + 1));
-            g2.setColor(new Color(255, 255, 255, alpha));
+            g2.setColor(UiTheme.withAlpha(UiTheme.TURN_GLOW, alpha));
             g2.setStroke(new BasicStroke(3f));
             float inset = 2f + i * 3f;
             g2.draw(new RoundRectangle2D.Float(x + inset, y + inset, size - inset * 2, size - inset * 2, 10, 10));
@@ -514,7 +514,7 @@ public class GameBoardPanel extends JPanel {
         // the current player's movable pawns: faint ring for others to see
         if (isHint) {
             g2.setStroke(new BasicStroke(1.5f));
-            g2.setColor(withAlpha(UiTheme.MOVE_RING, 120));
+            g2.setColor(UiTheme.withAlpha(UiTheme.MOVE_RING, 120));
             float ringRadius = radius + 4.0f;
             g2.draw(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
         }
@@ -522,7 +522,7 @@ public class GameBoardPanel extends JPanel {
         // your movable pawns: gold ring
         if (isValid) {
             float ringRadius = radius + 6.0f;
-            g2.setColor(withAlpha(UiTheme.MOVE_RING, 70));
+            g2.setColor(UiTheme.withAlpha(UiTheme.MOVE_RING, 70));
             g2.fill(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
             g2.setStroke(new BasicStroke(isHovered ? 3.5f : 2.5f));
             g2.setColor(UiTheme.MOVE_RING);
@@ -532,17 +532,17 @@ public class GameBoardPanel extends JPanel {
         // soft shadow: a few stacked translucent ellipses
         for (int i = 3; i >= 1; i--) {
             float spread = i * 1.2f;
-            g2.setColor(new Color(0, 0, 0, 22));
+            g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 22));
             g2.fill(new Ellipse2D.Float(px - radius - spread / 2, py - radius + 2.5f, radius * 2 + spread, radius * 2 + spread));
         }
 
-        g2.setColor(Color.WHITE);
+        g2.setColor(UiTheme.PAWN_RIM);
         g2.fill(new Ellipse2D.Float(px - radius, py - radius, radius * 2, radius * 2));
 
         float inner = radius - Math.max(2f, radius * 0.16f);
         Point2D.Float center = new Point2D.Float(px - inner * 0.3f, py - inner * 0.35f);
         Paint face = new RadialGradientPaint(center, inner * 1.4f, new float[]{0f, 1f},
-                new Color[]{ThemedButtonUI.mix(pawnColor, Color.WHITE, 0.35), pawnColor});
+                new Color[]{UiTheme.lighten(pawnColor, 0.35), pawnColor});
         g2.setPaint(face);
         g2.fill(new Ellipse2D.Float(px - inner, py - inner, inner * 2, inner * 2));
 
@@ -550,10 +550,6 @@ public class GameBoardPanel extends JPanel {
         // dark text because white fails contrast on yellow
         g2.setFont(UiTheme.FONT_BODY_BOLD.deriveFont(Math.max(9f, radius * 0.95f)));
         drawCenteredString(g2, String.valueOf(p.pawnIndex + 1), px, py, UiTheme.TEXT_ON_PLAYER);
-    }
-
-    private static Color withAlpha(Color c, int alpha) {
-        return new Color(c.getRed(), c.getGreen(), c.getBlue(), alpha);
     }
 
     private void drawCenteredString(Graphics2D g2, String text, float cx, float cy, Color color) {

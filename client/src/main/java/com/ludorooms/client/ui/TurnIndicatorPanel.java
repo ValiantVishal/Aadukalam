@@ -67,7 +67,7 @@ public class TurnIndicatorPanel extends JPanel {
             turnPlayerLabel.setText("Your turn!");
             subLabel.setText("You're " + colorName + ". Roll the dice.");
             Color playerColor = UiTheme.colorOf(color != null ? color : PlayerColor.RED);
-            setBackground(ThemedButtonUI.mix(UiTheme.BG_CARD, playerColor, 0.18));
+            setBackground(UiTheme.mix(UiTheme.BG_CARD, playerColor, 0.18));
             setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(10, 16, 10, 16), playerColor));
         } else {
             turnPlayerLabel.setText(nickname + "'s turn");

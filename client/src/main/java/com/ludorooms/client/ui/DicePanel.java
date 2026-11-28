@@ -48,7 +48,7 @@ public class DicePanel extends JPanel {
                 int y = (getHeight() - DIE_SIZE) / 2;
                 g2.rotate(tumbleAngle, getWidth() / 2.0, getHeight() / 2.0);
 
-                g2.setColor(new Color(0, 0, 0, 70));
+                g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 70));
                 g2.fill(new RoundRectangle2D.Float(x + 1, y + 4, DIE_SIZE, DIE_SIZE, 16, 16));
                 g2.setColor(UiTheme.DIE_FACE);
                 g2.fill(new RoundRectangle2D.Float(x, y, DIE_SIZE, DIE_SIZE, 16, 16));

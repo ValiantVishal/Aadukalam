@@ -65,6 +65,11 @@ public final class UiTheme {
     public static final Color DIE_FACE = new Color(0xF8FAFC);
     public static final Color DIE_PIP = new Color(0x0F172A);
     public static final Color MOVE_RING = new Color(0xFBBF24);
+    public static final Color PAWN_RIM = Color.WHITE;
+    public static final Color STAR_ON_COLOR = Color.WHITE;  // safe stars on the colored start cells
+    public static final Color TURN_GLOW = Color.WHITE;      // reads on every yard color
+    public static final Color SHADOW = Color.BLACK;         // always used with alpha
+    public static final Color TRANSPARENT = new Color(0, 0, 0, 0);
 
     public static final Font FONT_TITLE = new Font("Segoe UI", Font.BOLD, 26);
     public static final Font FONT_SUBTITLE = new Font("Segoe UI", Font.PLAIN, 14);
@@ -95,6 +100,27 @@ public final class UiTheme {
             case NO_AUDIO, FAILED -> DANGER;
             case OFF, CONNECTING -> TEXT_MUTED;
         };
+    }
+
+    // amountOfB = 0 gives a, 1 gives b
+    public static Color mix(Color a, Color b, double amountOfB) {
+        double k = 1 - amountOfB;
+        return new Color(
+                (int) (a.getRed() * k + b.getRed() * amountOfB),
+                (int) (a.getGreen() * k + b.getGreen() * amountOfB),
+                (int) (a.getBlue() * k + b.getBlue() * amountOfB));
+    }
+
+    public static Color lighten(Color c, double amount) {
+        return mix(c, Color.WHITE, amount);
+    }
+
+    public static Color darken(Color c, double amount) {
+        return mix(c, Color.BLACK, amount);
+    }
+
+    public static Color withAlpha(Color c, int alpha) {
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), alpha);
     }
 
     // rounded card with the standard padding; the panel must not paint its own square background
