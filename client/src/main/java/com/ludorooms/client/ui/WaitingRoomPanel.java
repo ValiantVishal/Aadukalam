@@ -470,6 +470,15 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         appendSystemMessage(message);
     }
 
+    @Override
+    public void onError(String errorMessage) {
+        if (MainFrame.CARD_WAITING.equals(mainFrame.getCurrentCard())) {
+            chatArea.append("[Error] " + errorMessage + "
+");
+            chatArea.setCaretPosition(chatArea.getDocument().getLength());
+        }
+    }
+
     private void applyVoiceStatus(VoiceClient.Status status) {
         voiceStatusLabel.setText(status.getLabel());
         voiceStatusLabel.setForeground(UiTheme.colorOf(status));

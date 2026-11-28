@@ -19,6 +19,7 @@ public class DicePanel extends JPanel {
     private int currentDiceValue = 1;
     private boolean isMyTurn = false;
     private boolean hasRolled = false;
+    private boolean awaitingRoll = false; // ROLL_DICE sent, no DICE_RESULT yet
 
     private final JPanel diceFacePanel;
 
@@ -91,6 +92,7 @@ public class DicePanel extends JPanel {
         // disable right away so it can't be double clicked
         rollButton.setEnabled(false);
         hasRolled = true;
+        awaitingRoll = true;
         statusLabel.setText("Rolling...");
         mainFrame.send(Protocol.CMD_ROLL_DICE);
     }
@@ -98,6 +100,7 @@ public class DicePanel extends JPanel {
     public void onTurnChanged(String currentTurnNick, boolean isMe) {
         this.isMyTurn = isMe;
         this.hasRolled = false;
+        this.awaitingRoll = false;
 
         if (isMe) {
             statusLabel.setText("Your turn! Roll the dice.");
@@ -111,6 +114,7 @@ public class DicePanel extends JPanel {
     }
 
     public void onDiceResult(String rollerNick, int value) {
+        this.awaitingRoll = false;
         this.currentDiceValue = Math.min(6, Math.max(1, value));
         diceFacePanel.repaint();
 
@@ -124,6 +128,17 @@ public class DicePanel extends JPanel {
             }
         } else {
             statusLabel.setText(rollerNick + " rolled a " + value);
+        }
+    }
+
+    // server rejected our roll: let the player try again
+    public void onRequestFailed() {
+        if (awaitingRoll && isMyTurn) {
+            awaitingRoll = false;
+            hasRolled = false;
+            rollButton.setEnabled(true);
+            statusLabel.setText("Roll didn't go through. Try again.");
+            statusLabel.setForeground(UiTheme.DANGER);
         }
     }
 

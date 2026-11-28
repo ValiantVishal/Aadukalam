@@ -39,6 +39,8 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
     private boolean myTurn = false;
+    private List<String> lastValidMoves = new ArrayList<>();
+    private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
 
     public GamePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
@@ -222,6 +224,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void handlePawnClicked(String pawnId) {
+        movePending = true;
         mainFrame.send(Protocol.CMD_MOVE_PAWN + Protocol.SEPARATOR + pawnId);
     }
 
@@ -301,6 +304,8 @@ public class GamePanel extends JPanel implements UiEventListener {
         PlayerColor c = playerColors.get(currentTurnNick);
         boolean isMe = currentTurnNick.equalsIgnoreCase(mainFrame.getCurrentNickname());
         myTurn = isMe;
+        movePending = false;
+        lastValidMoves = new ArrayList<>();
 
         turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, localDeadlineMillis);
         dicePanel.onTurnChanged(currentTurnNick, isMe);
@@ -315,12 +320,14 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onValidMoves(List<String> validPawnIds) {
+        lastValidMoves = new ArrayList<>(validPawnIds);
         // VALID_MOVES goes to everyone, but only the current player may click
         gameBoardPanel.setValidMoves(validPawnIds, myTurn);
     }
 
     @Override
     public void onPawnMoved(String pawnId, int newSteps) {
+        movePending = false;
         pawnSteps.put(pawnId, newSteps);
         gameBoardPanel.updatePawnPosition(pawnId, newSteps);
 
@@ -381,6 +388,23 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onVoiceStateChanged(boolean micOn, boolean deafened) {
         applyVoiceState(micOn, deafened);
+    }
+
+    @Override
+    public void onError(String errorMessage) {
+        if (!MainFrame.CARD_GAME.equals(mainFrame.getCurrentCard())) {
+            return;
+        }
+        chatArea.append("[Error] " + errorMessage + "
+");
+        chatArea.setCaretPosition(chatArea.getDocument().getLength());
+
+        dicePanel.onRequestFailed();
+        if (movePending && myTurn) {
+            // the move was rejected, so put the highlights back
+            movePending = false;
+            gameBoardPanel.setValidMoves(lastValidMoves, true);
+        }
     }
 
     // timeouts, extra turns, three 6s, captures, joins and leaves
