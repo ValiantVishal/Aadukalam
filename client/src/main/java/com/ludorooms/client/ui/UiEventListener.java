@@ -47,6 +47,9 @@ public interface UiEventListener {
     // game sounds switched on or off (posted by MainFrame)
     default void onSoundChanged(boolean soundOn) {}
 
+    // Reduce motion switched on or off (posted by MainFrame)
+    default void onMotionChanged(boolean reduceMotion) {}
+
     // voice connection / audio device status (posted by MainFrame)
     default void onVoiceStatusChanged(VoiceClient.Status status) {}
 

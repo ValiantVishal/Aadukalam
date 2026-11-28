@@ -1,5 +1,7 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
+
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayDeque;
@@ -37,7 +39,7 @@ final class BoardToasts {
 
     private final List<Toast> visible = new ArrayList<>();
     private final Deque<Toast> queue = new ArrayDeque<>();
-    private boolean fades = true;
+    private boolean fades = !ClientPrefs.isReduceMotion();
 
     void setFades(boolean fades) {
         this.fades = fades;

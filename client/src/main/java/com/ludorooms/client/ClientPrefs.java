@@ -13,6 +13,10 @@ public final class ClientPrefs {
     private static final String KEY_HOST = "last.host";
     private static final String KEY_PORT = "last.port";
     private static final String KEY_NICKNAME = "last.nickname";
+    private static final String KEY_REDUCE_MOTION = "reduce.motion";
+
+    // read every animation frame, so cached
+    private static volatile boolean reduceMotion = PREFS.getBoolean(KEY_REDUCE_MOTION, false);
 
     private ClientPrefs() {
     }
@@ -23,6 +27,16 @@ public final class ClientPrefs {
 
     public static void setSoundOn(boolean on) {
         PREFS.putBoolean(KEY_SOUND_ON, on);
+    }
+
+    // Reduce motion: no dice tumble, no yard pulse, pawns slide instead of hopping, no message fades
+    public static boolean isReduceMotion() {
+        return reduceMotion;
+    }
+
+    public static void setReduceMotion(boolean on) {
+        reduceMotion = on;
+        PREFS.putBoolean(KEY_REDUCE_MOTION, on);
     }
 
     // last server and nickname that connected successfully; the defaults come from config.properties

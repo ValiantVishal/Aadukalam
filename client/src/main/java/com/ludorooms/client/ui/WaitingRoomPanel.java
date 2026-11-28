@@ -27,6 +27,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private final JButton copyCodeButton;
     private final JButton leaveButton;
     private final JToggleButton soundToggleButton;
+    private final JToggleButton motionToggleButton;
 
     private final JLabel membersHeaderLabel;
     private final DefaultListModel<String> memberListModel = new DefaultListModel<>();
@@ -82,12 +83,18 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         soundToggleButton.addActionListener(e -> mainFrame.setSoundOn(soundToggleButton.isSelected()));
         applySoundState(mainFrame.isSoundOn());
 
+        motionToggleButton = ThemedButtonUI.toggle("Reduce motion: OFF", ThemedButtonUI.Variant.SECONDARY);
+        motionToggleButton.setToolTipText("Turns off the dice tumble, yard pulse, pawn hops and message fades");
+        motionToggleButton.addActionListener(e -> mainFrame.setReduceMotion(motionToggleButton.isSelected()));
+        applyMotionState(mainFrame.isReduceMotion());
+
         leaveButton = ThemedButtonUI.danger("Leave Room");
         leaveButton.addActionListener(e -> leaveRoom());
 
         JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightHeader.setOpaque(false);
         rightHeader.add(soundToggleButton);
+        rightHeader.add(motionToggleButton);
         rightHeader.add(leaveButton);
         JPanel rightWrap = new JPanel(new GridBagLayout()); // vertically centred
         rightWrap.setOpaque(false);
@@ -497,6 +504,16 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private void applySoundState(boolean soundOn) {
         soundToggleButton.setSelected(soundOn);
         soundToggleButton.setText(soundOn ? "Sound: ON" : "Sound: OFF");
+    }
+
+    private void applyMotionState(boolean reduceMotion) {
+        motionToggleButton.setSelected(reduceMotion);
+        motionToggleButton.setText(reduceMotion ? "Reduce motion: ON" : "Reduce motion: OFF");
+    }
+
+    @Override
+    public void onMotionChanged(boolean reduceMotion) {
+        applyMotionState(reduceMotion);
     }
 
     @Override

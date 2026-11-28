@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
 import com.ludorooms.client.ServerConnection;
 import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
@@ -290,6 +291,17 @@ public class MainFrame extends JFrame implements UiEventListener {
         SoundEffects.setEnabled(on);
         if (connection != null) {
             connection.getEventBus().post(l -> l.onSoundChanged(on));
+        }
+    }
+
+    public boolean isReduceMotion() {
+        return ClientPrefs.isReduceMotion();
+    }
+
+    public void setReduceMotion(boolean on) {
+        ClientPrefs.setReduceMotion(on);
+        if (connection != null) {
+            connection.getEventBus().post(l -> l.onMotionChanged(on));
         }
     }
 

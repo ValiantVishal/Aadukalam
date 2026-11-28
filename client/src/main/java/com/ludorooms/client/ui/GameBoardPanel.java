@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
 import com.ludorooms.shared.game.BoardGeometry;
 import com.ludorooms.shared.game.PlayerColor;
 
@@ -71,6 +72,7 @@ public class GameBoardPanel extends JPanel {
 
     // event messages in a strip above the board (never over pawns); only the strip is repainted
     private final BoardToasts toasts = new BoardToasts();
+    private boolean reduceMotion = ClientPrefs.isReduceMotion();
     private final Timer toastTimer = new Timer(40, e -> {
         boolean active = toasts.tick();
         repaint(toastStripBounds());
@@ -194,6 +196,17 @@ public class GameBoardPanel extends JPanel {
         repaint();
     }
 
+    public void setReduceMotion(boolean reduce) {
+        this.reduceMotion = reduce;
+        toasts.setFades(!reduce);
+        if (reduce) {
+            pulseTimer.stop();
+        } else if (turnColor != null) {
+            pulseTimer.start();
+        }
+        repaint();
+    }
+
     public void showToast(String text, Color accent, boolean priority) {
         toasts.add(text, accent, priority);
         toasts.tick();
@@ -220,7 +233,7 @@ public class GameBoardPanel extends JPanel {
 
     public void setTurnColor(PlayerColor color) {
         this.turnColor = color;
-        if (color != null) {
+        if (color != null && !reduceMotion) {
             pulseTimer.start();
         } else {
             pulseTimer.stop();
@@ -251,7 +264,8 @@ public class GameBoardPanel extends JPanel {
             // forward moves walk cell by cell (leaving the yard is one hop); anything else slides
             p.waypoints.clear();
             p.segT = 0;
-            if (newSteps > oldSteps) {
+            // Reduce motion: no hops, the pawn slides straight to its cell
+            if (newSteps > oldSteps && !reduceMotion) {
                 int from = oldSteps == 0 ? newSteps : oldSteps + 1;
                 for (int step = from; step <= newSteps; step++) {
                     p.waypoints.addLast(BoardGeometry.getCoordinates(p.color, p.pawnIndex, step));
@@ -566,7 +580,8 @@ public class GameBoardPanel extends JPanel {
         }
         Point yard = yardOrigin(turnColor);
         double phase = (System.currentTimeMillis() % PULSE_PERIOD_MS) / (double) PULSE_PERIOD_MS;
-        double pulse = (Math.sin(phase * 2 * Math.PI) + 1) / 2; // 0..1..0
+        // Reduce motion: a steady outline at mid strength instead of the pulse
+        double pulse = reduceMotion ? 0.6 : (Math.sin(phase * 2 * Math.PI) + 1) / 2; // 0..1..0
 
         float x = boardOriginX + yard.x * cellSize;
         float y = boardOriginY + yard.y * cellSize;

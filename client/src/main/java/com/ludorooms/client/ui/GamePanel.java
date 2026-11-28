@@ -44,6 +44,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final JPanel voiceBar;
     private final JButton leaveButton;
     private final JToggleButton soundToggleButton;
+    private final JToggleButton motionToggleButton;
 
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
@@ -97,12 +98,18 @@ public class GamePanel extends JPanel implements UiEventListener {
         soundToggleButton.addActionListener(e -> mainFrame.setSoundOn(soundToggleButton.isSelected()));
         applySoundState(mainFrame.isSoundOn());
 
+        motionToggleButton = ThemedButtonUI.toggle("Reduce motion: OFF", ThemedButtonUI.Variant.SECONDARY);
+        motionToggleButton.setToolTipText("Turns off the dice tumble, yard pulse, pawn hops and message fades");
+        motionToggleButton.addActionListener(e -> mainFrame.setReduceMotion(motionToggleButton.isSelected()));
+        applyMotionState(mainFrame.isReduceMotion());
+
         leaveButton = ThemedButtonUI.danger("Leave Game");
         leaveButton.addActionListener(e -> leaveGame());
 
         JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightHeader.setOpaque(false);
         rightHeader.add(soundToggleButton);
+        rightHeader.add(motionToggleButton);
         rightHeader.add(leaveButton);
         headerPanel.add(rightHeader, BorderLayout.EAST);
 
@@ -561,6 +568,17 @@ public class GamePanel extends JPanel implements UiEventListener {
     private void applySoundState(boolean soundOn) {
         soundToggleButton.setSelected(soundOn);
         soundToggleButton.setText(soundOn ? "Sound: ON" : "Sound: OFF");
+    }
+
+    private void applyMotionState(boolean reduceMotion) {
+        motionToggleButton.setSelected(reduceMotion);
+        motionToggleButton.setText(reduceMotion ? "Reduce motion: ON" : "Reduce motion: OFF");
+    }
+
+    @Override
+    public void onMotionChanged(boolean reduceMotion) {
+        applyMotionState(reduceMotion);
+        gameBoardPanel.setReduceMotion(reduceMotion);
     }
 
     @Override

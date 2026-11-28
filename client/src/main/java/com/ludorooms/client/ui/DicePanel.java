@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
 import com.ludorooms.shared.Protocol;
 
 import javax.swing.*;
@@ -116,7 +117,13 @@ public class DicePanel extends JPanel {
 
     public void onDiceResult(String rollerNick, int value) {
         this.awaitingRoll = false;
-        startTumble(Math.min(6, Math.max(1, value)));
+        int face = Math.min(6, Math.max(1, value));
+        if (ClientPrefs.isReduceMotion()) {
+            currentDiceValue = face; // no tumble
+            diceFacePanel.repaint();
+        } else {
+            startTumble(face);
+        }
 
         if (isMyTurn) {
             hasRolled = true;
