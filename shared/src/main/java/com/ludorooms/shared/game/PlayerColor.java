@@ -1,5 +1,7 @@
 package com.ludorooms.shared.game;
 
+import java.util.List;
+
 /**
  * startOffset is the color's start cell on the 52-cell shared track.
  */
@@ -29,6 +31,18 @@ public enum PlayerColor {
 
     public String getHexColor() {
         return hexColor;
+    }
+
+    // Colors for a game of this many players, in turn order (clockwise RED, GREEN, YELLOW, BLUE).
+    // Two players sit diagonally opposite; three leave blue out; four use all.
+    public static List<PlayerColor> seatsFor(int playerCount) {
+        return switch (playerCount) {
+            case 0 -> List.of();
+            case 1 -> List.of(RED);
+            case 2 -> List.of(RED, YELLOW);
+            case 3 -> List.of(RED, GREEN, YELLOW);
+            default -> List.of(RED, GREEN, YELLOW, BLUE);
+        };
     }
 
     public static PlayerColor fromString(String name) {

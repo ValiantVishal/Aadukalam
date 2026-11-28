@@ -598,9 +598,10 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             boolean isMuted = mainFrame.getVoiceClient() != null && mainFrame.getVoiceClient().isUserMuted(nick);
             boolean isSelf = nick.equalsIgnoreCase(mainFrame.getCurrentNickname());
 
-            // join order decides colors, so the first 4 avatars match the game colors
-            PlayerColor[] colors = PlayerColor.values();
-            avatar.set(nick, index < colors.length ? colors[index] : null, isSpeaking);
+            // join order and member count decide colors (PlayerColor.seatsFor), so the first 4 avatars
+            // preview the game colors; with two members that's red and yellow
+            List<PlayerColor> seats = PlayerColor.seatsFor(Math.min(list.getModel().getSize(), PlayerColor.values().length));
+            avatar.set(nick, index < seats.size() ? seats.get(index) : null, isSpeaking);
 
             nameLabel.setText(nick);
             nameLabel.setForeground(UiTheme.TEXT_PRIMARY);

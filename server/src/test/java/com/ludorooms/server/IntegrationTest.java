@@ -188,7 +188,7 @@ class IntegrationTest {
             String state = readUntil(in3, Protocol.CMD_GAME_STATE);
             String[] parts = state.split(Protocol.SEPARATOR_REGEX, -1);
             assertEquals(6, parts.length);
-            assertEquals("alice:RED,bob:GREEN", parts[1]);
+            assertEquals("alice:RED,bob:YELLOW", parts[1]);
             assertEquals("alice", parts[3]);
 
             // leave one at a time (see the deadlock note in the start-game test)

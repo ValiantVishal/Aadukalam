@@ -65,7 +65,8 @@ public class GameRoom {
         return gameOver;
     }
 
-    // Colors are handed out in join order, so only the first 4 members get to play.
+    // The first 4 members play, in join order. Seats depend on the count (see PlayerColor.seatsFor):
+    // two players sit diagonally opposite. The players list is in seat order, so turns go clockwise.
     public synchronized void startMatch() {
         List<ClientHandler> members = room.getMembers();
         if (members.size() < 2) {
@@ -73,13 +74,13 @@ public class GameRoom {
             return;
         }
 
-        PlayerColor[] availableColors = PlayerColor.values();
+        List<PlayerColor> seats = PlayerColor.seatsFor(Math.min(members.size(), PlayerColor.values().length));
         players.clear();
 
         List<String> assignmentPairs = new ArrayList<>();
-        for (int i = 0; i < members.size() && i < availableColors.length; i++) {
+        for (int i = 0; i < seats.size(); i++) {
             ClientHandler member = members.get(i);
-            PlayerColor color = availableColors[i];
+            PlayerColor color = seats.get(i);
             Player player = new Player(member.getNickname(), color);
             players.add(player);
             assignmentPairs.add(member.getNickname() + ":" + color.name());
