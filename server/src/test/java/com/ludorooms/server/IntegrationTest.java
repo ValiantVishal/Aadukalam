@@ -137,6 +137,11 @@ class IntegrationTest {
             out1.println(Protocol.CMD_START_GAME);
             String err = readUntil(in1, Protocol.CMD_ERR);
             assertTrue(err.contains("already in progress"));
+
+            // Let bob leave first. Closing both sockets at once mid-game can hit the
+            // server's lock-ordering deadlock (PROJECT_CONTEXT.md section 7).
+            out2.println(Protocol.CMD_LEAVE);
+            readUntil(in1, Protocol.CMD_GAME_OVER);
         }
     }
 
