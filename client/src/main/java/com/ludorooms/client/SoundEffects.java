@@ -30,7 +30,8 @@ public final class SoundEffects {
         CAPTURE(new int[][]{{440, 70}, {330, 70}, {220, 110}}),
         PAWN_HOME(new int[][]{{784, 70}, {988, 70}, {1175, 120}}),
         WIN(new int[][]{{523, 100}, {659, 100}, {784, 100}, {1047, 240}}),
-        MEMBER_JOINED(new int[][]{{700, 60}, {0, 20}, {900, 80}});
+        MEMBER_JOINED(new int[][]{{700, 60}, {0, 20}, {900, 80}}),
+        TIME_LOW(new int[][]{{1250, 35}});
 
         private final int[][] tones;
 
