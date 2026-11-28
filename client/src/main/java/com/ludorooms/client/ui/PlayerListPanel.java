@@ -104,7 +104,17 @@ public class PlayerListPanel extends JPanel {
             JPanel leftBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             leftBox.setOpaque(false);
 
-            colorSwatch = new JPanel();
+            // non-opaque so the row background shows around it; paints its own rounded square
+            colorSwatch = new JPanel() {
+                @Override
+                protected void paintComponent(Graphics g) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(getBackground());
+                    g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 5, 5));
+                    g2.dispose();
+                }
+            };
             colorSwatch.setPreferredSize(new Dimension(14, 14));
             colorSwatch.setOpaque(false);
             leftBox.add(colorSwatch);
