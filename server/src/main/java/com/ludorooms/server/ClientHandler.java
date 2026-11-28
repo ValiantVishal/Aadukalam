@@ -6,10 +6,8 @@ import com.ludorooms.shared.RoomCodeUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.net.InetAddress;
@@ -55,7 +53,6 @@ public class ClientHandler implements Runnable {
     private volatile Thread readerThread;
     private volatile Thread writerThread;
 
-    private BufferedReader reader;
 
     private volatile String nickname;
     private volatile Room currentRoom;
@@ -100,19 +97,25 @@ public class ClientHandler implements Runnable {
     public void run() {
         readerThread = Thread.currentThread();
         try {
-            reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            BoundedLineReader reader = new BoundedLineReader(socket.getInputStream(), Protocol.MAX_LINE_BYTES);
             Writer out = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
             writerThread = Thread.ofVirtual().name("client-out-", 1).start(() -> writeLoop(out));
 
             logger.info("Client connected from {}", socket.getRemoteSocketAddress());
 
-            String line;
-            while (running && (line = reader.readLine()) != null) {
-                lastActiveTime = System.currentTimeMillis();
-                if (!Protocol.isValidLineLength(line)) {
-                    sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Message too long (max 512 bytes).");
+            while (running) {
+                String line;
+                try {
+                    line = reader.readLine();
+                } catch (BoundedLineReader.LineTooLongException e) {
+                    lastActiveTime = System.currentTimeMillis();
+                    sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Message too long (max " + Protocol.MAX_LINE_BYTES + " bytes).");
                     continue;
                 }
+                if (line == null) {
+                    break;
+                }
+                lastActiveTime = System.currentTimeMillis();
                 processCommandLine(line.trim());
             }
         } catch (IOException e) {

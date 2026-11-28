@@ -185,6 +185,17 @@ class IntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("TCP Integration: an over-long line gets ERR and the connection keeps working")
+    void testOverLongLineRejected() throws IOException {
+        try (TestClient c = new TestClient(port)) {
+            c.send("CHAT|" + "x".repeat(100_000));
+            assertTrue(c.readLine().contains("too long"));
+            c.send(Protocol.CMD_PING);
+            assertEquals(Protocol.CMD_PONG, c.readLine());
+        }
+    }
+
     private static String readUntil(BufferedReader in, String prefix) throws IOException {
         String line;
         while ((line = in.readLine()) != null) {
