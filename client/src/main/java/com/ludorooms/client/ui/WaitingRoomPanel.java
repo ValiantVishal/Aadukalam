@@ -551,6 +551,8 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             nameLabel.setFont(UiTheme.FONT_BODY_BOLD);
             add(nameLabel, BorderLayout.CENTER);
             tagsLabel.setFont(UiTheme.FONT_SMALL_BOLD);
+            // bold anti-aliased text draws a little wider than the label measures; padding stops the last letter clipping
+            tagsLabel.setBorder(new EmptyBorder(0, 0, 0, 4));
             add(tagsLabel, BorderLayout.EAST);
         }
 

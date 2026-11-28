@@ -76,8 +76,9 @@ public final class UiTheme {
     public static final Font FONT_HEADER = new Font("Segoe UI", Font.BOLD, 16);
     public static final Font FONT_BODY = new Font("Segoe UI", Font.PLAIN, 14);
     public static final Font FONT_BODY_BOLD = new Font("Segoe UI", Font.BOLD, 14);
-    public static final Font FONT_SMALL = new Font("Segoe UI", Font.PLAIN, 12);
-    public static final Font FONT_SMALL_BOLD = new Font("Segoe UI", Font.BOLD, 12);
+    // smallest text anywhere in the UI (tags, timestamps, hints); 13px minimum for readability
+    public static final Font FONT_SMALL = new Font("Segoe UI", Font.PLAIN, 13);
+    public static final Font FONT_SMALL_BOLD = new Font("Segoe UI", Font.BOLD, 13);
     public static final Font FONT_CODE = new Font("Consolas", Font.BOLD, 34);
     public static final Font FONT_CODE_INPUT = new Font("Consolas", Font.BOLD, 28);
 

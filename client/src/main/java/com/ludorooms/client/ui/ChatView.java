@@ -94,7 +94,7 @@ public class ChatView extends JTextPane {
     }
 
     public void appendChat(String sender, String timestamp, String text, boolean fromSelf) {
-        append(timestamp + "  ", style(UiTheme.TEXT_MUTED, false, false, getFont().getSize() - 2));
+        append(timestamp + "  ", style(UiTheme.TEXT_MUTED, false, false, Math.max(UiTheme.FONT_SMALL.getSize(), getFont().getSize() - 1)));
         append(sender, style(fromSelf ? UiTheme.PRIMARY : UiTheme.TEXT_PRIMARY, true, false, getFont().getSize()));
         append("  " + text + "\n", style(UiTheme.TEXT_PRIMARY, false, false, getFont().getSize()));
     }

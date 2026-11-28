@@ -47,7 +47,9 @@ public class PlayerListPanel extends JPanel {
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
         header.add(UiTheme.label("Players", UiTheme.FONT_HEADER, UiTheme.TEXT_PRIMARY), BorderLayout.WEST);
-        header.add(UiTheme.label("pawns home", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED), BorderLayout.EAST);
+        JLabel homeHeader = UiTheme.label("pawns home", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+        homeHeader.setBorder(new EmptyBorder(0, 0, 0, 4));
+        header.add(homeHeader, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -185,6 +187,8 @@ public class PlayerListPanel extends JPanel {
             nameLabel.setFont(UiTheme.FONT_BODY_BOLD);
             left.add(nameLabel);
             tagsLabel.setFont(UiTheme.FONT_SMALL_BOLD);
+            // bold anti-aliased text draws a little wider than the label measures; padding stops clipping
+            tagsLabel.setBorder(new EmptyBorder(0, 0, 0, 4));
             left.add(tagsLabel);
 
             JPanel leftWrap = new JPanel(new GridBagLayout()); // vertically centred
