@@ -1,8 +1,6 @@
 package com.ludorooms.client.ui;
 
 import com.ludorooms.shared.Protocol;
-import com.ludorooms.shared.RoomCodeUtil;
-
 import javax.swing.*;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.AttributeSet;
