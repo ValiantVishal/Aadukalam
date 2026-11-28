@@ -337,7 +337,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     public void onPawnCaptured(String capturedPawnId, String byPawnId) {
         pawnSteps.put(capturedPawnId, 0);
         gameBoardPanel.capturePawn(capturedPawnId);
-        appendSystemChat("Pawn " + capturedPawnId + " was captured by " + byPawnId + "!");
     }
 
     @Override
@@ -365,6 +364,12 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onVoiceStateChanged(boolean micOn, boolean deafened) {
         applyVoiceState(micOn, deafened);
+    }
+
+    // timeouts, extra turns, three 6s, captures, joins and leaves
+    @Override
+    public void onSystemMessage(String message) {
+        appendSystemChat(message);
     }
 
     @Override
