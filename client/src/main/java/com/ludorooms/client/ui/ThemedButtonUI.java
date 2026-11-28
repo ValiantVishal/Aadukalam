@@ -18,6 +18,7 @@ public class ThemedButtonUI extends BasicButtonUI {
         PRIMARY,   // filled indigo, white text
         SUCCESS,   // filled green, white text
         DANGER,    // red outline and text
+        DANGER_SOLID, // filled red, white text (destructive confirm, deafened)
         SECONDARY, // outline, light text
         LINK       // text only
     }
@@ -56,6 +57,10 @@ public class ThemedButtonUI extends BasicButtonUI {
 
     public static JButton danger(String text) {
         return style(new JButton(text), Variant.DANGER);
+    }
+
+    public static JButton dangerSolid(String text) {
+        return style(new JButton(text), Variant.DANGER_SOLID);
     }
 
     public static JButton secondary(String text) {
@@ -101,6 +106,7 @@ public class ThemedButtonUI extends BasicButtonUI {
         Color fill = switch (variant) {
             case PRIMARY -> UiTheme.PRIMARY_FILL;
             case SUCCESS -> UiTheme.SUCCESS_FILL;
+            case DANGER_SOLID -> UiTheme.DANGER_FILL;
             case DANGER -> hover ? withAlpha(UiTheme.DANGER, 36) : null;
             case SECONDARY -> hover ? UiTheme.BG_RAISED : null;
             case LINK -> null;
@@ -111,7 +117,7 @@ public class ThemedButtonUI extends BasicButtonUI {
             default -> null;
         };
 
-        if (fill != null && (variant == Variant.PRIMARY || variant == Variant.SUCCESS)) {
+        if (fill != null && isFilled(variant)) {
             if (!enabled) {
                 fill = mix(fill, UiTheme.BG_CARD, 0.6);
             } else if (pressed) {
@@ -129,7 +135,7 @@ public class ThemedButtonUI extends BasicButtonUI {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         RoundRectangle2D.Float shape = new RoundRectangle2D.Float(0.5f, 0.5f, b.getWidth() - 1f, b.getHeight() - 1f, ARC, ARC);
-        if (fill != null && (enabled || variant == Variant.PRIMARY || variant == Variant.SUCCESS)) {
+        if (fill != null && (enabled || isFilled(variant))) {
             g2.setColor(fill);
             g2.fill(shape);
         }
@@ -156,7 +162,7 @@ public class ThemedButtonUI extends BasicButtonUI {
             color = UiTheme.TEXT_DISABLED;
         } else {
             color = switch (variant) {
-                case PRIMARY, SUCCESS -> UiTheme.TEXT_ON_FILL;
+                case PRIMARY, SUCCESS, DANGER_SOLID -> UiTheme.TEXT_ON_FILL;
                 case DANGER -> UiTheme.DANGER;
                 case LINK -> b.getModel().isRollover() ? UiTheme.TEXT_PRIMARY : UiTheme.PRIMARY;
                 case SECONDARY -> UiTheme.TEXT_PRIMARY;
@@ -177,6 +183,10 @@ public class ThemedButtonUI extends BasicButtonUI {
     @Override
     protected void paintButtonPressed(Graphics g, AbstractButton b) {
         // pressed look is handled in paint()
+    }
+
+    private static boolean isFilled(Variant v) {
+        return v == Variant.PRIMARY || v == Variant.SUCCESS || v == Variant.DANGER_SOLID;
     }
 
     private static Color withAlpha(Color c, int alpha) {
