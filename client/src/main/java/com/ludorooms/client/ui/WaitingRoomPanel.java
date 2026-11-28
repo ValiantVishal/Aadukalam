@@ -279,6 +279,19 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         appendSystemMessage("Push-to-talk is OFF. Click 'Mic' to speak, or type chat below.");
     }
 
+    // back from a finished match: keep the chat and member list (we kept listening during the game)
+    public void onReturned() {
+        this.startPending = false;
+        updateRoomState();
+        applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
+        applyVoiceStatus(mainFrame.getVoiceStatus());
+        if (mainFrame.isCurrentUserHost()) {
+            appendSystemMessage("Match finished. Press Start Game for a rematch.");
+        } else {
+            appendSystemMessage("Match finished. Waiting for the host to start a rematch.");
+        }
+    }
+
     private void updateRoomState() {
         int count = memberListModel.size();
         membersHeaderLabel.setText("Room Members (" + count + "/" + capacity + ")");

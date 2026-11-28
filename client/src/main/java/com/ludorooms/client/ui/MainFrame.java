@@ -113,6 +113,17 @@ public class MainFrame extends JFrame implements UiEventListener {
         }
     }
 
+    // after a match: show the waiting room again without resetting it
+    public void returnToRoom() {
+        if (currentRoomCode == null) {
+            showCard(CARD_LOBBY);
+            return;
+        }
+        this.currentCard = CARD_WAITING;
+        cardLayout.show(cardsPanel, CARD_WAITING);
+        waitingRoomPanel.onReturned();
+    }
+
     public String getCurrentCard() {
         return currentCard;
     }

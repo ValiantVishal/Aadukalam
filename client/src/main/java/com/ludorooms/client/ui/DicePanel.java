@@ -131,6 +131,14 @@ public class DicePanel extends JPanel {
         }
     }
 
+    public void onGameOver() {
+        isMyTurn = false;
+        awaitingRoll = false;
+        rollButton.setEnabled(false);
+        statusLabel.setText("Game over");
+        statusLabel.setForeground(UiTheme.TEXT_MUTED);
+    }
+
     // server rejected our roll: let the player try again
     public void onRequestFailed() {
         if (awaitingRoll && isMyTurn) {

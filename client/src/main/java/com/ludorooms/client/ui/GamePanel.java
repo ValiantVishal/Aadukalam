@@ -39,6 +39,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final Map<String, PlayerColor> playerColors = new LinkedHashMap<>();
     private final Map<String, Integer> pawnSteps = new ConcurrentHashMap<>();
     private boolean myTurn = false;
+    private GameOverDialog gameOverDialog;
     private List<String> lastValidMoves = new ArrayList<>();
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
 
@@ -203,6 +204,11 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     public void onMatchStarted(Map<String, PlayerColor> assignments) {
+        // a rematch can start while someone still has the last game's dialog open
+        if (gameOverDialog != null) {
+            gameOverDialog.dismiss();
+            gameOverDialog = null;
+        }
         playerColors.clear();
         playerColors.putAll(assignments);
         pawnSteps.clear();
@@ -354,17 +360,32 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onGameOver(String winnerNickname) {
         turnIndicatorPanel.stopTimer();
+        dicePanel.onGameOver();
+        gameBoardPanel.clearValidMoves();
+        myTurn = false;
+
         boolean isMe = winnerNickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
         GameOverDialog dialog = new GameOverDialog(
                 (Frame) SwingUtilities.getWindowAncestor(this),
                 winnerNickname,
                 isMe,
                 () -> {
+                    gameOverDialog = null;
+                    mainFrame.returnToRoom();
+                },
+                () -> {
+                    gameOverDialog = null;
                     mainFrame.send(Protocol.CMD_LEAVE);
                     mainFrame.showCard(MainFrame.CARD_LOBBY);
                 }
         );
-        dialog.setVisible(true);
+        gameOverDialog = dialog;
+        // the dialog is modal; open it after this event so the other listeners still get GAME_OVER first
+        SwingUtilities.invokeLater(() -> {
+            if (gameOverDialog == dialog) {
+                dialog.setVisible(true);
+            }
+        });
     }
 
     @Override

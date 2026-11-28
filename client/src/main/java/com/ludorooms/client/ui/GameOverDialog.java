@@ -7,20 +7,20 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
 /**
- * Shown when the match ends. Only way out is back to the lobby.
+ * Shown when the match ends. Back to the room (for a rematch) or leave the room.
  */
 public class GameOverDialog extends JDialog {
 
     private boolean closed = false;
 
-    public GameOverDialog(Frame owner, String winnerNickname, boolean isLocalWinner, Runnable onBackToLobby) {
+    public GameOverDialog(Frame owner, String winnerNickname, boolean isLocalWinner, Runnable onBackToRoom, Runnable onLeaveRoom) {
         super(owner, "Game Over", true);
-        // the X button does the same as "Back to Lobby", otherwise we'd be stuck on a dead game screen
+        // the X button does the same as "Back to Room", otherwise we'd be stuck on a dead game screen
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
-                close(onBackToLobby);
+                close(onBackToRoom);
             }
         });
         setResizable(false);
@@ -51,23 +51,40 @@ public class GameOverDialog extends JDialog {
 
         content.add(centerPanel, BorderLayout.CENTER);
 
-        JButton lobbyButton = new JButton("Back to Lobby");
-        lobbyButton.setFont(UiTheme.FONT_HEADER);
-        lobbyButton.setBackground(UiTheme.PRIMARY);
-        lobbyButton.setForeground(Color.WHITE);
-        lobbyButton.setFocusPainted(false);
-        lobbyButton.setPreferredSize(new Dimension(220, 42));
-        lobbyButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        lobbyButton.addActionListener(e -> close(onBackToLobby));
+        JButton roomButton = new JButton("Back to Room");
+        roomButton.setFont(UiTheme.FONT_HEADER);
+        roomButton.setBackground(UiTheme.PRIMARY);
+        roomButton.setForeground(Color.WHITE);
+        roomButton.setFocusPainted(false);
+        roomButton.setPreferredSize(new Dimension(180, 42));
+        roomButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        roomButton.setToolTipText("Stay in the room. The host can start a rematch.");
+        roomButton.addActionListener(e -> close(onBackToRoom));
 
-        JPanel buttonWrapper = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        JButton leaveButton = new JButton("Leave Room");
+        leaveButton.setFont(UiTheme.FONT_BODY_BOLD);
+        leaveButton.setBackground(Color.WHITE);
+        leaveButton.setForeground(UiTheme.DANGER);
+        leaveButton.setFocusPainted(false);
+        leaveButton.setPreferredSize(new Dimension(140, 42));
+        leaveButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        leaveButton.addActionListener(e -> close(onLeaveRoom));
+
+        JPanel buttonWrapper = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
         buttonWrapper.setOpaque(false);
-        buttonWrapper.add(lobbyButton);
+        buttonWrapper.add(roomButton);
+        buttonWrapper.add(leaveButton);
         content.add(buttonWrapper, BorderLayout.SOUTH);
 
         getContentPane().add(content);
+        getRootPane().setDefaultButton(roomButton);
         pack();
         setLocationRelativeTo(owner);
+    }
+
+    // closes without running either action (e.g. the host already started a rematch)
+    public void dismiss() {
+        close(null);
     }
 
     private void close(Runnable action) {
