@@ -49,6 +49,8 @@ public class GamePanel extends JPanel implements UiEventListener {
     private boolean matchActive = false;
     private List<String> lastValidMoves = new ArrayList<>();
     private boolean movePending = false; // MOVE_PAWN sent, no PAWN_MOVED yet
+    private String lastRoller = "";
+    private int lastRoll = 0;
 
     public GamePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
@@ -412,6 +414,8 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onDiceResult(String rollerNick, int value) {
+        lastRoller = rollerNick;
+        lastRoll = value;
         SoundEffects.play(SoundEffects.Sound.DICE);
         dicePanel.onDiceResult(rollerNick, value);
     }
@@ -419,6 +423,12 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onValidMoves(List<String> validPawnIds) {
         lastValidMoves = new ArrayList<>(validPawnIds);
+        // empty list = nothing to move; the turn passes right away, so say so in the chat.
+        // (an empty list after a 6 is the three-6s forfeit, which the server already announces)
+        if (validPawnIds.isEmpty() && lastRoll != 6 && !lastRoller.isEmpty()) {
+            boolean me = lastRoller.equalsIgnoreCase(mainFrame.getCurrentNickname());
+            appendSystemChat((me ? "You" : lastRoller) + " rolled a " + lastRoll + ": no moves, turn passes.");
+        }
         // VALID_MOVES goes to everyone, but only the current player may click
         gameBoardPanel.setValidMoves(validPawnIds, myTurn);
     }

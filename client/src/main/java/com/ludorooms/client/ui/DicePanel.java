@@ -6,6 +6,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.Random;
 
 /**
  * Dice face and the Roll button.
@@ -13,6 +14,7 @@ import java.awt.geom.RoundRectangle2D;
 public class DicePanel extends JPanel {
 
     private static final int DIE_SIZE = 64;
+    private static final int TUMBLE_FRAMES = 9;   // ~450 ms at 50 ms per frame
 
     private final MainFrame mainFrame;
     private final JButton rollButton;
@@ -23,6 +25,13 @@ public class DicePanel extends JPanel {
     private boolean awaitingRoll = false; // ROLL_DICE sent, no DICE_RESULT yet
 
     private final JPanel diceFacePanel;
+
+    // short tumble before the real value shows: random faces and a little spin
+    private final Timer tumbleTimer = new Timer(50, e -> tumbleStep());
+    private final Random random = new Random();
+    private int tumbleFramesLeft = 0;
+    private int finalValue = 1;
+    private double tumbleAngle = 0;
 
     public DicePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
@@ -37,6 +46,7 @@ public class DicePanel extends JPanel {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 int x = (getWidth() - DIE_SIZE) / 2;
                 int y = (getHeight() - DIE_SIZE) / 2;
+                g2.rotate(tumbleAngle, getWidth() / 2.0, getHeight() / 2.0);
 
                 g2.setColor(new Color(0, 0, 0, 70));
                 g2.fill(new RoundRectangle2D.Float(x + 1, y + 4, DIE_SIZE, DIE_SIZE, 16, 16));
@@ -106,8 +116,7 @@ public class DicePanel extends JPanel {
 
     public void onDiceResult(String rollerNick, int value) {
         this.awaitingRoll = false;
-        this.currentDiceValue = Math.min(6, Math.max(1, value));
-        diceFacePanel.repaint();
+        startTumble(Math.min(6, Math.max(1, value)));
 
         if (isMyTurn) {
             hasRolled = true;
@@ -145,6 +154,26 @@ public class DicePanel extends JPanel {
             rollButton.setEnabled(true);
             setStatus("Roll didn't go through. Try again.", UiTheme.DANGER);
         }
+    }
+
+    private void startTumble(int value) {
+        finalValue = value;
+        tumbleFramesLeft = TUMBLE_FRAMES;
+        tumbleTimer.restart();
+        tumbleStep();
+    }
+
+    private void tumbleStep() {
+        if (tumbleFramesLeft <= 0) {
+            tumbleTimer.stop();
+            currentDiceValue = finalValue;
+            tumbleAngle = 0;
+        } else {
+            tumbleFramesLeft--;
+            currentDiceValue = 1 + random.nextInt(6);
+            tumbleAngle = (tumbleFramesLeft % 2 == 0 ? 1 : -1) * 0.18 * tumbleFramesLeft / TUMBLE_FRAMES;
+        }
+        diceFacePanel.repaint();
     }
 
     private void setStatus(String text, Color color) {
