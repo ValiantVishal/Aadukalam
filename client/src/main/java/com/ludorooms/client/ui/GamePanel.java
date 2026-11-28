@@ -27,7 +27,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private final GameBoardPanel gameBoardPanel;
     private final TurnIndicatorPanel turnIndicatorPanel;
-    private final DicePanel dicePanel;
+    private final DiceView diceView;
     private final BoardArea boardArea;
 
     private final JToggleButton micToggleButton;
@@ -119,10 +119,12 @@ public class GamePanel extends JPanel implements UiEventListener {
         gameBoardPanel = new GameBoardPanel();
         gameBoardPanel.setOnPawnClickListener(this::handlePawnClicked);
         // each player's card sits beside their own yard, outside the board
-        boardArea = new BoardArea(mainFrame, gameBoardPanel);
+        // the die sits next to the current player's card; on your turn you click it to roll
+        diceView = new DiceView(mainFrame);
+        boardArea = new BoardArea(mainFrame, gameBoardPanel, diceView);
         mainContent.add(boardArea, BorderLayout.CENTER);
 
-        // sidebar, top to bottom: turn, dice, voice, chat (chat takes what's left)
+        // sidebar, top to bottom: turn, voice, chat (chat takes what's left)
         JPanel sidebar = new JPanel(new GridBagLayout());
         sidebar.setOpaque(false);
         sidebar.setPreferredSize(new Dimension(330, 600));
@@ -136,9 +138,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         turnIndicatorPanel = new TurnIndicatorPanel();
         sidebar.add(turnIndicatorPanel, sc);
 
-        sc.gridy++;
-        dicePanel = new DicePanel(mainFrame);
-        sidebar.add(dicePanel, sc);
 
 
         sc.gridy++;
@@ -215,10 +214,10 @@ public class GamePanel extends JPanel implements UiEventListener {
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK), "rollAlways");
         actionMap.put("roll", shortcut(() -> {
             if (!isTyping()) {
-                dicePanel.requestRoll();
+                diceView.requestRoll();
             }
         }));
-        actionMap.put("rollAlways", shortcut(dicePanel::requestRoll));
+        actionMap.put("rollAlways", shortcut(diceView::requestRoll));
 
         for (int i = 0; i < 4; i++) {
             int pawnIndex = i;
@@ -305,7 +304,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         boolean spectating = isSpectating();
         spectatorBadge.setVisible(spectating);
-        dicePanel.setSpectating(spectating);
+        diceView.onMatchStarted(spectating);
         leaveButton.setText(spectating ? "Leave Room" : "Leave Game");
 
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
@@ -418,7 +417,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         recountFinished();
         onTurnChanged(currentTurnNick, localDeadlineMillis);
         if (lastRoll > 0) {
-            dicePanel.onDiceResult(currentTurnNick, lastRoll);
+            diceView.onDiceResult(currentTurnNick, lastRoll);
         }
         appendSystemChat("You joined during a match, so you're watching. You can play in the next one.");
     }
@@ -442,7 +441,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         lastTurnNick = currentTurnNick;
         gameBoardPanel.setTurnColor(c);
         turnIndicatorPanel.setTurn(currentTurnNick, c, isMe, localDeadlineMillis);
-        dicePanel.onTurnChanged(currentTurnNick, isMe);
+        diceView.onTurnChanged(currentTurnNick, isMe);
         boardArea.setTurn(c, localDeadlineMillis);
         gameBoardPanel.clearValidMoves();
     }
@@ -452,7 +451,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         lastRoller = rollerNick;
         lastRoll = value;
         SoundEffects.play(SoundEffects.Sound.DICE);
-        dicePanel.onDiceResult(rollerNick, value);
+        diceView.onDiceResult(rollerNick, value);
     }
 
     @Override
@@ -495,7 +494,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         turnIndicatorPanel.stopTimer();
         boardArea.stopTimer();
         gameBoardPanel.setTurnColor(null);
-        dicePanel.onGameOver();
+        diceView.onGameOver();
         gameBoardPanel.clearValidMoves();
         myTurn = false;
 
@@ -559,6 +558,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     public void onMotionChanged(boolean reduceMotion) {
         applyMotionState(reduceMotion);
         gameBoardPanel.setReduceMotion(reduceMotion);
+        diceView.onReduceMotionChanged();
     }
 
     @Override
@@ -578,7 +578,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
         chatArea.appendError(errorMessage);
 
-        dicePanel.onRequestFailed();
+        diceView.onRequestFailed();
         if (movePending && myTurn) {
             // the move was rejected, so put the highlights back
             movePending = false;

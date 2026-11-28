@@ -22,6 +22,8 @@ public class BoardArea extends JPanel {
 
     private final MainFrame mainFrame;
     private final GameBoardPanel board;
+    private final DiceView dice;
+    private PlayerColor diceColor; // the die sits next to this player's card
     private final Map<PlayerColor, PlayerCard> cards = new EnumMap<>(PlayerColor.class);
 
     private PlayerCard turnCard;
@@ -29,11 +31,14 @@ public class BoardArea extends JPanel {
     // repaints only the current player's card while their timer drains
     private final Timer turnTimer = new Timer(100, e -> tickTurn());
 
-    public BoardArea(MainFrame mainFrame, GameBoardPanel board) {
+    public BoardArea(MainFrame mainFrame, GameBoardPanel board, DiceView dice) {
         super(null); // positioned in doLayout
         this.mainFrame = mainFrame;
         this.board = board;
+        this.dice = dice;
         setOpaque(false);
+        dice.setVisible(false);
+        add(dice); // added first so it paints above anything it touches
         add(board);
         for (PlayerColor c : PlayerColor.values()) {
             PlayerCard card = new PlayerCard(mainFrame, c);
@@ -69,6 +74,26 @@ public class BoardArea extends JPanel {
             int y = isTopRow(c) ? top : bottom;
             card.setBounds(x, y, column, PlayerCard.HEIGHT);
         }
+
+        // die: next to the current player's card, on the board side of the column
+        // (below a top card, above a bottom card), so it never covers the board
+        if (diceColor != null && cards.get(diceColor).isVisible()) {
+            // space between the top and bottom cards of this column
+            int gapTop = top + PlayerCard.HEIGHT + 6;
+            int gapBottom = bottom - 6;
+            int size = Math.max(32, Math.min(DiceView.SIZE, gapBottom - gapTop));
+            int x = isLeftColumn(diceColor) ? column - size : w - column;
+            int y;
+            if (gapBottom - gapTop >= DiceView.SIZE * 2) {
+                y = isTopRow(diceColor) ? gapTop : gapBottom - size; // room to sit right next to the card
+            } else {
+                y = gapTop + (gapBottom - gapTop - size) / 2;        // tight: centre between the two cards
+            }
+            dice.setBounds(x, y, size, size);
+            dice.setVisible(true);
+        } else {
+            dice.setVisible(false);
+        }
     }
 
     public PlayerCard cardOf(PlayerColor c) {
@@ -92,6 +117,10 @@ public class BoardArea extends JPanel {
             card.setTurn(false, 0);
         }
         turnCard = color != null ? cards.get(color) : null;
+        diceColor = color;
+        revalidate();
+        doLayout();
+        repaint();
         lowTimeWarned = false;
         if (turnCard != null) {
             turnCard.setTurn(true, localDeadline);
@@ -103,6 +132,8 @@ public class BoardArea extends JPanel {
 
     public void stopTimer() {
         turnTimer.stop();
+        diceColor = null;
+        dice.setVisible(false);
         for (PlayerCard card : cards.values()) {
             card.setTurn(false, 0);
         }
