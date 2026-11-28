@@ -51,6 +51,39 @@ public class VoiceClient {
         void onSpeakingChanged(String nickname, boolean speaking);
     }
 
+    public enum Status {
+        OFF("Voice off", false),
+        CONNECTING("Connecting voice...", false),
+        READY("Voice connected", true),
+        MIC_UNAVAILABLE("No microphone: you can listen but not talk", false),
+        SPEAKER_UNAVAILABLE("No speaker: others hear you, you can't hear them", true),
+        NO_AUDIO("No microphone or speaker found", false),
+        FAILED("Voice failed to start", false);
+
+        private final String label;
+        private final boolean canTalk;
+
+        Status(String label, boolean canTalk) {
+            this.label = label;
+            this.canTalk = canTalk;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public boolean canTalk() {
+            return canTalk;
+        }
+    }
+
+    public interface StatusListener {
+        void onStatusChanged(Status status);
+    }
+
+    private volatile StatusListener statusListener;
+    private volatile Status status = Status.OFF;
+
     private volatile SpeakingListener speakingListener;
     private volatile String localNickname;
 
@@ -60,6 +93,22 @@ public class VoiceClient {
 
     public void setSpeakingListener(SpeakingListener listener) {
         this.speakingListener = listener;
+    }
+
+    public void setStatusListener(StatusListener listener) {
+        this.statusListener = listener;
+    }
+
+    public Status getStatus() {
+        return status;
+    }
+
+    private void setStatus(Status newStatus) {
+        this.status = newStatus;
+        StatusListener listener = this.statusListener;
+        if (listener != null) {
+            listener.onStatusChanged(newStatus);
+        }
     }
 
     public void setLocalNickname(String localNickname) {
@@ -116,9 +165,22 @@ public class VoiceClient {
             this.silenceChecker.scheduleAtFixedRate(this::checkSpeakingSilence, 250, 250, TimeUnit.MILLISECONDS);
 
             logger.info("VoiceClient started (token: {}, server UDP: {}:{}, local port {})", voiceToken, serverHost, serverUdpPort, udpSocket.getLocalPort());
+
+            boolean mic = audioCapture.isAudioAvailable();
+            boolean speaker = audioPlayback.isAudioAvailable();
+            if (mic && speaker) {
+                setStatus(Status.READY);
+            } else if (!mic && !speaker) {
+                setStatus(Status.NO_AUDIO);
+            } else if (!mic) {
+                setStatus(Status.MIC_UNAVAILABLE);
+            } else {
+                setStatus(Status.SPEAKER_UNAVAILABLE);
+            }
         } catch (Exception e) {
             System.out.println("[Warning] Failed to initialize voice client: " + e.getMessage());
             logger.warn("VoiceClient init failure: {}", e.getMessage());
+            setStatus(Status.FAILED);
         }
     }
 
@@ -327,6 +389,7 @@ public class VoiceClient {
 
         activeSpeakers.clear();
         lastHeard.clear();
+        setStatus(Status.OFF);
         logger.info("VoiceClient stopped.");
     }
 }

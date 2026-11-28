@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.BorderFactory;
@@ -32,6 +33,15 @@ public final class UiTheme {
 
     public static Color colorOf(PlayerColor color) {
         return Color.decode(color.getHexColor());
+    }
+
+    public static Color colorOf(VoiceClient.Status status) {
+        return switch (status) {
+            case READY -> SUCCESS;
+            case MIC_UNAVAILABLE, SPEAKER_UNAVAILABLE -> GOLD;
+            case NO_AUDIO, FAILED -> DANGER;
+            case OFF, CONNECTING -> TEXT_MUTED;
+        };
     }
 
     public static Border createCardBorder() {

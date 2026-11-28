@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.game.PlayerColor;
 
 import java.util.List;
@@ -42,6 +43,9 @@ public interface UiEventListener {
 
     // local mic/deafen state changed (posted by MainFrame, not the server)
     default void onVoiceStateChanged(boolean micOn, boolean deafened) {}
+
+    // voice connection / audio device status (posted by MainFrame)
+    default void onVoiceStatusChanged(VoiceClient.Status status) {}
 
     // game
     default void onGameStarted(Map<String, PlayerColor> playerColors) {}

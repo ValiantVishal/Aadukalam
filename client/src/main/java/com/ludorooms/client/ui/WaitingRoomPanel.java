@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
 
 import javax.swing.*;
@@ -174,7 +175,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         voiceCard.add(voiceButtonsRow);
 
-        voiceStatusLabel = new JLabel("Voice Ready (UDP Port 5001)", SwingConstants.CENTER);
+        voiceStatusLabel = new JLabel("Voice off", SwingConstants.CENTER);
         voiceStatusLabel.setFont(UiTheme.FONT_SMALL);
         voiceStatusLabel.setForeground(UiTheme.SUCCESS);
         voiceCard.add(voiceStatusLabel);
@@ -270,6 +271,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         updateRoomState();
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
+        applyVoiceStatus(mainFrame.getVoiceStatus());
         appendSystemMessage("Joined room " + roomCode + " (Host: " + hostName + ")");
         appendSystemMessage("Push-to-talk is OFF. Click 'Mic' to speak, or type chat below.");
     }
@@ -466,6 +468,18 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     @Override
     public void onSystemMessage(String message) {
         appendSystemMessage(message);
+    }
+
+    private void applyVoiceStatus(VoiceClient.Status status) {
+        voiceStatusLabel.setText(status.getLabel());
+        voiceStatusLabel.setForeground(UiTheme.colorOf(status));
+        micToggleButton.setEnabled(status.canTalk());
+        micToggleButton.setToolTipText(status.canTalk() ? null : status.getLabel());
+    }
+
+    @Override
+    public void onVoiceStatusChanged(VoiceClient.Status status) {
+        applyVoiceStatus(status);
     }
 
     @Override

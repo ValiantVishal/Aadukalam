@@ -53,6 +53,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     // one copy of the voice toggles, shared by the waiting room and game screens
     private boolean micOn = false;
     private boolean deafened = false;
+    private volatile VoiceClient.Status voiceStatus = VoiceClient.Status.OFF;
 
     public MainFrame() {
         super("Ludo Rooms");
@@ -130,6 +131,7 @@ public class MainFrame extends JFrame implements UiEventListener {
                 voiceClient = new VoiceClient(host);
                 voiceClient.setLocalNickname(nickname);
                 voiceClient.setDeafened(deafened);
+                voiceClient.setStatusListener(this::postVoiceStatus);
                 micOn = false;
                 voiceClient.setSpeakingListener((speakerNick, speaking) -> {
                     if (connection != null) {
@@ -225,6 +227,21 @@ public class MainFrame extends JFrame implements UiEventListener {
         postVoiceState();
     }
 
+    public VoiceClient.Status getVoiceStatus() {
+        return voiceStatus;
+    }
+
+    private void postVoiceStatus(VoiceClient.Status status) {
+        this.voiceStatus = status;
+        if (status != null && !status.canTalk() && micOn) {
+            micOn = false;
+            postVoiceState();
+        }
+        if (connection != null) {
+            connection.getEventBus().post(l -> l.onVoiceStatusChanged(status));
+        }
+    }
+
     private void postVoiceState() {
         if (connection != null) {
             boolean mic = micOn;
@@ -275,6 +292,7 @@ public class MainFrame extends JFrame implements UiEventListener {
         this.currentMembers.clear();
         this.currentMembers.addAll(members);
         showCard(CARD_WAITING);
+        postVoiceStatus(VoiceClient.Status.CONNECTING);
     }
 
     @Override

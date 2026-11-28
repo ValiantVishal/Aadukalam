@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.game.BoardGeometry;
 import com.ludorooms.shared.game.PlayerColor;
@@ -139,7 +140,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         voiceBar.add(voiceButtons, BorderLayout.NORTH);
 
-        voiceStatusLabel = new JLabel("Voice Ready", SwingConstants.CENTER);
+        voiceStatusLabel = new JLabel("Voice off", SwingConstants.CENTER);
         voiceStatusLabel.setFont(UiTheme.FONT_SMALL);
         voiceStatusLabel.setForeground(UiTheme.SUCCESS);
         voiceBar.add(voiceStatusLabel, BorderLayout.SOUTH);
@@ -216,6 +217,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         gameBoardPanel.setupGame(assignments);
         playerListPanel.setupPlayers(assignments);
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
+        applyVoiceStatus(mainFrame.getVoiceStatus());
     }
 
     private void handlePawnClicked(String pawnId) {
@@ -359,6 +361,18 @@ public class GamePanel extends JPanel implements UiEventListener {
     public void onChatMessage(String sender, String timestamp, String text) {
         chatArea.append("[" + timestamp + "] " + sender + ": " + text + "\n");
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
+    }
+
+    private void applyVoiceStatus(VoiceClient.Status status) {
+        voiceStatusLabel.setText(status.getLabel());
+        voiceStatusLabel.setForeground(UiTheme.colorOf(status));
+        micToggleButton.setEnabled(status.canTalk());
+        micToggleButton.setToolTipText(status.canTalk() ? null : status.getLabel());
+    }
+
+    @Override
+    public void onVoiceStatusChanged(VoiceClient.Status status) {
+        applyVoiceStatus(status);
     }
 
     @Override
