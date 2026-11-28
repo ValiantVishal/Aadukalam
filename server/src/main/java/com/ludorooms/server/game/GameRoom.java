@@ -41,6 +41,8 @@ public class GameRoom {
     private boolean hasRolled = false;
     private List<Pawn> legalMoves = new ArrayList<>();
     private ScheduledFuture<?> turnTimer;
+    // counts turns; a timeout that fires just as a player moves must not act on the next turn
+    private long turnSerial = 0;
     private long turnDeadline = 0; // server clock, only used to work out time left for GAME_STATE
     private volatile boolean gameOver = false;
 
@@ -123,7 +125,8 @@ public class GameRoom {
         if (turnTimer != null) {
             turnTimer.cancel(false);
         }
-        turnTimer = timerExecutor.schedule(this::handleTurnTimeout, turnTimeoutSeconds, TimeUnit.SECONDS);
+        long serial = ++turnSerial;
+        turnTimer = timerExecutor.schedule(() -> handleTurnTimeout(serial), turnTimeoutSeconds, TimeUnit.SECONDS);
     }
 
     // everything a late joiner needs to draw the board and the turn
@@ -156,6 +159,10 @@ public class GameRoom {
     public static String testDiceMessage() {
         int fixed = Dice.configuredFixedValue();
         return fixed > 0 ? Protocol.CMD_TEST_DICE + Protocol.SEPARATOR + fixed : null;
+    }
+
+    synchronized long getTurnSerial() {
+        return turnSerial;
     }
 
     public synchronized List<String> getFinishOrder() {
@@ -333,8 +340,10 @@ public class GameRoom {
     }
 
     // Turn timer ran out: roll for them if needed, then play the first legal move.
-    private synchronized void handleTurnTimeout() {
-        if (gameOver || players.isEmpty()) {
+    // cancel(false) can't stop a timeout that already started and is waiting for the lock,
+    // so a timeout from an earlier turn is ignored here
+    synchronized void handleTurnTimeout(long serial) {
+        if (gameOver || players.isEmpty() || serial != turnSerial) {
             return;
         }
 

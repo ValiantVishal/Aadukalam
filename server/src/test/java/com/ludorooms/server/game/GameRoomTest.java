@@ -106,6 +106,23 @@ public class GameRoomTest {
     }
 
     @Test
+    public void testStaleTimeoutDoesNotPlayTheNextTurn() {
+        gameRoom.startMatch(); // alice to play
+        long aliceTurn = gameRoom.getTurnSerial();
+        // alice rolls a 3 with everything in the yard: no move, the turn passes to bob
+        gameRoom.getDice().setFixedRoll(3);
+        gameRoom.handleRoll(aliceHandler);
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        sentToAlice.clear();
+
+        // alice's timer fired at the same moment and only gets the lock now
+        gameRoom.handleTurnTimeout(aliceTurn);
+
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.isEmpty(), "a timeout from an earlier turn must do nothing, got " + sentToAlice);
+    }
+
+    @Test
     public void testTimeoutThirdSixAnnouncesForfeit() throws InterruptedException {
         // a fresh game with a 1 second turn timer
         System.setProperty("game.turn.timeout.seconds", "1");
