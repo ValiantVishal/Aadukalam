@@ -224,6 +224,12 @@ public class ClientHandler implements Runnable {
             return;
         }
 
+        // rooms and games know players by nickname; renaming mid-room would break turns and kicks
+        if (currentRoom != null) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You can't change your nickname while in a room.");
+            return;
+        }
+
         String targetNick = parts[1].trim();
 
         if (!RoomCodeUtil.isValidNickname(targetNick)) {

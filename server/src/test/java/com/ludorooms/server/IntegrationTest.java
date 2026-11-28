@@ -196,6 +196,27 @@ class IntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("TCP Integration: NICK is rejected while in a room, allowed again after leaving")
+    void testNickRejectedInRoom() throws IOException {
+        try (TestClient c = new TestClient(port)) {
+            c.nick("alice");
+            c.create(4);
+
+            c.send("NICK|alice2");
+            String err = c.readUntil(Protocol.CMD_ERR);
+            assertTrue(err.contains("while in a room"), err);
+            c.send(Protocol.CMD_LIST);
+            assertEquals(Protocol.CMD_MEMBERS + "|alice", c.readUntil(Protocol.CMD_MEMBERS));
+            assertTrue(server.getNicknameMap().containsKey("alice"));
+            assertFalse(server.getNicknameMap().containsKey("alice2"));
+
+            c.send(Protocol.CMD_LEAVE);
+            c.readUntil(Protocol.CMD_OK);
+            c.nick("alice2");
+        }
+    }
+
     private static String readUntil(BufferedReader in, String prefix) throws IOException {
         String line;
         while ((line = in.readLine()) != null) {
