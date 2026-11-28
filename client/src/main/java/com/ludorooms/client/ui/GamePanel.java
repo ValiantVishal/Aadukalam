@@ -253,9 +253,9 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     public void onMatchStarted(Map<String, PlayerColor> assignments) {
         setupMatch(assignments);
-        appendSystemChat(isSpectating()
-                ? "Match has started. Only the first 4 members play, so you're watching this one."
-                : "Match has started! Good luck!");
+        gameBoardPanel.showToast(isSpectating()
+                ? "Match started. Only the first 4 members play: you're watching"
+                : "Match started. Good luck!", UiTheme.PRIMARY, false);
     }
 
     private void setupMatch(Map<String, PlayerColor> assignments) {
@@ -384,10 +384,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatInputField.requestFocusInWindow();
     }
 
-    private void appendSystemChat(String text) {
-        chatArea.appendSystem(text);
-    }
-
 
     @Override
     public void onGameStarted(Map<String, PlayerColor> colors) {
@@ -407,7 +403,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         if (lastRoll > 0) {
             diceView.onDiceResult(currentTurnNick, lastRoll);
         }
-        appendSystemChat("You joined during a match, so you're watching. You can play in the next one.");
+        gameBoardPanel.showToast("You joined mid-match: watching until the next one", UiTheme.PRIMARY, false);
     }
 
     @Override
@@ -444,11 +440,11 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onValidMoves(List<String> validPawnIds) {
         lastValidMoves = new ArrayList<>(validPawnIds);
-        // empty list = nothing to move; the turn passes right away, so say so in the chat.
-        // (an empty list after a 6 is the three-6s forfeit, which the server already announces)
+        // empty list = nothing to move; the turn passes right away, so say so.
+        // (an empty list after a 6 is the three-6s forfeit, which has its own message)
         if (validPawnIds.isEmpty() && lastRoll != 6 && !lastRoller.isEmpty()) {
             boolean me = lastRoller.equalsIgnoreCase(mainFrame.getCurrentNickname());
-            appendSystemChat((me ? "You" : lastRoller) + " rolled a " + lastRoll + ": no moves, turn passes.");
+            gameBoardPanel.showToast((me ? "You" : lastRoller) + " rolled a " + lastRoll + ": no moves", UiTheme.TEXT_MUTED, false);
         }
         // VALID_MOVES goes to everyone, but only the current player may click
         gameBoardPanel.setValidMoves(validPawnIds, myTurn);
@@ -570,7 +566,8 @@ public class GamePanel extends JPanel implements UiEventListener {
         if (!MainFrame.CARD_GAME.equals(mainFrame.getCurrentCard())) {
             return;
         }
-        chatArea.appendError(errorMessage);
+        // errors are short red messages above the board, not chat lines
+        gameBoardPanel.showToast(errorMessage, UiTheme.DANGER, false);
 
         diceView.onRequestFailed();
         if (movePending && myTurn) {
@@ -595,21 +592,38 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
     }
 
-    // timeouts, extra turns, three 6s, captures, joins and leaves
+    // the game chat only shows what players type; server notices become messages above the board
     @Override
     public void onSystemMessage(String message) {
-        appendSystemChat(message);
         if (matchActive) {
             toastFromSystem(message);
         }
     }
 
-    // short board messages for the server notices that matter during play (full text stays in chat)
     private void toastFromSystem(String message) {
         String extraTurn = " earned an extra turn!";
         String timedOut = "Turn timed out for ";
         String forfeited = "Turn forfeited for ";
-        if (message.endsWith(extraTurn)) {
+        String joined = " joined the room.";
+        String leftRoom = " left the room.";
+        String hostChanged = "Room host changed to ";
+        String kicked = " was kicked by host ";
+        if (message.contains(" captured ") && message.endsWith(")!")) {
+            return; // captures get their own message from PAWN_CAPTURED
+        } else if (message.endsWith(joined)) {
+            String who = message.substring(0, message.length() - joined.length());
+            gameBoardPanel.showToast(who + " joined to watch", UiTheme.TEXT_MUTED, false);
+        } else if (message.endsWith(leftRoom)) {
+            String who = message.substring(0, message.length() - leftRoom.length());
+            if (playerColors.keySet().stream().noneMatch(n -> n.equalsIgnoreCase(who))) {
+                // players leaving already get "left the match"
+                gameBoardPanel.showToast(who + " left the room", UiTheme.TEXT_MUTED, false);
+            }
+        } else if (message.startsWith(hostChanged)) {
+            gameBoardPanel.showToast(message.substring(hostChanged.length()) + " is now the host", UiTheme.TEXT_MUTED, false);
+        } else if (message.contains(kicked)) {
+            gameBoardPanel.showToast(message.substring(0, message.indexOf(kicked)) + " was removed by the host", UiTheme.GOLD, false);
+        } else if (message.endsWith(extraTurn)) {
             String who = message.substring(0, message.length() - extraTurn.length());
             gameBoardPanel.showToast(isMe(who) ? "Extra turn!" : who + " gets an extra turn", UiTheme.SUCCESS, false);
         } else if (message.startsWith(timedOut)) {
@@ -618,6 +632,8 @@ public class GamePanel extends JPanel implements UiEventListener {
         } else if (message.contains(forfeited)) {
             String who = stripDot(message.substring(message.indexOf(forfeited) + forfeited.length()));
             gameBoardPanel.showToast(isMe(who) ? "Three 6s: you lose the turn" : "Three 6s: " + who + " loses the turn", UiTheme.GOLD, false);
+        } else {
+            gameBoardPanel.showToast(stripDot(message), UiTheme.TEXT_MUTED, false); // anything else, so nothing is lost
         }
     }
 

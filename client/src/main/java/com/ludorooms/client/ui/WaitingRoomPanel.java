@@ -43,6 +43,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private final JLabel voiceStatusLabel;
 
     private final ChatView chatArea;
+    private final ToastStrip toastStrip = new ToastStrip();
     private final JTextField chatInputField;
     private final JButton sendChatButton;
 
@@ -206,7 +207,12 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         gbc.insets = new Insets(0, UiTheme.GAP, 0, 0);
 
         JPanel chatCard = UiTheme.card(new JPanel(new BorderLayout(0, 10)));
-        chatCard.add(UiTheme.label("Chat", UiTheme.FONT_HEADER, UiTheme.TEXT_PRIMARY), BorderLayout.NORTH);
+        // header row: title, then short event messages (errors, host changes, match finished...)
+        JPanel chatHeader = new JPanel(new BorderLayout(16, 0));
+        chatHeader.setOpaque(false);
+        chatHeader.add(UiTheme.label("Chat", UiTheme.FONT_HEADER, UiTheme.TEXT_PRIMARY), BorderLayout.WEST);
+        chatHeader.add(toastStrip, BorderLayout.CENTER);
+        chatCard.add(chatHeader, BorderLayout.NORTH);
 
         chatArea = new ChatView(UiTheme.FONT_BODY);
         chatCard.add(chatArea.inScrollPane(), BorderLayout.CENTER);
@@ -266,8 +272,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         updateRoomState();
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
-        appendSystemMessage("Joined room " + roomCode + " (Host: " + hostName + ")");
-        appendSystemMessage("Type below to chat. Press Esc to leave the chat box, then hold Space to talk.");
+        toastStrip.clear();
         // ready to type straight away
         SwingUtilities.invokeLater(chatInputField::requestFocusInWindow);
     }
@@ -279,9 +284,9 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
         if (mainFrame.isCurrentUserHost()) {
-            appendSystemMessage("Match finished. Press Start Game for a rematch.");
+            toastStrip.show("Match finished. Press Start Game for a rematch", UiTheme.PRIMARY);
         } else {
-            appendSystemMessage("Match finished. Waiting for the host to start a rematch.");
+            toastStrip.show("Match finished. Waiting for the host to start a rematch", UiTheme.PRIMARY);
         }
     }
 
@@ -371,10 +376,10 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         boolean currentlyMuted = mainFrame.getVoiceClient().isUserMuted(selected);
         if (currentlyMuted) {
             mainFrame.getVoiceClient().unmuteUser(selected);
-            appendSystemMessage("Unmuted " + selected + " locally.");
+            toastStrip.show("Unmuted " + selected, UiTheme.TEXT_MUTED);
         } else {
             mainFrame.getVoiceClient().muteUser(selected);
-            appendSystemMessage("Muted " + selected + " locally.");
+            toastStrip.show("Muted " + selected + " (only for you)", UiTheme.TEXT_MUTED);
         }
         updateMemberActionButtons();
         memberList.repaint();
@@ -435,9 +440,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         chatArea.appendChat(sender, timestamp, text, sender.equalsIgnoreCase(mainFrame.getCurrentNickname()));
     }
 
-    public void appendSystemMessage(String message) {
-        chatArea.appendSystem(message);
-    }
 
     // the server also sends a SYSTEM line for joins, leaves and host changes, so we don't add our own
     @Override
@@ -473,9 +475,17 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         updateRoomState();
     }
 
+    // joins and leaves stay in the chat as one small grey line (nowhere else shows them);
+    // other notices become short messages in the strip
     @Override
     public void onSystemMessage(String message) {
-        appendSystemMessage(message);
+        if (message.endsWith(" joined the room.") || message.endsWith(" left the room.") || message.contains(" was kicked by host ")) {
+            chatArea.appendNotice(message);
+        } else if (message.startsWith("Room host changed to ")) {
+            toastStrip.show(message.substring("Room host changed to ".length()) + " is now the host", UiTheme.TEXT_MUTED);
+        } else {
+            toastStrip.show(message.endsWith(".") ? message.substring(0, message.length() - 1) : message, UiTheme.TEXT_MUTED);
+        }
     }
 
     @Override
@@ -485,7 +495,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             updateRoomState();
         }
         if (MainFrame.CARD_WAITING.equals(mainFrame.getCurrentCard())) {
-            chatArea.appendError(errorMessage);
+            toastStrip.show(errorMessage, UiTheme.DANGER);
         }
     }
 

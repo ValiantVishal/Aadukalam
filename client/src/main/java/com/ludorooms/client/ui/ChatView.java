@@ -19,7 +19,7 @@ import java.awt.Font;
 import java.awt.Toolkit;
 
 /**
- * Read-only chat log: bold sender names, muted timestamps, grey system lines and red errors.
+ * Read-only chat log: bold sender names and muted timestamps; small grey notice lines for joins and leaves.
  */
 public class ChatView extends JTextPane {
 
@@ -99,12 +99,9 @@ public class ChatView extends JTextPane {
         append("  " + text + "\n", style(UiTheme.TEXT_PRIMARY, false, false, getFont().getSize()));
     }
 
-    public void appendSystem(String message) {
-        append(message + "\n", style(UiTheme.TEXT_MUTED, false, true, getFont().getSize()));
-    }
-
-    public void appendError(String message) {
-        append(message + "\n", style(UiTheme.DANGER, false, false, getFont().getSize()));
+    // one small grey line, e.g. "sol joined the room."
+    public void appendNotice(String message) {
+        append(message + "\n", style(UiTheme.TEXT_MUTED, false, false, UiTheme.FONT_SMALL.getSize()));
     }
 
     public void clear() {
