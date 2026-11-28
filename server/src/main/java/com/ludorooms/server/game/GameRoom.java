@@ -94,6 +94,10 @@ public class GameRoom {
         String assignmentsCsv = String.join(",", assignmentPairs);
         logger.info("Match started in room {}: {}", room.getRoomCode(), assignmentsCsv);
         room.broadcast(Protocol.CMD_GAME_STARTED + Protocol.SEPARATOR + assignmentsCsv);
+        String testDice = testDiceMessage();
+        if (testDice != null) {
+            room.broadcast(testDice); // everyone sees a "Test dice" badge
+        }
 
         currentTurnIndex = 0;
         consecutiveSixes = 0;
@@ -146,6 +150,12 @@ public class GameRoom {
                 + Protocol.SEPARATOR + millisLeft
                 + Protocol.SEPARATOR + roll
                 + Protocol.SEPARATOR + places;
+    }
+
+    // TEST_DICE|value when the dice are fixed by config, otherwise null
+    public static String testDiceMessage() {
+        int fixed = Dice.configuredFixedValue();
+        return fixed > 0 ? Protocol.CMD_TEST_DICE + Protocol.SEPARATOR + fixed : null;
     }
 
     public synchronized List<String> getFinishOrder() {

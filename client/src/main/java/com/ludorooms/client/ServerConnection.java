@@ -297,6 +297,17 @@ public class ServerConnection {
                 System.out.println("\n[Game] A match is in progress. You're watching.");
                 eventBus.post(l -> l.onGameState(colorMap, steps, turnNick, deadline, roll, places));
             }
+            case Protocol.CMD_TEST_DICE -> {
+                // TEST_DICE|value
+                int value = 0;
+                try {
+                    value = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
+                } catch (NumberFormatException ignored) {
+                }
+                System.out.println("\n[Game] Test dice: the server rolls " + value + " every time.");
+                int finalValue = value;
+                eventBus.post(l -> l.onTestDice(finalValue));
+            }
             case Protocol.CMD_PLAYER_FINISHED -> {
                 // PLAYER_FINISHED|nick|place
                 String who = parts.length > 1 ? parts[1] : "";

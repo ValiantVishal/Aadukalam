@@ -218,6 +218,10 @@ public class ClientHandler implements Runnable {
         if (game != null && !game.isGameOver()) {
             // joining mid-game: you watch until the next match
             sendMessage(game.buildStateMessage());
+            String testDice = GameRoom.testDiceMessage();
+            if (testDice != null) {
+                sendMessage(testDice);
+            }
         }
         logger.info("User {} joined room {}", nickname, room.getRoomCode());
     }

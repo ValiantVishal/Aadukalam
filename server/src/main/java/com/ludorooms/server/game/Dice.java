@@ -26,12 +26,18 @@ public class Dice {
             return fixedRoll;
         }
 
-        int configFixed = ConfigLoader.getInt("game.dice.fixed.value", 0);
-        if (configFixed >= 1 && configFixed <= 6) {
+        int configFixed = configuredFixedValue();
+        if (configFixed > 0) {
             return configFixed;
         }
 
         return random.nextInt(6) + 1;
+    }
+
+    // debug: game.dice.fixed.value from config.properties or -D; 0 = normal random dice
+    public static int configuredFixedValue() {
+        int value = ConfigLoader.getInt("game.dice.fixed.value", 0);
+        return value >= 1 && value <= 6 ? value : 0;
     }
 
     // for tests, null goes back to random

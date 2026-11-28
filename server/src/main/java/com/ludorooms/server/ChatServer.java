@@ -1,5 +1,6 @@
 package com.ludorooms.server;
 
+import com.ludorooms.server.game.Dice;
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
 import org.slf4j.Logger;
@@ -68,6 +69,7 @@ public class ChatServer {
             voiceThread.start();
 
             printServerInfo();
+            warnIfDiceFixed();
 
             // look for silent clients every 10s
             cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients, 10, 10, TimeUnit.SECONDS);
@@ -94,6 +96,18 @@ public class ChatServer {
             logger.error("Could not bind ServerSocket on port {}: {}", tcpPort, e.getMessage());
         } finally {
             stop();
+        }
+    }
+
+    // a fixed die is a test setting; make it impossible to miss
+    private void warnIfDiceFixed() {
+        int fixed = Dice.configuredFixedValue();
+        if (fixed > 0) {
+            String text = "DEBUG: dice fixed to " + fixed + ", not for real games (game.dice.fixed.value)";
+            logger.warn(text);
+            System.out.println();
+            System.out.println("WARNING: " + text);
+            System.out.println();
         }
     }
 

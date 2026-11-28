@@ -41,6 +41,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private final JLabel roomCodeLabel;
     private final JPanel spectatorBadge;
+    private final JPanel testDiceBadge;
     private final IconButton leaveButton;
     private final IconButton soundButton;
     private final IconButton motionButton;
@@ -91,6 +92,17 @@ public class GamePanel extends JPanel implements UiEventListener {
         spectatorBadge.setToolTipText("You're not playing in this match. You'll be able to play in the next one.");
         spectatorBadge.setVisible(false);
         leftHeader.add(spectatorBadge);
+
+        // red pill when the server's dice are fixed, so a run of 6s isn't mistaken for a bug
+        JLabel testDiceText = UiTheme.label("TEST DICE", UiTheme.FONT_SMALL_BOLD, UiTheme.DANGER);
+        testDiceText.setBorder(new EmptyBorder(0, 0, 0, 3)); // bold caps run a little wide
+        testDiceBadge = new JPanel(new BorderLayout());
+        testDiceBadge.setOpaque(false);
+        testDiceBadge.setBackground(UiTheme.BG_CARD);
+        testDiceBadge.setBorder(new CardBorder(12, new Insets(3, 10, 3, 10), UiTheme.DANGER));
+        testDiceBadge.add(testDiceText, BorderLayout.CENTER);
+        testDiceBadge.setVisible(false);
+        leftHeader.add(testDiceBadge);
 
         JPanel leftWrap = new JPanel(new GridBagLayout()); // vertically centred
         leftWrap.setOpaque(false);
@@ -299,6 +311,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         afterLanding.clear();
         leftPlayers.clear();
         places.clear();
+        testDiceBadge.setVisible(false); // TEST_DICE follows GAME_STARTED when it applies
         lastTurnNick = "";
         gameBoardPanel.clearToasts();
         roomCodeLabel.setText(mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------");
@@ -455,6 +468,14 @@ public class GamePanel extends JPanel implements UiEventListener {
             diceView.onDiceResult(currentTurnNick, lastRoll, false);
         }
         gameBoardPanel.showToast("You joined mid-match: watching until the next one", UiTheme.PRIMARY, false);
+    }
+
+    @Override
+    public void onTestDice(int value) {
+        testDiceBadge.setToolTipText("The server was started with game.dice.fixed.value=" + value
+                + ": every roll is " + value + ". Not for real games.");
+        testDiceBadge.setVisible(true);
+        testDiceBadge.revalidate();
     }
 
     @Override

@@ -68,6 +68,8 @@ public final class Protocol {
     public static final String CMD_PAWN_CAPTURED = "PAWN_CAPTURED";
     // GAME_OVER|<1st place>; sent once every place is decided
     public static final String CMD_GAME_OVER = "GAME_OVER";
+    // TEST_DICE|value: the server's dice are fixed (game.dice.fixed.value); sent after GAME_STARTED / GAME_STATE
+    public static final String CMD_TEST_DICE = "TEST_DICE";
     // PLAYER_FINISHED|nick|place: all 4 pawns home (1 = 1st); the last player left also gets one
     public static final String CMD_PLAYER_FINISHED = "PLAYER_FINISHED";
     // snapshot for someone joining mid-game:

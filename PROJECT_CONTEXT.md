@@ -216,6 +216,7 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 | `PAWN_MOVED` | `pawnId|newSteps` | Pawn moved |
 | `PAWN_CAPTURED` | `capturedId|byId` | Capture |
 | `PLAYER_FINISHED` | `nick|place` | A player got all 4 pawns home (or is the last one left) and takes this place, 1 = 1st |
+| `TEST_DICE` | `value` | The server's dice are fixed (`game.dice.fixed.value`); sent after `GAME_STARTED` / `GAME_STATE`. Clients show a red "TEST DICE" badge in the game header. |
 | `GAME_OVER` | `winnerNick` | Match ended: every place is decided; names 1st place |
 | `GAME_STATE` | `nick:COLOR,…|pawnId:steps,…|turnNick|millisLeft|lastRoll|nick:place,…` | Sent only to someone who joins **during** a match: full snapshot; they watch as a spectator. `lastRoll` 0 = not rolled yet. The last field lists places decided so far. |
 | `PONG` | — | Heartbeat reply |
@@ -291,7 +292,7 @@ Keys the code **actually reads**:
 | `audio.frame.bytes` | `320` | 20 ms frame size |
 | `audio.mulaw.enabled` | `false` | Sender-side µ-law compression |
 | `game.turn.timeout.seconds` | `15` | Turn timer (`GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS`) |
-| `game.dice.fixed.value` | `0` (off) | **Debug:** forces every dice roll (not in config.properties) |
+| `game.dice.fixed.value` | `0` (off) | **Debug:** forces every dice roll. A `-D` system property overrides the file. When set, the server prints a WARNING at startup and every client shows a "TEST DICE" badge. |
 
 Keys that appear in `config.properties` but are **ignored** because the values are hard-coded in `Protocol`, `ClientHandler` or `RateLimiter`: `room.default.capacity`, `room.min.capacity`, `room.max.capacity`, `room.code.length`, `chat.max.length`, `chat.rate.limit.messages`, `chat.rate.limit.seconds`, `protocol.max.line.bytes`, `audio.frame.ms`.
 
@@ -380,7 +381,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: CLI
 - Full chat, room and voice command set (see 3.5 G), with help text.
 
-### Tests (all passing, 58 total)
+### Tests (all passing, 62 total)
 | Module | Test class | Covers |
 |---|---|---|
 | shared | `MuLawCodecTest` (2) | Round-trip accuracy, buffer sizes |
@@ -395,6 +396,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | server | `GameSeatingTest` (4) | Seats for 2/3/4 players, clockwise turns, 5th member watches |
 | server | `GameRankingTest` (6) | Places, finished players skipped, last player ranked, leavers, places in GAME_STATE |
 | server | `RuleAuditTest` (13) | One test per rule below that had no test |
+| server | `TestDiceTest` (4) | Shipped config has random dice; TEST_DICE sent only when the dice are fixed |
 | shared | `PlayerColorTest` (1) | `seatsFor` |
 
 ### Rule audit
@@ -446,7 +448,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
   - The parent POM `<description>` says "Terminal-based…".
 
 ### Placeholder or dummy code
-- `Dice` reads `game.dice.fixed.value` on every roll (`server/.../game/Dice.java:34`). This is a debug hook that lives in production code.
+- `Dice` reads `game.dice.fixed.value` on every roll. This is a debug hook that lives in production code; when it is on, the server warns at startup and clients show a TEST DICE badge.
 - ~~Hard-coded "Voice Ready" label~~ — **done** (`VoiceClient.Status`).
 
 ### Missing tests

@@ -74,6 +74,9 @@ public interface UiEventListener {
                              String currentTurnNickname, long localDeadlineMillis, int lastRoll,
                              Map<String, Integer> places) {}
 
+    // the server's dice are fixed to this value (debug setting): show a "Test dice" badge
+    default void onTestDice(int value) {}
+
     // a player got all 4 pawns home (or was the last one left) and took this place, 1 = 1st
     default void onPlayerFinished(String nickname, int place) {}
 }
