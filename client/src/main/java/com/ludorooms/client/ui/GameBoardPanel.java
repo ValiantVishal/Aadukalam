@@ -195,25 +195,57 @@ public class GameBoardPanel extends JPanel {
         }
     }
 
+    // nearest clickable pawn under the cursor, using the same fanned-out positions we draw
     private String findValidPawnAt(Point pt) {
         if (cellSize <= 0 || !movesClickable || validPawnIds.isEmpty()) {
             return null;
         }
 
         float radius = cellSize * 0.42f;
+        Map<String, Point2D.Float> positions = computeDrawPositions();
 
+        String best = null;
+        double bestDist = Double.MAX_VALUE;
         for (String id : validPawnIds) {
-            PawnState p = pawns.get(id);
-            if (p != null) {
-                float px = boardOriginX + p.animX * cellSize + cellSize / 2f;
-                float py = boardOriginY + p.animY * cellSize + cellSize / 2f;
-                double dist = pt.distance(px, py);
-                if (dist <= radius) {
-                    return id;
+            Point2D.Float pos = positions.get(id);
+            if (pos != null) {
+                double dist = pt.distance(pos.x, pos.y);
+                if (dist <= radius && dist < bestDist) {
+                    best = id;
+                    bestDist = dist;
                 }
             }
         }
-        return null;
+        return best;
+    }
+
+    // pixel centre of every pawn; pawns sharing a cell are fanned out in a small circle
+    private Map<String, Point2D.Float> computeDrawPositions() {
+        Map<String, List<PawnState>> cellGroups = new HashMap<>();
+        for (PawnState p : pawns.values()) {
+            String key = Math.round(p.animX * 10) + "_" + Math.round(p.animY * 10);
+            cellGroups.computeIfAbsent(key, k -> new ArrayList<>()).add(p);
+        }
+
+        Map<String, Point2D.Float> positions = new HashMap<>();
+        for (List<PawnState> group : cellGroups.values()) {
+            group.sort(Comparator.comparing(p -> p.id)); // stable order so pawns don't swap places
+            int count = group.size();
+            for (int i = 0; i < count; i++) {
+                PawnState p = group.get(i);
+                float px = boardOriginX + p.animX * cellSize + cellSize / 2f;
+                float py = boardOriginY + p.animY * cellSize + cellSize / 2f;
+
+                if (count > 1 && p.steps > 0) {
+                    double angle = (2 * Math.PI / count) * i;
+                    float offsetR = cellSize * 0.22f;
+                    px += (float) (Math.cos(angle) * offsetR);
+                    py += (float) (Math.sin(angle) * offsetR);
+                }
+                positions.put(p.id, new Point2D.Float(px, py));
+            }
+        }
+        return positions;
     }
 
 
@@ -437,29 +469,12 @@ public class GameBoardPanel extends JPanel {
             return;
         }
 
-        // fan out pawns that share a cell
-        Map<String, List<PawnState>> cellGroups = new HashMap<>();
-        for (PawnState p : pawns.values()) {
-            String key = Math.round(p.animX * 10) + "_" + Math.round(p.animY * 10);
-            cellGroups.computeIfAbsent(key, k -> new ArrayList<>()).add(p);
-        }
-
-        for (List<PawnState> group : cellGroups.values()) {
-            int count = group.size();
-            for (int i = 0; i < count; i++) {
-                PawnState p = group.get(i);
-                float px = boardOriginX + p.animX * cellSize + cellSize / 2f;
-                float py = boardOriginY + p.animY * cellSize + cellSize / 2f;
-
-                if (count > 1 && p.steps > 0) {
-                    double angle = (2 * Math.PI / count) * i;
-                    float offsetR = cellSize * 0.22f;
-                    px += (float) (Math.cos(angle) * offsetR);
-                    py += (float) (Math.sin(angle) * offsetR);
-                }
-
-                drawPawn(g2, p, px, py);
-            }
+        Map<String, Point2D.Float> positions = computeDrawPositions();
+        List<String> order = new ArrayList<>(positions.keySet());
+        Collections.sort(order);
+        for (String id : order) {
+            Point2D.Float pos = positions.get(id);
+            drawPawn(g2, pawns.get(id), pos.x, pos.y);
         }
     }
 
