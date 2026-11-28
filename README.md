@@ -19,6 +19,18 @@ memory (no database, no accounts), and the client is a Swing app.
   If it runs out, the server rolls and moves for you.
 - A terminal client (`--cli`) for rooms, chat and voice. It can't play the game.
 
+## Screenshots
+
+![Game screen](docs/screenshots/game.png)
+
+| | |
+| --- | --- |
+| ![Home](docs/screenshots/home.png) Home | ![Lobby](docs/screenshots/lobby.png) Lobby |
+| ![Create a room](docs/screenshots/create-room.png) Create a room | ![Join a room](docs/screenshots/join-room.png) Join a room |
+| ![Waiting room](docs/screenshots/waiting-room.png) Waiting room | ![Kick confirmation](docs/screenshots/kick-confirm.png) Kick confirmation |
+| ![Spectating](docs/screenshots/spectator.png) Spectating a match | ![Game over](docs/screenshots/game-over.png) Game over and standings |
+| ![Low time](docs/screenshots/game-low-time.png) Last 5 seconds of a turn | ![Reduce motion](docs/screenshots/game-reduced-motion.png) Reduce motion on |
+
 ## Building
 
 You need JDK 21 or newer. Maven is optional because the repo includes the wrapper.
