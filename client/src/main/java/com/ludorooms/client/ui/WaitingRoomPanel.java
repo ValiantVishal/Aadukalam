@@ -217,7 +217,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
                 }
             }
         });
-        chatInputRow.add(chatInputField, BorderLayout.CENTER);
+        chatInputRow.add(ChatView.withCounter(chatInputField), BorderLayout.CENTER);
 
         sendChatButton = ThemedButtonUI.primary("Send");
         sendChatButton.setPreferredSize(new Dimension(86, 42));
@@ -259,7 +259,9 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
         appendSystemMessage("Joined room " + roomCode + " (Host: " + hostName + ")");
-        appendSystemMessage("Hold Space to talk, or click Mic to keep it on. Type below to chat.");
+        appendSystemMessage("Type below to chat. Press Esc to leave the chat box, then hold Space to talk.");
+        // ready to type straight away
+        SwingUtilities.invokeLater(chatInputField::requestFocusInWindow);
     }
 
     // back from a finished match: keep the chat and member list (we kept listening during the game)

@@ -1,13 +1,22 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.shared.Protocol;
+
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.DocumentFilter;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.Toolkit;
 
 /**
  * Read-only chat log: bold sender names, muted timestamps, grey system lines and red errors.
@@ -20,6 +29,61 @@ public class ChatView extends JTextPane {
         setBackground(UiTheme.BG_INPUT);
         setForeground(UiTheme.TEXT_PRIMARY);
         setBorder(new EmptyBorder(10, 12, 10, 12));
+    }
+
+    // caps a chat input at the server's limit and shows "n/200" next to it (gold near the limit, red at it)
+    public static JPanel withCounter(JTextField field) {
+        int max = Protocol.MAX_CHAT_LENGTH;
+        JLabel counter = UiTheme.label("0/" + max, UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+        counter.setToolTipText("Messages can be up to " + max + " characters");
+
+        ((AbstractDocument) field.getDocument()).setDocumentFilter(new DocumentFilter() {
+            @Override
+            public void insertString(FilterBypass fb, int offset, String text, AttributeSet attr) throws BadLocationException {
+                replace(fb, offset, 0, text, attr);
+            }
+
+            @Override
+            public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs) throws BadLocationException {
+                if (text == null) {
+                    return;
+                }
+                int room = max - (fb.getDocument().getLength() - length);
+                if (room <= 0) {
+                    Toolkit.getDefaultToolkit().beep();
+                    return;
+                }
+                super.replace(fb, offset, length, text.length() > room ? text.substring(0, room) : text, attrs);
+            }
+        });
+        field.getDocument().addDocumentListener(new DocumentListener() {
+            private void update() {
+                int n = field.getDocument().getLength();
+                counter.setText(n + "/" + max);
+                counter.setForeground(n >= max ? UiTheme.DANGER : n >= max - 20 ? UiTheme.GOLD : UiTheme.TEXT_MUTED);
+            }
+
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                update();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                update();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                update();
+            }
+        });
+
+        JPanel panel = new JPanel(new BorderLayout(6, 0));
+        panel.setOpaque(false);
+        panel.add(field, BorderLayout.CENTER);
+        panel.add(counter, BorderLayout.EAST);
+        return panel;
     }
 
     public JScrollPane inScrollPane() {

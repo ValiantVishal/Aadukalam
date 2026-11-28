@@ -177,7 +177,7 @@ public class GamePanel extends JPanel implements UiEventListener {
                 }
             }
         });
-        inputRow.add(chatInputField, BorderLayout.CENTER);
+        inputRow.add(ChatView.withCounter(chatInputField), BorderLayout.CENTER);
 
         sendChatButton = ThemedButtonUI.primary("Send");
         sendChatButton.setPreferredSize(new Dimension(72, 38));
@@ -288,7 +288,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         matchActive = true;
         leftPlayers.clear();
         roomCodeLabel.setText(mainFrame.getCurrentRoomCode() != null ? mainFrame.getCurrentRoomCode() : "------");
-        chatArea.clear();
 
         gameBoardPanel.setupGame(assignments);
         playerListPanel.setupPlayers(assignments);
