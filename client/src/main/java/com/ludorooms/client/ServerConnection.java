@@ -11,6 +11,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 public class ServerConnection {
 
     private static final Logger logger = LoggerFactory.getLogger(ServerConnection.class);
+    private static final int CONNECT_TIMEOUT_MS = 5000;
 
     private final String host;
     private final int port;
@@ -76,7 +78,9 @@ public class ServerConnection {
     }
 
     public void connect() throws IOException {
-        socket = new Socket(host, port);
+        // without a timeout a wrong LAN address hangs for ~20s on Windows
+        socket = new Socket();
+        socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
         reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
         writer = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
         connected = true;

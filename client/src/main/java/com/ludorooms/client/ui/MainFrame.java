@@ -122,6 +122,8 @@ public class MainFrame extends JFrame implements UiEventListener {
         Thread.ofVirtual().name("gui-connect-worker").start(() -> {
             try {
                 if (connection != null) {
+                    // old connection closing must not look like the new one dropping
+                    connection.getEventBus().clearListeners();
                     connection.close();
                 }
                 if (voiceClient != null) {

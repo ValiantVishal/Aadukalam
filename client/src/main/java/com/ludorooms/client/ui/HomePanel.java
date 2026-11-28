@@ -22,7 +22,11 @@ public class HomePanel extends JPanel implements UiEventListener {
     private final JButton connectButton;
     private final JLabel statusLabel;
 
+    private static final int REPLY_TIMEOUT_MS = 10000;
+
     private volatile boolean connecting = false;
+    // gives up if the server accepts the socket but never answers NICK
+    private final Timer replyTimer;
 
     public HomePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
@@ -136,6 +140,14 @@ public class HomePanel extends JPanel implements UiEventListener {
         nicknameField.addKeyListener(enterSubmit);
 
         add(card);
+
+        replyTimer = new Timer(REPLY_TIMEOUT_MS, e -> {
+            if (connecting) {
+                mainFrame.disconnect();
+                onConnectionFailed("The server didn't respond. Check the host and port.");
+            }
+        });
+        replyTimer.setRepeats(false);
     }
 
     private void attemptConnect() {
@@ -175,6 +187,12 @@ public class HomePanel extends JPanel implements UiEventListener {
         nicknameField.setEnabled(!isConnecting);
 
         if (isConnecting) {
+            replyTimer.restart();
+        } else {
+            replyTimer.stop();
+        }
+
+        if (isConnecting) {
             connectButton.setText("Connecting...");
             statusLabel.setText("Connecting and registering nickname with server...");
         } else {
@@ -194,6 +212,13 @@ public class HomePanel extends JPanel implements UiEventListener {
             setConnectingState(false);
             errorLabel.setText(" ");
             mainFrame.showCard(MainFrame.CARD_LOBBY);
+        }
+    }
+
+    @Override
+    public void onDisconnected(String reason) {
+        if (connecting) {
+            onConnectionFailed("Lost connection to the server before it accepted the nickname.");
         }
     }
 
