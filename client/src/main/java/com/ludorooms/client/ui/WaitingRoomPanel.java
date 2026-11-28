@@ -2,6 +2,7 @@ package com.ludorooms.client.ui;
 
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
+import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
 import javax.swing.Timer;
@@ -43,6 +44,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private String roomCode = "";
     private String hostName = "";
     private int capacity = 4;
+    private boolean startPending = false; // START_GAME sent, waiting for GAME_STARTED or ERR
     private final Set<String> speakingUsers = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     public WaitingRoomPanel(MainFrame mainFrame) {
@@ -259,6 +261,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         this.roomCode = roomCode;
         this.hostName = hostName;
         this.capacity = capacity;
+        this.startPending = false;
 
         codeLabel.setText(roomCode != null ? roomCode : "------");
         memberListModel.clear();
@@ -284,8 +287,11 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         // only the host sees Start Game, and it needs 2+ people
         startGameButton.setVisible(isHost);
+        startGameButton.setText(startPending ? "Starting..." : "🎮  Start Game");
         if (isHost) {
-            if (count >= 2) {
+            if (startPending) {
+                startGameButton.setEnabled(false);
+            } else if (count >= 2) {
                 startGameButton.setEnabled(true);
                 startGameButton.setToolTipText("Start the match with the current room members.");
             } else {
@@ -390,6 +396,11 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
     private void handleStartGame() {
+        if (startPending) {
+            return;
+        }
+        startPending = true;
+        updateRoomState();
         mainFrame.send(Protocol.CMD_START_GAME);
     }
 
@@ -466,12 +477,22 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
     @Override
+    public void onGameStarted(Map<String, PlayerColor> playerColors) {
+        startPending = false;
+        updateRoomState();
+    }
+
+    @Override
     public void onSystemMessage(String message) {
         appendSystemMessage(message);
     }
 
     @Override
     public void onError(String errorMessage) {
+        if (startPending) {
+            startPending = false;
+            updateRoomState();
+        }
         if (MainFrame.CARD_WAITING.equals(mainFrame.getCurrentCard())) {
             chatArea.append("[Error] " + errorMessage + "
 ");

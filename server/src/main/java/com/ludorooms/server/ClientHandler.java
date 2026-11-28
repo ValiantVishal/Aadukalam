@@ -375,6 +375,14 @@ public class ClientHandler implements Runnable {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
             return;
         }
+        GameRoom previous = currentRoom.getActiveGame();
+        if (previous != null && !previous.isGameOver()) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "A game is already in progress.");
+            return;
+        }
+        if (previous != null) {
+            previous.stop(); // shuts down the finished game's timer thread
+        }
         GameRoom game = new GameRoom(currentRoom);
         currentRoom.setActiveGame(game);
         game.startMatch();
