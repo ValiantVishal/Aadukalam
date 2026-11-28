@@ -33,6 +33,14 @@ public class GameBoardPanel extends JPanel {
         public float targetX;
         public float targetY;
 
+        // walking along the track: one waypoint per cell, with a small hop between cells
+        final Deque<Point2D.Float> waypoints = new ArrayDeque<>();
+        float segFromX;
+        float segFromY;
+        float segT = 0; // 0..1 through the current hop
+        // a captured pawn waits until the capturing pawn has landed, then slides home
+        boolean waitForOthers = false;
+
         public PawnState(String id, PlayerColor color, int pawnIndex, int steps) {
             this.id = id;
             this.color = color;
@@ -45,6 +53,8 @@ public class GameBoardPanel extends JPanel {
             this.targetY = pt.y;
         }
     }
+
+    private static final float HOP_SPEED = 0.2f; // fraction of a cell per 16 ms frame
 
     private final Map<String, PawnState> pawns = new ConcurrentHashMap<>();
     private final Set<String> validPawnIds = Collections.synchronizedSet(new HashSet<>());
@@ -100,8 +110,21 @@ public class GameBoardPanel extends JPanel {
         animTimer = new Timer(16, e -> {
             boolean stillMoving = false;
             float stepSpeed = 0.25f; // ease 25% of the way each frame
+            boolean anyWalking = pawns.values().stream().anyMatch(p -> !p.waypoints.isEmpty());
 
             for (PawnState p : pawns.values()) {
+                if (!p.waypoints.isEmpty()) {
+                    walkStep(p);
+                    stillMoving = true;
+                    continue;
+                }
+                if (p.waitForOthers) {
+                    if (anyWalking) {
+                        stillMoving = true;
+                        continue;
+                    }
+                    p.waitForOthers = false;
+                }
                 float dx = p.targetX - p.animX;
                 float dy = p.targetY - p.animY;
                 if (Math.abs(dx) > 0.01f || Math.abs(dy) > 0.01f) {
@@ -121,6 +144,25 @@ public class GameBoardPanel extends JPanel {
                 repaint();
             }
         });
+    }
+
+    // one hop toward the next cell; about 85 ms per cell
+    private static void walkStep(PawnState p) {
+        if (p.segT == 0) {
+            p.segFromX = p.animX;
+            p.segFromY = p.animY;
+        }
+        Point2D.Float next = p.waypoints.peekFirst();
+        p.segT = Math.min(1f, p.segT + HOP_SPEED);
+        float t = (float) (0.5 - Math.cos(p.segT * Math.PI) / 2); // ease in and out
+        p.animX = p.segFromX + (next.x - p.segFromX) * t;
+        p.animY = p.segFromY + (next.y - p.segFromY) * t;
+        if (p.segT >= 1f) {
+            p.animX = next.x;
+            p.animY = next.y;
+            p.waypoints.pollFirst();
+            p.segT = 0;
+        }
     }
 
     public void setOnPawnClickListener(Consumer<String> listener) {
@@ -172,10 +214,21 @@ public class GameBoardPanel extends JPanel {
     public void updatePawnPosition(String pawnId, int newSteps) {
         PawnState p = pawns.get(pawnId);
         if (p != null) {
+            int oldSteps = p.steps;
             p.steps = newSteps;
             Point2D.Float target = BoardGeometry.getCoordinates(p.color, p.pawnIndex, newSteps);
             p.targetX = target.x;
             p.targetY = target.y;
+
+            // forward moves walk cell by cell (leaving the yard is one hop); anything else slides
+            p.waypoints.clear();
+            p.segT = 0;
+            if (newSteps > oldSteps) {
+                int from = oldSteps == 0 ? newSteps : oldSteps + 1;
+                for (int step = from; step <= newSteps; step++) {
+                    p.waypoints.addLast(BoardGeometry.getCoordinates(p.color, p.pawnIndex, step));
+                }
+            }
 
             if (!animTimer.isRunning()) {
                 animTimer.start();
@@ -189,6 +242,9 @@ public class GameBoardPanel extends JPanel {
         PawnState p = pawns.get(pawnId);
         if (p != null) {
             p.steps = steps;
+            p.waypoints.clear();
+            p.segT = 0;
+            p.waitForOthers = false;
             Point2D.Float pt = BoardGeometry.getCoordinates(p.color, p.pawnIndex, steps);
             p.animX = p.targetX = pt.x;
             p.animY = p.targetY = pt.y;
@@ -205,6 +261,10 @@ public class GameBoardPanel extends JPanel {
     }
 
     public void capturePawn(String capturedPawnId) {
+        PawnState p = pawns.get(capturedPawnId);
+        if (p != null) {
+            p.waitForOthers = true; // let the capturing pawn land first
+        }
         updatePawnPosition(capturedPawnId, 0);
     }
 
@@ -278,7 +338,11 @@ public class GameBoardPanel extends JPanel {
                 float px = boardOriginX + p.animX * cellSize + cellSize / 2f;
                 float py = boardOriginY + p.animY * cellSize + cellSize / 2f;
 
-                if (count > 1 && p.steps > 0) {
+                if (!p.waypoints.isEmpty()) {
+                    py -= (float) (Math.sin(p.segT * Math.PI) * cellSize * 0.2f);
+                }
+
+                if (count > 1 && p.steps > 0 && p.waypoints.isEmpty()) {
                     double angle = (2 * Math.PI / count) * i;
                     float offsetR = cellSize * 0.22f;
                     px += (float) (Math.cos(angle) * offsetR);
