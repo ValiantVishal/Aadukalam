@@ -10,7 +10,10 @@ import javax.swing.plaf.FontUIResource;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 
@@ -116,6 +119,22 @@ public final class UiTheme {
 
     public static Color darken(Color c, double amount) {
         return mix(c, Color.BLACK, amount);
+    }
+
+    // smooth edges for painted shapes
+    public static void antialias(Graphics2D g2) {
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    }
+
+    // for components that also paint their own text
+    public static void antialiasWithText(Graphics2D g2) {
+        antialias(g2);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+    }
+
+    // baseline that centres one line of text on centerY
+    public static float centeredBaseline(FontMetrics fm, float centerY) {
+        return centerY + (fm.getAscent() - fm.getDescent()) / 2f;
     }
 
     public static Color withAlpha(Color c, int alpha) {

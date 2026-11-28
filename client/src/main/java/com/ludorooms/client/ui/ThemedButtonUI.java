@@ -133,7 +133,7 @@ public class ThemedButtonUI extends BasicButtonUI {
         }
 
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        UiTheme.antialias(g2);
         RoundRectangle2D.Float shape = new RoundRectangle2D.Float(0.5f, 0.5f, b.getWidth() - 1f, b.getHeight() - 1f, ARC, ARC);
         if (fill != null && (enabled || isFilled(variant))) {
             g2.setColor(fill);

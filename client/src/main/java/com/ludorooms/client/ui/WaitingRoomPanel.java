@@ -639,8 +639,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         @Override
         public void paintIcon(Component c, Graphics g, int x, int y) {
             Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            UiTheme.antialiasWithText(g2);
             if (speaking) {
                 g2.setColor(UiTheme.SUCCESS);
                 g2.setStroke(new BasicStroke(2.5f));
@@ -657,7 +656,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             g2.setFont(UiTheme.FONT_SMALL_BOLD);
             g2.setColor(UiTheme.TEXT_ON_PLAYER); // dark text: white fails on yellow
             FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(initial, x + (SIZE - fm.stringWidth(initial)) / 2f, y + (SIZE + fm.getAscent() - fm.getDescent()) / 2f);
+            g2.drawString(initial, x + (SIZE - fm.stringWidth(initial)) / 2f, UiTheme.centeredBaseline(fm, y + SIZE / 2f));
             g2.dispose();
         }
 

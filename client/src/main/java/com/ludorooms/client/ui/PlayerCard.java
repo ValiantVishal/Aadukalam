@@ -189,8 +189,7 @@ public class PlayerCard extends JComponent {
             return;
         }
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        UiTheme.antialiasWithText(g2);
 
         Color playerColor = UiTheme.colorOf(color);
         float x = GLOW;
@@ -233,7 +232,7 @@ public class PlayerCard extends JComponent {
         float nameX = cx + 20;
         float nameMax = cw - 20 - (speaking ? 14 : 0);
         g2.setColor(left ? UiTheme.TEXT_DISABLED : UiTheme.TEXT_PRIMARY);
-        g2.drawString(fit(nickname, fm, nameMax), nameX, rowY + 9 + (fm.getAscent() - fm.getDescent()) / 2f);
+        g2.drawString(fit(nickname, fm, nameMax), nameX, UiTheme.centeredBaseline(fm, rowY + 9));
         if (speaking) {
             g2.setColor(UiTheme.SUCCESS);
             g2.fillOval((int) (cx + cw - 9), (int) (rowY + 5), 9, 9);
@@ -273,7 +272,7 @@ public class PlayerCard extends JComponent {
             g2.setColor(UiTheme.GOLD);
             g2.fill(new RoundRectangle2D.Float(bx, rowY - 3, badgeW, 18, 18, 18));
             g2.setColor(UiTheme.TEXT_ON_PLAYER);
-            g2.drawString(placeText, bx + 7, rowY + 6 + (fm.getAscent() - fm.getDescent()) / 2f);
+            g2.drawString(placeText, bx + 7, UiTheme.centeredBaseline(fm, rowY + 6));
         } else {
             g2.setFont(UiTheme.FONT_SMALL);
             fm = g2.getFontMetrics();

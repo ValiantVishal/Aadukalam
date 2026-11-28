@@ -141,7 +141,7 @@ final class BoardToasts {
             g2.fillOval((int) cursor + 10, (int) y + HEIGHT / 2 - 4, 8, 8);
 
             g2.setColor(UiTheme.TEXT_PRIMARY);
-            g2.drawString(t.text, cursor + 22, y + (HEIGHT + fm.getAscent() - fm.getDescent()) / 2f);
+            g2.drawString(t.text, cursor + 22, UiTheme.centeredBaseline(fm, y + HEIGHT / 2f));
             g2.setComposite(old);
             cursor += width + GAP;
         }

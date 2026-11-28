@@ -21,7 +21,7 @@ public class ThemedScrollBarUI extends BasicScrollBarUI {
             return;
         }
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        UiTheme.antialias(g2);
         g2.setColor(isThumbRollover() ? UiTheme.TEXT_DISABLED : UiTheme.BORDER_STRONG);
         g2.fill(new RoundRectangle2D.Float(r.x + 1, r.y + 1, r.width - 2, r.height - 2, 6, 6));
         g2.dispose();

@@ -218,7 +218,7 @@ public class DiceView extends JComponent {
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        UiTheme.antialias(g2);
         // the die scales with the space it's given (BoardArea shrinks it when the column is tight)
         int die = Math.max(20, Math.min(getWidth(), getHeight()) - 16);
         float x = (getWidth() - die) / 2f;
@@ -255,7 +255,7 @@ public class DiceView extends JComponent {
             g2.setFont(UiTheme.FONT_TITLE.deriveFont(die * 0.58f));
             FontMetrics fm = g2.getFontMetrics();
             g2.setColor(UiTheme.DIE_PIP);
-            g2.drawString("?", x + (die - fm.stringWidth("?")) / 2f, y + (die + fm.getAscent() - fm.getDescent()) / 2f);
+            g2.drawString("?", x + (die - fm.stringWidth("?")) / 2f, UiTheme.centeredBaseline(fm, y + die / 2f));
         }
         g2.dispose();
     }

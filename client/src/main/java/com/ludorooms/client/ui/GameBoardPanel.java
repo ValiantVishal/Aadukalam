@@ -403,8 +403,7 @@ public class GameBoardPanel extends JPanel {
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        UiTheme.antialiasWithText(g2);
         g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
         Rectangle frame = frameBounds(getWidth(), getHeight());
@@ -660,10 +659,8 @@ public class GameBoardPanel extends JPanel {
 
     private void drawCenteredString(Graphics2D g2, String text, float cx, float cy, Color color) {
         FontMetrics fm = g2.getFontMetrics();
-        int textWidth = fm.stringWidth(text);
-        int textHeight = fm.getAscent() - fm.getDescent();
         g2.setColor(color);
-        g2.drawString(text, cx - textWidth / 2f, cy + textHeight / 2f);
+        g2.drawString(text, cx - fm.stringWidth(text) / 2f, UiTheme.centeredBaseline(fm, cy));
     }
 
 }
