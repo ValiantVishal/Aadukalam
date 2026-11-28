@@ -7,18 +7,28 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.PrintWriter;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * One per TCP connection, runs on its own virtual thread.
+ * One per TCP connection. Reads commands on its own virtual thread; writes on a second one.
+ *
+ * sendMessage only puts the line on this client's queue, so it never blocks and never takes
+ * this handler's lock. That matters because rooms and games send while holding their own
+ * locks: a blocking send there used to deadlock two clients leaving at the same time.
+ * One queue per client keeps each client's messages in the order they were sent.
  */
 public class ClientHandler implements Runnable {
 
@@ -26,15 +36,26 @@ public class ClientHandler implements Runnable {
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    // a client that falls this far behind is dropped instead of holding up the room
+    static final int OUTBOX_CAPACITY = 1024;
+    // on a normal disconnect, how long the writer gets to send what's still queued
+    private static final long DRAIN_TIMEOUT_MS = 2000;
+    // compared by identity: tells the writer to flush and stop
+    private static final String END_OF_OUTPUT = new String("END_OF_OUTPUT");
+
     private final Socket socket;
     private final ChatServer server;
     private final RoomManager roomManager;
     private final Map<String, ClientHandler> nicknameMap;
     private final RateLimiter rateLimiter = new RateLimiter(5, 10); // 5 msgs per 10s
 
+    private final BlockingQueue<String> outbox = new LinkedBlockingQueue<>(OUTBOX_CAPACITY);
+    private final AtomicBoolean outputClosed = new AtomicBoolean(false);
+    private volatile Thread readerThread;
+    private volatile Thread writerThread;
+
     private BufferedReader reader;
-    private PrintWriter writer;
-    
+
     private volatile String nickname;
     private volatile Room currentRoom;
     private volatile int voiceToken = 0; // 0 means not registered for voice
@@ -66,9 +87,11 @@ public class ClientHandler implements Runnable {
 
     @Override
     public void run() {
+        readerThread = Thread.currentThread();
         try {
             reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-            writer = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
+            Writer out = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
+            writerThread = Thread.ofVirtual().name("client-out-", 1).start(() -> writeLoop(out));
 
             logger.info("Client connected from {}", socket.getRemoteSocketAddress());
 
@@ -85,7 +108,62 @@ public class ClientHandler implements Runnable {
             logger.debug("Client socket exception for {}: {}", nickname != null ? nickname : socket.getRemoteSocketAddress(), e.getMessage());
         } finally {
             disconnect();
+            finishOutput();
         }
+    }
+
+    // writer thread: send queued lines, flush whenever the queue runs dry
+    private void writeLoop(Writer out) {
+        try {
+            while (true) {
+                String message = outbox.take();
+                if (message == END_OF_OUTPUT) {
+                    break;
+                }
+                out.write(message);
+                out.write('\n');
+                if (outbox.isEmpty()) {
+                    out.flush();
+                }
+            }
+            out.flush();
+        } catch (IOException e) {
+            logger.debug("Write failed for {}: {}", describe(), e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            outputClosed.set(true);
+            closeSocket(); // also ends the reader if the write side died first
+        }
+    }
+
+    // reader thread, after disconnect: let the writer send what's queued (e.g. "OK|Left room"), then close
+    private void finishOutput() {
+        if (!outputClosed.get() && !outbox.offer(END_OF_OUTPUT)) {
+            closeSocket(); // queue full: the client isn't reading anyway
+        }
+        outputClosed.set(true);
+        Thread writer = writerThread;
+        if (writer != null) {
+            try {
+                writer.join(DRAIN_TIMEOUT_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        closeSocket();
+    }
+
+    private void closeSocket() {
+        try {
+            socket.close();
+        } catch (IOException e) {
+            logger.debug("Error closing socket for {}: {}", describe(), e.getMessage());
+        }
+    }
+
+    private String describe() {
+        return nickname != null ? nickname : String.valueOf(socket.getRemoteSocketAddress());
     }
 
     // Lines look like COMMAND|arg1|arg2
@@ -427,9 +505,16 @@ public class ClientHandler implements Runnable {
         game.handleMove(this, parts[1].trim());
     }
 
-    public synchronized void sendMessage(String message) {
-        if (writer != null && !socket.isClosed()) {
-            writer.println(message);
+    // Never blocks and takes no lock, so it's safe to call while holding a Room or GameRoom lock.
+    public void sendMessage(String message) {
+        if (outputClosed.get()) {
+            return;
+        }
+        if (!outbox.offer(message)) {
+            if (outputClosed.compareAndSet(false, true)) {
+                logger.warn("Dropping {}: {} messages waiting, client is not reading", describe(), OUTBOX_CAPACITY);
+                closeSocket();
+            }
         }
     }
 
@@ -448,12 +533,10 @@ public class ClientHandler implements Runnable {
             logger.info("Unregistered nickname: {}", nickname);
         }
 
-        try {
-            if (socket != null && !socket.isClosed()) {
-                socket.close();
-            }
-        } catch (IOException e) {
-            logger.debug("Error closing socket for {}: {}", nickname, e.getMessage());
+        // called by the sweeper or on shutdown: close now so the reader thread wakes up;
+        // the reader thread itself closes after the queue drains (finishOutput)
+        if (Thread.currentThread() != readerThread) {
+            closeSocket();
         }
     }
 }

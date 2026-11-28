@@ -130,10 +130,8 @@ class IntegrationTest {
             out2.println("NICK|bob");
             in2.readLine(); // OK
             out2.println("JOIN|" + code);
+            // start as soon as alice sees bob, while bob's join may still be sending
             readUntil(in1, Protocol.CMD_MEMBER_JOINED);
-            // bob's join must finish before alice starts, or the two handlers can deadlock
-            // (lock-ordering bug, PROJECT_CONTEXT.md section 7)
-            readUntil(in2, Protocol.CMD_ROOM_JOINED);
 
             out1.println(Protocol.CMD_START_GAME);
             readUntil(in1, Protocol.CMD_TURN_CHANGED);
@@ -141,11 +139,7 @@ class IntegrationTest {
             out1.println(Protocol.CMD_START_GAME);
             String err = readUntil(in1, Protocol.CMD_ERR);
             assertTrue(err.contains("already in progress"));
-
-            // Let bob leave first. Closing both sockets at once mid-game can hit the
-            // server's lock-ordering deadlock (PROJECT_CONTEXT.md section 7).
-            out2.println(Protocol.CMD_LEAVE);
-            readUntil(in1, Protocol.CMD_GAME_OVER);
+            // both sockets close together at the end of the try block, mid-game
         }
     }
 
@@ -174,9 +168,6 @@ class IntegrationTest {
             in2.readLine(); // OK
             out2.println("JOIN|" + code);
             readUntil(in1, Protocol.CMD_MEMBER_JOINED);
-            // bob's join must finish before alice starts, or the two handlers can deadlock
-            // (lock-ordering bug, PROJECT_CONTEXT.md section 7)
-            readUntil(in2, Protocol.CMD_ROOM_JOINED);
 
             out1.println(Protocol.CMD_START_GAME);
             readUntil(in1, Protocol.CMD_TURN_CHANGED);
@@ -190,12 +181,7 @@ class IntegrationTest {
             assertEquals(7, parts.length); // ...|lastRoll|places
             assertEquals("alice:RED,bob:YELLOW", parts[1]);
             assertEquals("alice", parts[3]);
-
-            // leave one at a time (see the deadlock note in the start-game test)
-            out3.println(Protocol.CMD_LEAVE);
-            readUntil(in1, Protocol.CMD_MEMBER_LEFT);
-            out2.println(Protocol.CMD_LEAVE);
-            readUntil(in1, Protocol.CMD_GAME_OVER);
+            // all three sockets close together at the end of the try block
         }
     }
 
