@@ -8,6 +8,7 @@ import javax.swing.*;
 import javax.swing.Timer;
 import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
+import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
@@ -252,6 +253,17 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             }
         });
         chatInputField.setToolTipText("Enter to send, Esc to leave the chat box (then hold Space to talk)");
+
+        // Enter (when not already typing) jumps into the chat box
+        getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "focusChat");
+        getActionMap().put("focusChat", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (!(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent)) {
+                    chatInputField.requestFocusInWindow();
+                }
+            }
+        });
     }
 
     public void onEntered(String roomCode, String hostName, int capacity, List<String> members) {
@@ -273,8 +285,8 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
         toastStrip.clear();
-        // ready to type straight away
-        SwingUtilities.invokeLater(chatInputField::requestFocusInWindow);
+        // focus the member list, not the chat box, so hold-Space push-to-talk works straight away
+        SwingUtilities.invokeLater(memberList::requestFocusInWindow);
     }
 
     // back from a finished match: keep the chat and member list (we kept listening during the game)
@@ -283,6 +295,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         updateRoomState();
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
+        SwingUtilities.invokeLater(memberList::requestFocusInWindow);
         if (mainFrame.isCurrentUserHost()) {
             toastStrip.show("Match finished. Press Start Game for a rematch", UiTheme.PRIMARY);
         } else {

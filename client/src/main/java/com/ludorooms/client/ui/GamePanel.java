@@ -16,6 +16,8 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -179,7 +181,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         });
         add(mainContent, BorderLayout.CENTER);
 
-        JLabel shortcutsLabel = UiTheme.label("Hold Space: talk     R: roll     1-4: move pawn     M: mute selected player     Esc: leave chat box",
+        JLabel shortcutsLabel = UiTheme.label("Hold Space: talk     R: roll     1-4: move pawn     M: mute selected player     Enter: chat     Esc: leave chat",
                 UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
         shortcutsLabel.setHorizontalAlignment(SwingConstants.CENTER);
         add(shortcutsLabel, BorderLayout.SOUTH);
@@ -215,6 +217,21 @@ public class GamePanel extends JPanel implements UiEventListener {
         chatInputField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "leaveChat");
         chatInputField.getActionMap().put("leaveChat", shortcut(gameBoardPanel::requestFocusInWindow));
         gameBoardPanel.setFocusable(true);
+        // clicking the board takes focus out of the chat box
+        gameBoardPanel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                gameBoardPanel.requestFocusInWindow();
+            }
+        });
+
+        // Enter (when not already typing) jumps into the chat box
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "focusChat");
+        actionMap.put("focusChat", shortcut(() -> {
+            if (!isTyping()) {
+                chatInputField.requestFocusInWindow();
+            }
+        }));
     }
 
     private static Action shortcut(Runnable runnable) {
@@ -290,6 +307,8 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
+        // focus the board, not the chat box, so hold-Space push-to-talk works straight away
+        SwingUtilities.invokeLater(gameBoardPanel::requestFocusInWindow);
     }
 
     public boolean isMatchActive() {
