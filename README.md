@@ -156,9 +156,6 @@ example `CHAT|alice|12:00:00|hi`. All the commands are in `shared/.../Protocol.j
   first 4 get to play.
 - The microphone stays open while you're in a room, even with push-to-talk off.
   Audio is only sent while it's on.
-- Voice tokens are visible to everyone in the room. Someone in your room could
-  use yours to hijack your voice stream. That's fine with friends, but it's the
-  first thing I'd fix.
 - Voice is 8 kHz mono, so it sounds like a phone call.
 
 ## License

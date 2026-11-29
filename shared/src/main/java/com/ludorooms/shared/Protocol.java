@@ -1,7 +1,5 @@
 package com.ludorooms.shared;
 
-import java.nio.charset.StandardCharsets;
-
 /**
  * Wire protocol constants. Every TCP message is one UTF-8 line ending in '\n',
  * fields separated by '|', e.g. CHAT|alice|12:00:00|hi
@@ -54,7 +52,9 @@ public final class Protocol {
     public static final String CMD_HOST_CHANGED = "HOST_CHANGED";
     public static final String CMD_KICKED = "KICKED";
     public static final String CMD_SYSTEM = "SYSTEM";
+    // VOICE_READY|secretToken|udpPort: only to the client that registered; it puts the token on its UDP packets
     public static final String CMD_VOICE_READY = "VOICE_READY";
+    // VOICE_USERS|speakerId:nick,...: public ids; the relay puts the sender's speakerId on forwarded packets
     public static final String CMD_VOICE_USERS = "VOICE_USERS";
     public static final String CMD_MEMBERS = "MEMBERS";
     public static final String CMD_PONG = "PONG";
@@ -89,13 +89,5 @@ public final class Protocol {
             sanitized = sanitized.substring(0, MAX_CHAT_LENGTH);
         }
         return sanitized;
-    }
-
-    // Limit is in UTF-8 bytes, not chars.
-    public static boolean isValidLineLength(String line) {
-        if (line == null) {
-            return false;
-        }
-        return line.getBytes(StandardCharsets.UTF_8).length <= MAX_LINE_BYTES;
     }
 }

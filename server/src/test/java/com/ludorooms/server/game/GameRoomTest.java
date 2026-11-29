@@ -36,7 +36,7 @@ public class GameRoomTest {
                 return "alice";
             }
             @Override
-            public synchronized void sendMessage(String msg) {
+            public void sendMessage(String msg) {
                 sentToAlice.add(msg);
             }
         };
@@ -47,7 +47,7 @@ public class GameRoomTest {
                 return "bob";
             }
             @Override
-            public synchronized void sendMessage(String msg) {
+            public void sendMessage(String msg) {
                 sentToBob.add(msg);
             }
         };
@@ -123,36 +123,21 @@ public class GameRoomTest {
     }
 
     @Test
-    public void testTimeoutThirdSixAnnouncesForfeit() throws InterruptedException {
-        // a fresh game with a 1 second turn timer
-        System.setProperty("game.turn.timeout.seconds", "1");
-        GameRoom fastGame;
-        try {
-            fastGame = new GameRoom(room);
-        } finally {
-            System.clearProperty("game.turn.timeout.seconds");
-        }
-        gameRoom.stop();
-        gameRoom = fastGame; // tearDown stops it
-        room.setActiveGame(fastGame);
-
-        fastGame.getDice().setFixedRoll(6);
-        fastGame.startMatch();
-        // two 6s by hand (each 6 gives an extra turn), then let the timer roll the third
-        fastGame.handleRoll(aliceHandler);
-        fastGame.handleMove(aliceHandler, "RED-0");
-        fastGame.handleRoll(aliceHandler);
-        fastGame.handleMove(aliceHandler, "RED-0");
+    public void testTimeoutThirdSixAnnouncesForfeit() {
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.startMatch();
+        // two 6s by hand (each 6 gives an extra turn), then the timer rolls the third
+        gameRoom.handleRoll(aliceHandler);
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        gameRoom.handleRoll(aliceHandler);
+        gameRoom.handleMove(aliceHandler, "RED-0");
         sentToAlice.clear();
 
-        long deadline = System.currentTimeMillis() + 3000;
-        while (System.currentTimeMillis() < deadline
-                && sentToAlice.stream().noneMatch(m -> m.contains("Three consecutive 6s"))) {
-            Thread.sleep(50);
-        }
+        // what the turn timer runs when it fires (called directly: no waiting for the clock)
+        gameRoom.onTurnTimer(gameRoom.getTurnSerial());
 
         assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_SYSTEM) && m.contains("Three consecutive 6s")));
-        assertEquals("bob", fastGame.getCurrentPlayer().getNickname());
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
     }
 
     @Test

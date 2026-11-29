@@ -1,18 +1,23 @@
 package com.ludorooms.server;
 
 import com.ludorooms.server.game.Dice;
+import com.ludorooms.server.game.GameTimers;
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Server entry point. Accepts TCP clients (one virtual thread each), runs the
@@ -20,21 +25,47 @@ import java.util.concurrent.TimeUnit;
  */
 public class ChatServer {
 
+    // instead of synchronized: on Java 21 a virtual thread blocked on a monitor pins its
+    // carrier thread, a ReentrantLock doesn't
+    private final ReentrantLock lock = new ReentrantLock();
+
     private static final Logger logger = LoggerFactory.getLogger(ChatServer.class);
 
     private final int tcpPort;
-    private final int udpPort;
     private final RoomManager roomManager;
     private final Map<String, ClientHandler> nicknameMap;
     private final VoiceRelay voiceRelay;
     private final ScheduledExecutorService cleanupExecutor;
+    // one turn-timer thread for every game on this server
+    private final ScheduledExecutorService gameTimers = GameTimers.create("game-timers");
+    private final ServerLimits limits;
+    private final JoinAttemptLimiter joinLimiter;
+    // every open connection, with or without a nickname
+    private final Set<ClientHandler> connections = ConcurrentHashMap.newKeySet();
     private volatile boolean running = true;
-    private ServerSocket serverSocket;
+    private volatile ServerSocket serverSocket;
+
+    // how often the sweeper looks for silent clients and sockets that never sent NICK
+    public static final int DEFAULT_TCP_PORT = 5000;
+    public static final int DEFAULT_UDP_PORT = 5001;
+
+    private static final int SWEEP_INTERVAL_SECONDS = 1;
+    // a refused client gets this long, and this many bytes, to finish sending before we close
+    private static final int REFUSE_DRAIN_TIMEOUT_MS = 1000;
+    private static final int REFUSE_DRAIN_MAX_BYTES = 4096;
+    private static final int RELAY_BIND_TIMEOUT_SECONDS = 2;
+
+    private final CountDownLatch listening = new CountDownLatch(1);
 
     public ChatServer(int tcpPort, int udpPort) {
+        this(tcpPort, udpPort, ServerLimits.fromConfig());
+    }
+
+    public ChatServer(int tcpPort, int udpPort, ServerLimits limits) {
         this.tcpPort = tcpPort;
-        this.udpPort = udpPort;
-        this.roomManager = new RoomManager();
+        this.limits = limits;
+        this.joinLimiter = new JoinAttemptLimiter(limits.maxJoinFailures(), limits.joinFailureWindowSeconds());
+        this.roomManager = new RoomManager(gameTimers);
         this.nicknameMap = new ConcurrentHashMap<>();
         this.voiceRelay = new VoiceRelay(udpPort);
         this.cleanupExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -44,16 +75,21 @@ public class ChatServer {
         });
     }
 
-    public ChatServer(int tcpPort) {
-        this(tcpPort, ConfigLoader.getInt("server.udp.port", 5001));
-    }
-
     public RoomManager getRoomManager() {
         return roomManager;
     }
 
+    // keyed by lowercase nickname (ClientHandler.nicknameKey); values keep the chosen case
     public Map<String, ClientHandler> getNicknameMap() {
         return nicknameMap;
+    }
+
+    ServerLimits getLimits() {
+        return limits;
+    }
+
+    JoinAttemptLimiter getJoinLimiter() {
+        return joinLimiter;
     }
 
     public VoiceRelay getVoiceRelay() {
@@ -63,23 +99,31 @@ public class ChatServer {
     public void start() {
         try {
             serverSocket = new ServerSocket(tcpPort);
-            logger.info("Ludo Rooms Server successfully listening on TCP port {}", tcpPort);
+            logger.info("Ludo Rooms Server listening on TCP port {}", getTcpPort());
 
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
             voiceThread.start();
+            // know whether voice works before the first client can ask for it
+            if (!voiceRelay.awaitBound(RELAY_BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                logger.warn("Voice relay is still starting after {} s", RELAY_BIND_TIMEOUT_SECONDS);
+            }
+            listening.countDown();
 
-            printServerInfo();
-            warnIfDiceFixed();
+            printBanner();
 
-            // look for silent clients every 10s
-            cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients, 10, 10, TimeUnit.SECONDS);
-
-            Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "server-shutdown-hook"));
+            cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients,
+                    SWEEP_INTERVAL_SECONDS, SWEEP_INTERVAL_SECONDS, TimeUnit.SECONDS);
 
             while (running) {
                 try {
                     Socket socket = serverSocket.accept();
+                    String refusal = refusalFor(socket.getInetAddress());
+                    if (refusal != null) {
+                        refuse(socket, refusal);
+                        continue;
+                    }
                     ClientHandler handler = new ClientHandler(socket, this, roomManager, nicknameMap);
+                    connections.add(handler);
 
                     Thread.ofVirtual()
                           .name("client-vt-", 1)
@@ -89,35 +133,26 @@ public class ChatServer {
                     if (!running) {
                         break; // closed by stop()
                     }
-                    logger.error("Error accepting client connection: {}", e.getMessage());
+                    logger.warn("Error accepting a client connection", e);
                 }
             }
         } catch (IOException e) {
-            logger.error("Could not bind ServerSocket on port {}: {}", tcpPort, e.getMessage());
+            logger.error("Could not bind TCP port {}", tcpPort, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } finally {
             stop();
         }
     }
 
-    // a fixed die is a test setting; make it impossible to miss
-    private void warnIfDiceFixed() {
-        int fixed = Dice.configuredFixedValue();
-        if (fixed > 0) {
-            String text = "DEBUG: dice fixed to " + fixed + ", not for real games (game.dice.fixed.value)";
-            logger.warn(text);
-            System.out.println();
-            System.out.println("WARNING: " + text);
-            System.out.println();
-        }
-    }
-
-    private void printServerInfo() {
+    // The startup banner: the only System.out output of the server (everything else is logged).
+    private void printBanner() {
         System.out.println();
         System.out.println("==================================================");
         System.out.println("        Ludo Rooms Server Started!");
         System.out.println("==================================================");
-        System.out.println("  TCP Port (Chat & Rooms) : " + tcpPort);
-        System.out.println("  UDP Port (Live Voice)   : " + udpPort);
+        System.out.println("  TCP Port (Chat & Rooms) : " + getTcpPort());
+        System.out.println("  UDP Port (Live Voice)   : " + voiceRelay.getUdpPort());
         System.out.println();
         System.out.println("Connect from THIS computer:");
         System.out.println("  Server Host: 127.0.0.1 (or localhost)");
@@ -137,10 +172,19 @@ public class ChatServer {
         }
         System.out.println("==================================================");
         System.out.println();
+
+        // a fixed die is a test setting; make it impossible to miss
+        int fixed = Dice.configuredFixedValue();
+        if (fixed > 0) {
+            String text = "DEBUG: dice fixed to " + fixed + ", not for real games (game.dice.fixed.value)";
+            logger.warn(text);
+            System.out.println("WARNING: " + text);
+            System.out.println();
+        }
     }
 
     // LAN IPv4 addresses, printed at startup so people know what to type on the other machines.
-    public static Map<String, String> getLocalIpAddresses() {
+    private static Map<String, String> getLocalIpAddresses() {
         Map<String, String> ipToIface = new LinkedHashMap<>();
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
@@ -161,53 +205,153 @@ public class ChatServer {
                     }
                 }
             }
-        } catch (SocketException ignored) {
+        } catch (SocketException e) {
+            logger.debug("Could not list network interfaces: {}", e.getMessage()); // banner only
         }
         return ipToIface;
     }
 
-    // Clients ping every 10s, so 30s of silence means they're gone.
+    // only called from the accept thread, so the counts can't race with another accept
+    private String refusalFor(InetAddress address) {
+        long fromSameHost = connections.stream()
+                .filter(c -> address.equals(c.getRemoteAddress()))
+                .count();
+        return refusalReason(limits, connections.size(), fromSameHost, address);
+    }
+
+    // null when the connection may stay; loopback is exempt from the per-IP cap
+    static String refusalReason(ServerLimits limits, int open, long fromSameHost, InetAddress address) {
+        if (open >= limits.maxConnections()) {
+            return "Server is full, try again later.";
+        }
+        if (!address.isLoopbackAddress() && fromSameHost >= limits.maxConnectionsPerIp()) {
+            return "Too many connections from your address.";
+        }
+        return null;
+    }
+
+    // Off the accept thread. Reads what the client already sent (e.g. its NICK) before closing:
+    // closing with unread input makes the OS reset the connection, and the ERR would be lost.
+    private void refuse(Socket socket, String reason) {
+        logger.warn("Refused connection from {}: {}", socket.getRemoteSocketAddress(), reason);
+        Thread.ofVirtual().name("refuse-", 1).start(() -> {
+            try (socket) {
+                socket.setSoTimeout(REFUSE_DRAIN_TIMEOUT_MS);
+                socket.getOutputStream().write((Protocol.CMD_ERR + Protocol.SEPARATOR + reason + "\n")
+                        .getBytes(StandardCharsets.UTF_8));
+                socket.shutdownOutput();
+                InputStream in = socket.getInputStream();
+                byte[] sink = new byte[Protocol.MAX_LINE_BYTES];
+                int drained = 0;
+                int n;
+                while (drained < REFUSE_DRAIN_MAX_BYTES && (n = in.read(sink)) != -1) {
+                    drained += n;
+                }
+            } catch (IOException e) {
+                logger.debug("Refused socket {}: {}", socket.getRemoteSocketAddress(), e.getMessage());
+            }
+        });
+    }
+
+    // the bound port: differs from the configured one when that was 0 (tests)
+    public int getTcpPort() {
+        ServerSocket s = serverSocket;
+        return s != null ? s.getLocalPort() : tcpPort;
+    }
+
+    // true once the TCP socket is bound and accepting (start() runs on its own thread)
+    public boolean awaitListening(long timeout, TimeUnit unit) throws InterruptedException {
+        return listening.await(timeout, unit);
+    }
+
+    public int getConnectionCount() {
+        return connections.size();
+    }
+
+    // a handler's thread is done; frees its slot
+    void connectionClosed(ClientHandler handler) {
+        connections.remove(handler);
+    }
+
+    // Clients ping every 10s, so 30s of silence means they're gone. A socket that hasn't
+    // sent NICK within the NICK timeout is dropped too, or it could hold a slot forever.
+    // Runs on a ScheduledExecutorService: an exception escaping it would cancel every later
+    // sweep without a word, so each client is handled on its own and errors are logged.
     private void dropSilentClients() {
         long now = System.currentTimeMillis();
-        long timeoutMillis = Protocol.CONNECTION_TIMEOUT_SECONDS * 1000L;
+        sweep(connections, now);
+        try {
+            joinLimiter.prune(now);
+        } catch (RuntimeException e) {
+            logger.error("Pruning wrong-room-code counts failed", e);
+        }
+    }
 
-        for (ClientHandler handler : nicknameMap.values()) {
-            if (now - handler.getLastActiveTime() > timeoutMillis) {
-                logger.warn("Disconnecting client {} due to inactivity timeout (>30s silent)", handler.getNickname());
-                handler.disconnect();
+    void sweep(Iterable<ClientHandler> clients, long now) {
+        long silentMillis = Protocol.CONNECTION_TIMEOUT_SECONDS * 1000L;
+        long nickMillis = limits.nickTimeoutSeconds() * 1000L;
+
+        for (ClientHandler handler : clients) {
+            try {
+                if (handler.getNickname() == null) {
+                    if (now - handler.getConnectedAt() > nickMillis) {
+                        logger.info("Dropping {}: no NICK within {} s", handler.getRemoteAddress(), limits.nickTimeoutSeconds());
+                        handler.disconnect();
+                    }
+                } else if (now - handler.getLastActiveTime() > silentMillis) {
+                    logger.info("Disconnecting client {}: silent for more than {} s",
+                            handler.getNickname(), Protocol.CONNECTION_TIMEOUT_SECONDS);
+                    handler.disconnect();
+                }
+            } catch (RuntimeException e) {
+                logger.error("Sweep failed for a client, continuing with the rest", e);
             }
         }
     }
 
-    public synchronized void stop() {
-        if (!running) {
-            return;
-        }
-        running = false;
-        logger.info("Stopping Ludo Rooms Server...");
-
-        cleanupExecutor.shutdownNow();
-        voiceRelay.stop();
-
+    public void stop() {
+        lock.lock();
         try {
-            if (serverSocket != null && !serverSocket.isClosed()) {
-                serverSocket.close();
+            if (!running) {
+                return;
             }
-        } catch (IOException e) {
-            logger.debug("Error closing server socket: {}", e.getMessage());
-        }
+            running = false;
+            logger.info("Stopping Ludo Rooms Server...");
 
-        for (ClientHandler handler : nicknameMap.values()) {
-            handler.disconnect();
+            cleanupExecutor.shutdownNow();
+            roomManager.stopAllGames();
+            gameTimers.shutdownNow();
+            voiceRelay.stop();
+
+            try {
+                if (serverSocket != null && !serverSocket.isClosed()) {
+                    serverSocket.close();
+                }
+            } catch (IOException e) {
+                logger.debug("Error closing server socket: {}", e.getMessage());
+            }
+
+            // every connection, also those that never sent NICK
+            for (ClientHandler handler : connections) {
+                try {
+                    handler.disconnect();
+                } catch (RuntimeException e) {
+                    logger.error("Error closing a connection during shutdown", e);
+                }
+            }
+            nicknameMap.clear();
+            logger.info("Server stopped.");
+        } finally {
+            lock.unlock();
         }
-        nicknameMap.clear();
-        logger.info("Server stopped.");
     }
 
     public static void main(String[] args) {
-        int tcpPort = ConfigLoader.getInt("server.tcp.port", 5000);
-        int udpPort = ConfigLoader.getInt("server.udp.port", 5001);
+        int tcpPort = ConfigLoader.getInt("server.tcp.port", DEFAULT_TCP_PORT);
+        int udpPort = ConfigLoader.getInt("server.udp.port", DEFAULT_UDP_PORT);
         ChatServer server = new ChatServer(tcpPort, udpPort);
+        // here, not in start(): a server started many times (tests) would pile up hooks
+        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "server-shutdown-hook"));
         server.start();
     }
 }

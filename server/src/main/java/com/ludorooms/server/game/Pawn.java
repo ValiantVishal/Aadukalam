@@ -11,12 +11,10 @@ public class Pawn {
 
     private final String id;
     private final PlayerColor color;
-    private final int index;
     private int steps;
 
     public Pawn(PlayerColor color, int index) {
         this.color = color;
-        this.index = index;
         this.id = color.name() + "-" + index;
         this.steps = 0;
     }
@@ -27,10 +25,6 @@ public class Pawn {
 
     public PlayerColor getColor() {
         return color;
-    }
-
-    public int getIndex() {
-        return index;
     }
 
     public int getSteps() {
@@ -46,11 +40,7 @@ public class Pawn {
     }
 
     public boolean isOnTrack() {
-        return steps >= 1 && steps <= 51;
-    }
-
-    public boolean isInHomeColumn() {
-        return steps >= 52 && steps <= 57;
+        return steps >= 1 && steps <= BoardGeometry.LAST_TRACK_STEP;
     }
 
     public boolean isFinished() {

@@ -18,6 +18,9 @@ public final class BoardGeometry {
 
     public static final int TRACK_CELL_COUNT = 52;
     public static final int STEPS_TO_FINISH = 58;
+    // steps 1..LAST_TRACK_STEP are on the shared track; after that the pawn is in its home column
+    public static final int LAST_TRACK_STEP = TRACK_CELL_COUNT - 1;
+    public static final int PAWNS_PER_COLOR = 4;
     public static final int GRID_SIZE = 15;
 
     // Safe cell indices on the 52-cell track

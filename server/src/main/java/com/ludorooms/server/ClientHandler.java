@@ -6,46 +6,55 @@ import com.ludorooms.shared.RoomCodeUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.PrintWriter;
+import java.net.InetAddress;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * One per TCP connection, runs on its own virtual thread.
+ * One client session: nickname, room, voice registration and the commands it sends.
+ * Runs on its own virtual thread; the socket side (reading, the outbound queue and its
+ * writer thread) is in ClientConnection.
+ *
+ * Lock order is always this handler, then its room, then the room's game. sendMessage takes
+ * no lock, so rooms and games can send while holding theirs.
  */
 public class ClientHandler implements Runnable {
 
     private static final Logger logger = LoggerFactory.getLogger(ClientHandler.class);
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final Socket socket;
+    // instead of synchronized: on Java 21 a virtual thread blocked on a monitor pins its
+    // carrier thread, a ReentrantLock doesn't
+    private final ReentrantLock lock = new ReentrantLock();
+
+    private final ClientConnection connection;
     private final ChatServer server;
     private final RoomManager roomManager;
     private final Map<String, ClientHandler> nicknameMap;
-    private final RateLimiter rateLimiter = new RateLimiter(5, 10); // 5 msgs per 10s
+    private final ServerLimits limits;
+    private final RateLimiter chatLimiter;
 
-    private BufferedReader reader;
-    private PrintWriter writer;
-    
+    private volatile Thread readerThread;
     private volatile String nickname;
     private volatile Room currentRoom;
-    private volatile int voiceToken = 0; // 0 means not registered for voice
+    private volatile int voiceToken = 0; // secret, only sent to this client; 0 = not registered for voice
+    private volatile int speakerId = 0; // public id other members see in VOICE_USERS and on audio packets
     private volatile boolean running = true;
     private volatile long lastActiveTime = System.currentTimeMillis();
+    private final long connectedAt = System.currentTimeMillis();
 
     public ClientHandler(Socket socket, ChatServer server, RoomManager roomManager, Map<String, ClientHandler> nicknameMap) {
-        this.socket = socket;
+        this.connection = new ClientConnection(socket, this::describe);
         this.server = server;
         this.roomManager = roomManager;
         this.nicknameMap = nicknameMap;
+        this.limits = server != null ? server.getLimits() : ServerLimits.defaults();
+        this.chatLimiter = new RateLimiter(limits.chatMaxMessages(), limits.chatWindowSeconds());
     }
 
     public String getNickname() {
@@ -60,87 +69,156 @@ public class ClientHandler implements Runnable {
         return voiceToken;
     }
 
+    public int getSpeakerId() {
+        return speakerId;
+    }
+
+    // IP of the TCP connection; the voice relay only learns UDP addresses from this host
+    public InetAddress getRemoteAddress() {
+        return connection.remoteAddress();
+    }
+
     public long getLastActiveTime() {
         return lastActiveTime;
     }
 
+    public long getConnectedAt() {
+        return connectedAt;
+    }
+
+    // Rooms, games and kicks compare nicknames ignoring case, so uniqueness must too:
+    // otherwise "Alice" and "alice" could both join and act for each other.
+    static String nicknameKey(String nickname) {
+        return nickname.toLowerCase(Locale.ROOT);
+    }
+
     @Override
     public void run() {
+        readerThread = Thread.currentThread();
         try {
-            reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-            writer = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
+            connection.open();
+            logger.info("Client connected from {}", connection.remoteSocketAddress());
 
-            logger.info("Client connected from {}", socket.getRemoteSocketAddress());
-
-            String line;
-            while (running && (line = reader.readLine()) != null) {
-                lastActiveTime = System.currentTimeMillis();
-                if (!Protocol.isValidLineLength(line)) {
-                    sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Message too long (max 512 bytes).");
+            while (running) {
+                String line;
+                try {
+                    line = connection.readLine();
+                } catch (BoundedLineReader.LineTooLongException e) {
+                    lastActiveTime = System.currentTimeMillis();
+                    sendError("Message too long (max " + Protocol.MAX_LINE_BYTES + " bytes).");
                     continue;
                 }
+                if (line == null) {
+                    break;
+                }
+                lastActiveTime = System.currentTimeMillis();
                 processCommandLine(line.trim());
             }
         } catch (IOException e) {
-            logger.debug("Client socket exception for {}: {}", nickname != null ? nickname : socket.getRemoteSocketAddress(), e.getMessage());
+            logger.debug("Client socket exception for {}: {}", describe(), e.getMessage());
+        } catch (RuntimeException e) {
+            logger.error("Unexpected error for {}, closing the connection", describe(), e);
         } finally {
-            disconnect();
+            // each step runs even if the one before it throws: a skipped step leaks a nickname,
+            // an open socket or a connection slot
+            try {
+                disconnect();
+            } finally {
+                try {
+                    connection.finish();
+                } finally {
+                    if (server != null) {
+                        server.connectionClosed(this);
+                    }
+                    logger.info("Client {} disconnected", describe());
+                }
+            }
         }
     }
 
-    // Lines look like COMMAND|arg1|arg2
-    private void processCommandLine(String line) {
+    // Lines look like COMMAND|arg1|arg2. Package-private so tests can drive a handler without a socket.
+    void processCommandLine(String line) {
         if (line.isEmpty()) {
             return;
         }
 
         String[] parts = line.split(Protocol.SEPARATOR_REGEX, -1);
-        String command = parts[0].toUpperCase();
+        String command = parts[0].toUpperCase(Locale.ROOT);
 
         try {
             switch (command) {
-                case Protocol.CMD_NICK -> handleNick(parts);
-                case Protocol.CMD_CREATE -> handleCreate(parts);
-                case Protocol.CMD_JOIN -> handleJoin(parts);
-                case Protocol.CMD_LEAVE -> handleLeave();
+                // these change this client's nickname/room/voice state: run under its lock
+                case Protocol.CMD_NICK -> locked(() -> handleNick(parts));
+                case Protocol.CMD_CREATE -> locked(() -> handleCreate(parts));
+                case Protocol.CMD_JOIN -> locked(() -> handleJoin(parts));
+                case Protocol.CMD_LEAVE -> locked(this::handleLeave);
                 case Protocol.CMD_CHAT -> handleChat(parts);
                 case Protocol.CMD_KICK -> handleKick(parts);
-                case Protocol.CMD_VOICE_REGISTER -> handleVoiceRegister();
+                case Protocol.CMD_VOICE_REGISTER -> locked(this::handleVoiceRegister);
                 case Protocol.CMD_LIST -> handleList();
-                case Protocol.CMD_START_GAME -> handleStartGame();
+                case Protocol.CMD_START_GAME -> locked(this::handleStartGame);
                 case Protocol.CMD_ROLL_DICE -> handleRollDice();
                 case Protocol.CMD_MOVE_PAWN -> handleMovePawn(parts);
                 case Protocol.CMD_PING -> sendMessage(Protocol.CMD_PONG);
                 case Protocol.CMD_QUIT -> disconnect();
-                default -> sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Unknown command: " + command);
+                default -> sendError("Unknown command: " + command);
             }
-        } catch (Exception e) {
-            logger.error("Error processing command from {}: {}", nickname, line, e);
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Internal server error.");
+        } catch (RuntimeException e) {
+            logger.error("Error processing command from {}: {}", describe(), line, e);
+            sendError("Internal server error.");
         }
     }
 
-    private synchronized void handleNick(String[] parts) {
+    private void locked(Runnable command) {
+        lock.lock();
+        try {
+            command.run();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Never blocks and takes no lock, so it's safe to call while holding a Room or GameRoom lock.
+    public void sendMessage(String message) {
+        connection.send(message);
+    }
+
+    private void sendError(String text) {
+        sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + text);
+    }
+
+    private String describe() {
+        return nickname != null ? nickname : String.valueOf(connection.remoteSocketAddress());
+    }
+
+    // ---- nickname and rooms ----
+    // handleNick, handleCreate, handleJoin, handleLeave, handleVoiceRegister and handleStartGame
+    // run under this handler's lock (processCommandLine, or disconnect for handleLeave).
+
+    private void handleNick(String[] parts) {
         if (parts.length < 2) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Usage: NICK|<nickname>");
+            sendError("Usage: NICK|<nickname>");
+            return;
+        }
+        // rooms and games know players by nickname; renaming mid-room would break turns and kicks
+        if (currentRoom != null) {
+            sendError("You can't change your nickname while in a room.");
             return;
         }
 
         String targetNick = parts[1].trim();
-
         if (!RoomCodeUtil.isValidNickname(targetNick)) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Nicknames are 2-16 letters, digits, _ or -.");
+            sendError("Nicknames are " + Protocol.NICK_MIN_LENGTH + "-" + Protocol.NICK_MAX_LENGTH
+                    + " letters, digits, _ or -.");
             return;
         }
-
-        if (nicknameMap.putIfAbsent(targetNick, this) != null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Nickname '" + targetNick + "' is already taken.");
+        if (nicknameMap.putIfAbsent(nicknameKey(targetNick), this) != null) {
+            sendError("Nickname '" + targetNick + "' is already taken.");
             return;
         }
-
         // renaming, free up the old name
         if (nickname != null) {
-            nicknameMap.remove(nickname);
+            nicknameMap.remove(nicknameKey(nickname), this);
         }
 
         this.nickname = targetNick;
@@ -148,13 +226,13 @@ public class ClientHandler implements Runnable {
         sendMessage(Protocol.CMD_OK + Protocol.SEPARATOR + "Welcome " + nickname);
     }
 
-    private synchronized void handleCreate(String[] parts) {
+    private void handleCreate(String[] parts) {
         if (nickname == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Must set a nickname first.");
+            sendError("Must set a nickname first.");
             return;
         }
         if (currentRoom != null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are already in a room.");
+            sendError("You are already in a room.");
             return;
         }
 
@@ -163,297 +241,299 @@ public class ClientHandler implements Runnable {
             try {
                 maxCapacity = Integer.parseInt(parts[1].trim());
             } catch (NumberFormatException e) {
-                sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Invalid max members count.");
+                sendError("Invalid max members count.");
                 return;
             }
         }
 
-        Room room = roomManager.createRoom(this, maxCapacity);
-        room.addMember(this);
+        Room room = roomManager.createRoom(this, maxCapacity); // we're already its first member
         this.currentRoom = room;
 
         sendMessage(Protocol.CMD_ROOM_CREATED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getMaxMembers());
-        sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString() + Protocol.SEPARATOR + room.getMaxMembers());
+        sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode()
+                + Protocol.SEPARATOR + room.getHost().getNickname()
+                + Protocol.SEPARATOR + room.getMemberListString()
+                + Protocol.SEPARATOR + room.getMaxMembers());
     }
 
-    private synchronized void handleJoin(String[] parts) {
+    private void handleJoin(String[] parts) {
         if (nickname == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Must set a nickname first.");
+            sendError("Must set a nickname first.");
             return;
         }
         if (currentRoom != null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are already in a room.");
+            sendError("You are already in a room.");
             return;
         }
         if (parts.length < 2) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Usage: JOIN|<roomCode>");
+            sendError("Usage: JOIN|<roomCode>");
             return;
         }
 
-        String code = parts[1].trim().toUpperCase();
-        Room room = roomManager.getRoom(code);
+        // checked before the lookup, so while blocked even a right code gives nothing away
+        JoinAttemptLimiter limiter = server != null ? server.getJoinLimiter() : null;
+        InetAddress ip = getRemoteAddress();
+        long now = System.currentTimeMillis();
+        if (limiter != null && ip != null && !limiter.allowed(ip, now)) {
+            sendError("Too many wrong room codes, wait a moment and try again.");
+            return;
+        }
 
+        String code = parts[1].trim().toUpperCase(Locale.ROOT);
+        Room room = RoomCodeUtil.isValidRoomCode(code) ? roomManager.getRoom(code) : null;
         if (room == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Room code '" + code + "' does not exist.");
+            if (limiter != null && ip != null) {
+                limiter.recordFailure(ip, now);
+            }
+            sendError("Room code '" + code + "' does not exist.");
             return;
         }
-
         if (room.isFull()) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Room '" + code + "' is full.");
+            sendError("Room '" + code + "' is full.");
             return;
         }
-
-        if (!room.addMember(this)) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Failed to join room.");
+        // sends our ROOM_JOINED (and GAME_STATE mid-match) before any room message can reach us
+        if (!room.join(this)) {
+            sendError("Failed to join room.");
             return;
         }
 
         this.currentRoom = room;
-
         room.broadcast(Protocol.CMD_MEMBER_JOINED + Protocol.SEPARATOR + nickname, this);
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + nickname + " joined the room.", this);
-
-        sendMessage(Protocol.CMD_ROOM_JOINED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getHost().getNickname() + Protocol.SEPARATOR + room.getMemberListString() + Protocol.SEPARATOR + room.getMaxMembers());
-        GameRoom game = room.getActiveGame();
-        if (game != null && !game.isGameOver()) {
-            // joining mid-game: you watch until the next match
-            sendMessage(game.buildStateMessage());
-            String testDice = GameRoom.testDiceMessage();
-            if (testDice != null) {
-                sendMessage(testDice);
-            }
-        }
         logger.info("User {} joined room {}", nickname, room.getRoomCode());
     }
 
-    private synchronized void handleLeave() {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in any room.");
+    private void handleLeave() {
+        Room room = currentRoom;
+        if (room == null) {
+            sendError("You are not in any room.");
+            return;
+        }
+        this.currentRoom = null;
+        unregisterVoice();
+
+        ClientHandler newHost = room.removeMember(this);
+        logger.info("User {} left room {}", nickname, room.getRoomCode());
+        sendMessage(Protocol.CMD_OK + Protocol.SEPARATOR + "Left room " + room.getRoomCode());
+
+        if (room.isEmpty()) {
+            roomManager.removeRoom(room.getRoomCode());
+            return;
+        }
+        room.broadcast(Protocol.CMD_MEMBER_LEFT + Protocol.SEPARATOR + nickname);
+        room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + nickname + " left the room.");
+        if (newHost != null) {
+            room.broadcast(Protocol.CMD_HOST_CHANGED + Protocol.SEPARATOR + newHost.getNickname());
+            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Room host changed to " + newHost.getNickname());
+            logger.info("Host of room {} changed to {}", room.getRoomCode(), newHost.getNickname());
+        }
+        room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString());
+    }
+
+    // currentRoom read once: a kick on the host's thread can clear it between two reads
+    private Room roomOrError() {
+        Room room = currentRoom;
+        if (room == null) {
+            sendError("You are not in a room.");
+        }
+        return room;
+    }
+
+    private void handleChat(String[] parts) {
+        Room room = roomOrError();
+        if (room == null || parts.length < 2 || parts[1].isBlank()) {
+            return;
+        }
+        if (!chatLimiter.allowRequest()) {
+            sendError("Slow down, max " + limits.chatMaxMessages() + " messages per "
+                    + limits.chatWindowSeconds() + " seconds.");
+            return;
+        }
+        String text = Protocol.sanitizeText(parts[1]);
+        if (text.isEmpty()) {
+            return;
+        }
+        String timestamp = LocalTime.now().format(TIME_FORMATTER);
+        room.broadcast(Protocol.CMD_CHAT + Protocol.SEPARATOR + nickname + Protocol.SEPARATOR + timestamp + Protocol.SEPARATOR + text);
+    }
+
+    private void handleList() {
+        Room room = roomOrError();
+        if (room != null) {
+            sendMessage(Protocol.CMD_MEMBERS + Protocol.SEPARATOR + room.getMemberListString());
+        }
+    }
+
+    // Takes no lock of its own: the host must not hold its lock while the target's is taken
+    // (onKicked), or two handlers could wait on each other.
+    private void handleKick(String[] parts) {
+        Room room = roomOrError();
+        if (room == null) {
+            return;
+        }
+        if (!this.equals(room.getHost())) {
+            sendError("Only the host can kick people.");
+            return;
+        }
+        if (parts.length < 2 || parts[1].isBlank()) {
+            sendError("Usage: /kick <nickname>");
+            return;
+        }
+        String targetNick = parts[1].trim();
+        if (targetNick.equalsIgnoreCase(nickname)) {
+            sendError("You cannot kick yourself.");
             return;
         }
 
-        Room room = currentRoom;
-        this.currentRoom = null;
+        ClientHandler target = null;
+        for (ClientHandler member : room.getMembers()) {
+            if (member.getNickname() != null && member.getNickname().equalsIgnoreCase(targetNick)) {
+                target = member;
+                break;
+            }
+        }
+        // also false when the target left on its own a moment ago
+        if (target == null || !target.onKicked(room, nickname)) {
+            sendError("User '" + targetNick + "' is not in this room.");
+            return;
+        }
 
+        room.broadcast(Protocol.CMD_MEMBER_LEFT + Protocol.SEPARATOR + target.getNickname());
+        room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + target.getNickname() + " was kicked by host " + nickname);
+        room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString());
+        logger.info("User {} was kicked from room {} by host {}", targetNick, room.getRoomCode(), nickname);
+    }
+
+    // The host's thread calls this on the target. The target's fields change under the
+    // target's own lock, in the same order as its own leave (handler, then room), so a kick
+    // and a LEAVE at the same moment can't both act. False if it is no longer in that room.
+    boolean onKicked(Room room, String byHost) {
+        lock.lock();
+        try {
+            if (currentRoom != room) {
+                return false;
+            }
+            currentRoom = null;
+            unregisterVoice();
+            sendMessage(Protocol.CMD_KICKED + Protocol.SEPARATOR + "Kicked by room host " + byHost);
+            room.removeMember(this);
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // ---- voice ----
+
+    private void handleVoiceRegister() {
+        Room room = currentRoom;
+        if (room == null) {
+            sendError("Join a room first.");
+            return;
+        }
+        VoiceRelay relay = server != null ? server.getVoiceRelay() : null;
+        if (relay == null || !relay.isAvailable()) {
+            sendError("Voice is not available.");
+            return;
+        }
+
+        if (voiceToken == 0) {
+            VoiceRelay.Registration registration = relay.register(this); // unique token
+            voiceToken = registration.token();
+            speakerId = registration.speakerId();
+        } else {
+            speakerId = relay.registerClient(voiceToken, this);
+        }
+
+        // the token goes to this client only; the room sees the public speaker id
+        sendMessage(Protocol.CMD_VOICE_READY + Protocol.SEPARATOR + voiceToken + Protocol.SEPARATOR + relay.getUdpPort());
+        room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString());
+        logger.debug("Client {} registered voice (speaker {})", nickname, speakerId);
+    }
+
+    private void unregisterVoice() {
         if (voiceToken != 0) {
             if (server != null && server.getVoiceRelay() != null) {
                 server.getVoiceRelay().unregisterClient(voiceToken);
             }
             voiceToken = 0;
-        }
-
-        ClientHandler newHost = room.removeMember(this);
-        logger.info("User {} left room {}", nickname, room.getRoomCode());
-
-        sendMessage(Protocol.CMD_OK + Protocol.SEPARATOR + "Left room " + room.getRoomCode());
-
-        if (room.isEmpty()) {
-            roomManager.removeRoom(room.getRoomCode());
-        } else {
-            room.broadcast(Protocol.CMD_MEMBER_LEFT + Protocol.SEPARATOR + nickname, null);
-            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + nickname + " left the room.", null);
-
-            if (newHost != null) {
-                room.broadcast(Protocol.CMD_HOST_CHANGED + Protocol.SEPARATOR + newHost.getNickname(), null);
-                room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Room host changed to " + newHost.getNickname(), null);
-                logger.info("Host of room {} changed to {}", room.getRoomCode(), newHost.getNickname());
-            }
-
-            room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString(), null);
+            speakerId = 0;
         }
     }
 
-    private synchronized void handleVoiceRegister() {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Join a room first.");
+    // ---- game ----
+
+    private void handleStartGame() {
+        Room room = roomOrError();
+        if (room == null) {
             return;
         }
-
-        if (voiceToken == 0) {
-            // random 8 digit token
-            voiceToken = 10000000 + RANDOM.nextInt(89999999);
+        String error = room.startGame(this);
+        if (error != null) {
+            sendError(error);
         }
-
-        int udpPort = (server != null && server.getVoiceRelay() != null) ? server.getVoiceRelay().getUdpPort() : 5001;
-
-        if (server != null && server.getVoiceRelay() != null) {
-            server.getVoiceRelay().registerClient(voiceToken, this);
-        }
-
-        sendMessage(Protocol.CMD_VOICE_READY + Protocol.SEPARATOR + voiceToken + Protocol.SEPARATOR + udpPort);
-
-        // Broadcast updated VOICE_USERS map to room members
-        currentRoom.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + currentRoom.getVoiceUsersMapString(), null);
-        logger.info("Client {} registered voice token {}", nickname, voiceToken);
-    }
-
-    private void handleChat(String[] parts) {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
-        }
-        if (parts.length < 2 || parts[1].isBlank()) {
-            return;
-        }
-
-        if (!rateLimiter.allowRequest()) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Slow down, max 5 messages per 10 seconds.");
-            return;
-        }
-
-        String rawText = parts[1];
-        String sanitized = Protocol.sanitizeText(rawText);
-        if (sanitized.isEmpty()) {
-            return;
-        }
-
-        String timestamp = LocalTime.now().format(TIME_FORMATTER);
-        String wireChat = Protocol.CMD_CHAT + Protocol.SEPARATOR + nickname + Protocol.SEPARATOR + timestamp + Protocol.SEPARATOR + sanitized;
-
-        currentRoom.broadcast(wireChat, null);
-    }
-
-    private synchronized void handleKick(String[] parts) {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
-        }
-        if (!this.equals(currentRoom.getHost())) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the host can kick people.");
-            return;
-        }
-        if (parts.length < 2 || parts[1].isBlank()) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Usage: /kick <nickname>");
-            return;
-        }
-
-        String targetNick = parts[1].trim();
-        if (targetNick.equalsIgnoreCase(nickname)) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You cannot kick yourself.");
-            return;
-        }
-
-        ClientHandler targetClient = null;
-        for (ClientHandler member : currentRoom.getMembers()) {
-            if (member.getNickname() != null && member.getNickname().equalsIgnoreCase(targetNick)) {
-                targetClient = member;
-                break;
-            }
-        }
-
-        if (targetClient == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "User '" + targetNick + "' is not in this room.");
-            return;
-        }
-
-        Room room = currentRoom;
-
-        if (targetClient.getVoiceToken() != 0 && server != null && server.getVoiceRelay() != null) {
-            server.getVoiceRelay().unregisterClient(targetClient.getVoiceToken());
-            targetClient.voiceToken = 0;
-        }
-
-        targetClient.sendMessage(Protocol.CMD_KICKED + Protocol.SEPARATOR + "Kicked by room host " + nickname);
-        targetClient.currentRoom = null;
-        room.removeMember(targetClient);
-
-        room.broadcast(Protocol.CMD_MEMBER_LEFT + Protocol.SEPARATOR + targetClient.getNickname(), null);
-        room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + targetClient.getNickname() + " was kicked by host " + nickname, null);
-        room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString(), null);
-        logger.info("User {} was kicked from room {} by host {}", targetNick, room.getRoomCode(), nickname);
-    }
-
-    private void handleList() {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
-        }
-        sendMessage(Protocol.CMD_MEMBERS + Protocol.SEPARATOR + currentRoom.getMemberListString());
-    }
-
-    private synchronized void handleStartGame() {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
-        }
-        if (!currentRoom.getHost().equals(this)) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the host can start the game.");
-            return;
-        }
-        if (currentRoom.getMemberCount() < 2) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
-            return;
-        }
-        GameRoom previous = currentRoom.getActiveGame();
-        if (previous != null && !previous.isGameOver()) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "A game is already in progress.");
-            return;
-        }
-        if (previous != null) {
-            previous.stop(); // shuts down the finished game's timer thread
-        }
-        GameRoom game = new GameRoom(currentRoom);
-        currentRoom.setActiveGame(game);
-        game.startMatch();
     }
 
     private void handleRollDice() {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
+        GameRoom game = gameOrError();
+        if (game != null) {
+            game.handleRoll(this);
         }
-        GameRoom game = currentRoom.getActiveGame();
-        if (game == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Game has not started yet.");
-            return;
-        }
-        game.handleRoll(this);
     }
 
     private void handleMovePawn(String[] parts) {
         if (parts.length < 2) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Usage: MOVE_PAWN|<pawnId>");
+            sendError("Usage: MOVE_PAWN|<pawnId>");
             return;
         }
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
+        GameRoom game = gameOrError();
+        if (game != null) {
+            game.handleMove(this, parts[1].trim());
         }
-        GameRoom game = currentRoom.getActiveGame();
+    }
+
+    private GameRoom gameOrError() {
+        Room room = roomOrError();
+        if (room == null) {
+            return null;
+        }
+        GameRoom game = room.getActiveGame();
         if (game == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Game has not started yet.");
-            return;
+            sendError("Game has not started yet.");
         }
-        game.handleMove(this, parts[1].trim());
+        return game;
     }
 
-    public synchronized void sendMessage(String message) {
-        if (writer != null && !socket.isClosed()) {
-            writer.println(message);
-        }
-    }
+    // ---- disconnect ----
 
-    public synchronized void disconnect() {
-        if (!running) {
-            return;
-        }
-        running = false;
-
-        if (currentRoom != null) {
-            handleLeave();
-        }
-
-        if (nickname != null) {
-            nicknameMap.remove(nickname);
-            logger.info("Unregistered nickname: {}", nickname);
-        }
-
+    public void disconnect() {
+        lock.lock();
         try {
-            if (socket != null && !socket.isClosed()) {
-                socket.close();
+            if (!running) {
+                return;
             }
-        } catch (IOException e) {
-            logger.debug("Error closing socket for {}: {}", nickname, e.getMessage());
+            running = false;
+
+            try {
+                if (currentRoom != null) {
+                    handleLeave();
+                }
+            } catch (RuntimeException e) {
+                logger.error("Error while {} was leaving the room", describe(), e);
+                unregisterVoice(); // handleLeave may have thrown before getting to it
+            } finally {
+                if (nickname != null) {
+                    nicknameMap.remove(nicknameKey(nickname), this);
+                }
+                // called by the sweeper or on shutdown: close now so the reader thread wakes up;
+                // the reader thread itself closes after the queue drains (ClientConnection.finish)
+                if (Thread.currentThread() != readerThread) {
+                    connection.close();
+                }
+            }
+        } finally {
+            lock.unlock();
         }
     }
 }
