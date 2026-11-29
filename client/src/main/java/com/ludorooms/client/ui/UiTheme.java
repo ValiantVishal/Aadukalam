@@ -80,8 +80,6 @@ public final class UiTheme {
     // smallest text anywhere in the UI (tags, timestamps, hints); 13px minimum for readability
     public static final Font FONT_SMALL = new Font("Segoe UI", Font.PLAIN, 13);
     public static final Font FONT_SMALL_BOLD = new Font("Segoe UI", Font.BOLD, 13);
-    public static final Font FONT_CODE = new Font("Consolas", Font.BOLD, 34);
-    public static final Font FONT_CODE_INPUT = new Font("Consolas", Font.BOLD, 28);
 
     // animation timer periods: smooth motion, and slow glows that only need a few frames a second
     public static final int FRAME_MS = 16;

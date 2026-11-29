@@ -467,10 +467,6 @@ public class MainFrame extends JFrame implements UiEventListener {
         return currentNickname;
     }
 
-    public String getCurrentRoomCode() {
-        return currentRoomCode;
-    }
-
     public String getCurrentHost() {
         return currentHost;
     }
