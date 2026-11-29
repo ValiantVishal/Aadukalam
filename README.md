@@ -44,7 +44,7 @@ You need JDK 21 or newer. Maven is optional because the repo includes the wrappe
 .\mvnw.cmd clean package    # Windows
 ```
 
-This runs the tests (63 of them) and builds two runnable jars:
+This runs the tests (108 of them) and builds two runnable jars:
 
 - `server/target/server-1.0.0-SNAPSHOT.jar`
 - `client/target/client-1.0.0-SNAPSHOT.jar`

@@ -1,34 +1,195 @@
 package com.ludorooms.client.ui;
 
 import com.ludorooms.shared.Protocol;
+import com.ludorooms.shared.game.PlayerColor;
 
+import javax.accessibility.AccessibleContext;
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
-import javax.swing.text.SimpleAttributeSet;
-import javax.swing.text.StyleConstants;
-import javax.swing.text.StyledDocument;
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Font;
-import java.awt.Toolkit;
+import java.awt.*;
+import java.awt.event.FocusEvent;
+import java.awt.event.FocusListener;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.font.FontRenderContext;
+import java.awt.geom.Area;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.LongSupplier;
+import java.util.function.ToIntFunction;
 
 /**
- * Read-only chat log: bold sender names and muted timestamps; small grey notice lines for joins and leaves.
+ * Chat as speech bubbles, painted in one component.
+ * Other players: on the left, avatar (seat color and shape, or grey) and a cream bubble with their
+ * name on the first line. Own messages: on the right, olive bubble, no avatar or name.
+ * Messages from one sender within a minute form a group (avatar, name and tail only once).
+ * The time shows under a bubble after hovering it, or for the message with keyboard focus
+ * (Tab into the list, Up/Down between messages, Home/End, Page Up/Down).
+ * New messages scroll into view unless the reader has scrolled up; then a "New messages" button shows.
+ * Joins and leaves are one small centred grey line.
  */
-public class ChatView extends JTextPane {
+public class ChatView extends JComponent implements Scrollable {
 
-    public ChatView(Font baseFont) {
-        setEditable(false);
-        setFont(baseFont);
+    // measured the way the text is painted (anti-aliased), so wrapped lines never overflow the bubble
+    private static final FontRenderContext FRC = new FontRenderContext(null, true, false);
+    private static final int NAME_GAP = 2;  // name line to message
+    private static final int TIME_GAP = 3;  // bubble to its timestamp
+
+    private final List<Entry> entries = new ArrayList<>();
+    private final Timer hoverTimer;
+    private LongSupplier clock = System::currentTimeMillis;
+
+    private int layoutWidth = -1;
+    private int layoutHeight = 0;
+    private int hoverCandidate = -1;
+    private int hoverIndex = -1;
+    private int focusIndex = -1;
+    private JButton newMessagesButton;
+
+    public ChatView() {
+        setOpaque(true);
         setBackground(UiTheme.BG_INPUT);
-        setForeground(UiTheme.TEXT_PRIMARY);
-        setBorder(new EmptyBorder(10, 12, 10, 12));
+        setFocusable(true);
+        getAccessibleContext().setAccessibleName("Chat messages");
+
+        hoverTimer = new Timer(UiTheme.CHAT_HOVER_DELAY_MS, e -> setHover(hoverCandidate));
+        hoverTimer.setRepeats(false);
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                int index = messageAt(e.getY());
+                if (index == hoverIndex) {
+                    hoverTimer.stop();
+                    return;
+                }
+                hoverCandidate = index;
+                if (index < 0) {
+                    hoverTimer.stop();
+                    setHover(-1);
+                } else {
+                    hoverTimer.restart();
+                }
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                hoverTimer.stop();
+                setHover(-1);
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                int index = messageAt(e.getY());
+                if (index >= 0) {
+                    focusIndex = index;
+                }
+                requestFocusInWindow();
+                relayout();
+            }
+        };
+        addMouseListener(mouse);
+        addMouseMotionListener(mouse);
+        addFocusListener(new FocusListener() {
+            @Override
+            public void focusGained(FocusEvent e) {
+                if (focusIndex < 0 || focusIndex >= entries.size()) {
+                    focusIndex = lastMessage();
+                }
+                relayout();
+                revealFocused();
+            }
+
+            @Override
+            public void focusLost(FocusEvent e) {
+                relayout();
+            }
+        });
+        installKeys();
+    }
+
+    // ---------------------------------------------------------------- public API
+
+    public void appendChat(String sender, String timestamp, String text, boolean fromSelf) {
+        appendChat(sender, timestamp, text, fromSelf, null);
+    }
+
+    // color = the sender's seat in the running match, or null (waiting room, spectators): grey avatar
+    public void appendChat(String sender, String timestamp, String text, boolean fromSelf, PlayerColor color) {
+        long now = clock.getAsLong();
+        Entry previous = entries.isEmpty() ? null : entries.get(entries.size() - 1);
+        Entry message = Entry.message(sender, timestamp, text, fromSelf, color, now);
+        message.groupStart = startsGroup(previous, message);
+        add(message, fromSelf);
+    }
+
+    // one small grey line, e.g. "sol joined the room."
+    public void appendNotice(String message) {
+        add(Entry.notice(message), false);
+    }
+
+    public void clear() {
+        entries.clear();
+        hoverIndex = -1;
+        hoverCandidate = -1;
+        focusIndex = -1;
+        hoverTimer.stop();
+        setNewMessagesVisible(false);
+        relayout();
+    }
+
+    // the list in a scroll pane, with the "New messages" button floating over its bottom edge
+    public JComponent inScrollPane() {
+        JScrollPane scroll = new JScrollPane(this);
+        UiTheme.styleScroll(scroll);
+        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
+        scroll.getViewport().setOpaque(true);
+        scroll.getViewport().setBackground(UiTheme.BG_INPUT);
+        scroll.getVerticalScrollBar().addAdjustmentListener(e -> {
+            if (isNearBottom()) {
+                setNewMessagesVisible(false);
+            }
+        });
+
+        // repaint instead of copying pixels on scroll: a blit would smear the floating button
+        scroll.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
+
+        newMessagesButton = ThemedButtonUI.primary("New messages");
+        newMessagesButton.setIcon(Icons.arrowDown(UiTheme.TEXT_ON_FILL, 14));
+        newMessagesButton.setHorizontalTextPosition(SwingConstants.LEFT);
+        newMessagesButton.setIconTextGap(6);
+        newMessagesButton.setFont(UiTheme.FONT_SMALL_BOLD);
+        // the keyboard way is End in the list; a focusable button here would steal Space from push-to-talk
+        newMessagesButton.setFocusable(false);
+        newMessagesButton.setToolTipText("Jump to the newest message (End)");
+        newMessagesButton.addActionListener(e -> scrollToNewest());
+        newMessagesButton.setVisible(false);
+
+        JLayeredPane layers = new JLayeredPane() {
+            @Override
+            public void doLayout() {
+                scroll.setBounds(0, 0, getWidth(), getHeight());
+                Dimension b = newMessagesButton.getPreferredSize();
+                int w = Math.min(b.width, getWidth() - 16);
+                newMessagesButton.setBounds((getWidth() - w) / 2, getHeight() - b.height - 10, w, b.height);
+            }
+
+            @Override
+            public Dimension getPreferredSize() {
+                return scroll.getPreferredSize();
+            }
+        };
+        layers.add(scroll, JLayeredPane.DEFAULT_LAYER);
+        layers.add(newMessagesButton, JLayeredPane.PALETTE_LAYER);
+        return layers;
     }
 
     // caps a chat input at the server's limit and shows "n/200" next to it (gold near the limit, red at it)
@@ -86,44 +247,500 @@ public class ChatView extends JTextPane {
         return panel;
     }
 
-    public JScrollPane inScrollPane() {
-        JScrollPane scroll = new JScrollPane(this);
-        UiTheme.styleScroll(scroll);
-        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
-        return scroll;
+    // ---------------------------------------------------------------- grouping and wrapping (pure, tested)
+
+    // a new group starts unless the previous entry is a message from the same sender, less than a minute older
+    static boolean startsGroup(Entry previous, Entry next) {
+        return previous == null
+                || previous.notice
+                || next.notice
+                || !previous.sender.equalsIgnoreCase(next.sender)
+                || next.receivedAt - previous.receivedAt > UiTheme.CHAT_GROUP_WINDOW_MS;
     }
 
-    public void appendChat(String sender, String timestamp, String text, boolean fromSelf) {
-        append(timestamp + "  ", style(UiTheme.TEXT_MUTED, false, false, Math.max(UiTheme.FONT_SMALL.getSize(), getFont().getSize() - 1)));
-        append(sender, style(fromSelf ? UiTheme.PRIMARY : UiTheme.TEXT_PRIMARY, true, false, getFont().getSize()));
-        append("  " + text + "\n", style(UiTheme.TEXT_PRIMARY, false, false, getFont().getSize()));
-    }
-
-    // one small grey line, e.g. "sol joined the room."
-    public void appendNotice(String message) {
-        append(message + "\n", style(UiTheme.TEXT_MUTED, false, false, UiTheme.FONT_SMALL.getSize()));
-    }
-
-    public void clear() {
-        setText("");
-    }
-
-    private void append(String text, SimpleAttributeSet attrs) {
-        StyledDocument doc = getStyledDocument();
-        try {
-            doc.insertString(doc.getLength(), text, attrs);
-        } catch (BadLocationException ignored) {
+    // word wrap to maxWidth; a word longer than a line is broken between characters
+    static List<String> wrap(String text, ToIntFunction<String> width, int maxWidth) {
+        List<String> lines = new ArrayList<>();
+        String line = "";
+        for (String word : text.trim().split("\\s+")) {
+            String candidate = line.isEmpty() ? word : line + " " + word;
+            if (width.applyAsInt(candidate) <= maxWidth) {
+                line = candidate;
+                continue;
+            }
+            if (!line.isEmpty()) {
+                lines.add(line);
+            }
+            while (word.length() > 1 && width.applyAsInt(word) > maxWidth) {
+                int cut = fit(word, width, maxWidth);
+                lines.add(word.substring(0, cut));
+                word = word.substring(cut);
+            }
+            line = word;
         }
-        setCaretPosition(doc.getLength());
+        lines.add(line);
+        return lines;
     }
 
-    private SimpleAttributeSet style(Color color, boolean bold, boolean italic, int size) {
-        SimpleAttributeSet attrs = new SimpleAttributeSet();
-        StyleConstants.setForeground(attrs, color);
-        StyleConstants.setBold(attrs, bold);
-        StyleConstants.setItalic(attrs, italic);
-        StyleConstants.setFontFamily(attrs, getFont().getFamily());
-        StyleConstants.setFontSize(attrs, size);
-        return attrs;
+    // how many chars of word fit in maxWidth (at least one code point)
+    private static int fit(String word, ToIntFunction<String> width, int maxWidth) {
+        int end = word.offsetByCodePoints(0, 1);
+        while (end < word.length()) {
+            int next = word.offsetByCodePoints(end, 1);
+            if (width.applyAsInt(word.substring(0, next)) > maxWidth) {
+                break;
+            }
+            end = next;
+        }
+        return end;
+    }
+
+    static int textWidth(Font font, String s) {
+        return (int) Math.ceil(font.getStringBounds(s, FRC).getWidth());
+    }
+
+    // ---------------------------------------------------------------- layout
+
+    private void add(Entry entry, boolean forceScroll) {
+        boolean wasAtNewest = isNearBottom();
+        entries.add(entry);
+        relayout();
+        if (wasAtNewest || forceScroll) {
+            // own messages always jump to the newest: you just sent it, you want to see it
+            SwingUtilities.invokeLater(this::scrollToNewest);
+        } else {
+            setNewMessagesVisible(true);
+        }
+    }
+
+    private void relayout() {
+        layoutWidth = -1;
+        revalidate();
+        repaint();
+    }
+
+    private int widthForLayout() {
+        Container parent = getParent();
+        int w = parent instanceof JViewport ? parent.getWidth() : getWidth();
+        return w > 0 ? w : 300;
+    }
+
+    private void ensureLayout(int width) {
+        if (width == layoutWidth) {
+            return;
+        }
+        layoutWidth = width;
+        int inner = Math.max(40, width - 2 * UiTheme.CHAT_PAD);
+        int avatar = avatarSize(inner);
+        int maxBubble = (int) (inner * UiTheme.CHAT_BUBBLE_MAX_SHARE);
+        int bodyLine = lineHeight(UiTheme.FONT_BODY);
+        int nameLine = lineHeight(UiTheme.FONT_BODY_BOLD);
+        int smallLine = lineHeight(UiTheme.FONT_SMALL);
+        boolean focused = isFocusOwner();
+
+        int y = UiTheme.CHAT_PAD;
+        for (int i = 0; i < entries.size(); i++) {
+            Entry e = entries.get(i);
+            if (i > 0) {
+                y += e.groupStart ? UiTheme.CHAT_MESSAGE_GAP : UiTheme.CHAT_GROUP_GAP;
+            }
+            e.top = y;
+            if (e.notice) {
+                e.lines = wrap(e.text, s -> textWidth(UiTheme.FONT_SMALL, s), inner);
+                e.bubble = new Rectangle(UiTheme.CHAT_PAD, y, inner, e.lines.size() * smallLine);
+                e.avatar = null;
+                e.timeShown = false;
+                y += e.bubble.height;
+                e.bottom = y;
+                continue;
+            }
+
+            boolean showName = !e.fromSelf && e.groupStart;
+            int indent = e.fromSelf ? 0 : avatar + UiTheme.CHAT_AVATAR_GAP;
+            int bubbleMax = Math.max(2 * UiTheme.CHAT_BUBBLE_PAD_X + 20, Math.min(maxBubble, inner - indent));
+            int textMax = bubbleMax - 2 * UiTheme.CHAT_BUBBLE_PAD_X;
+            e.lines = wrap(e.text, s -> textWidth(UiTheme.FONT_BODY, s), textMax);
+            int content = 0;
+            for (String line : e.lines) {
+                content = Math.max(content, textWidth(UiTheme.FONT_BODY, line));
+            }
+            if (showName) {
+                content = Math.max(content, textWidth(UiTheme.FONT_BODY_BOLD, e.sender));
+            }
+            content = Math.min(content, textMax);
+            int bubbleW = content + 2 * UiTheme.CHAT_BUBBLE_PAD_X;
+            int bubbleH = 2 * UiTheme.CHAT_BUBBLE_PAD_Y + e.lines.size() * bodyLine + (showName ? nameLine + NAME_GAP : 0);
+            int x = e.fromSelf ? UiTheme.CHAT_PAD + inner - bubbleW : UiTheme.CHAT_PAD + indent;
+            e.bubble = new Rectangle(x, y, bubbleW, bubbleH);
+            e.avatar = showName ? new Rectangle(UiTheme.CHAT_PAD, y, avatar, avatar) : null;
+            int height = Math.max(bubbleH, e.avatar != null ? avatar : 0);
+            e.timeShown = i == hoverIndex || (focused && i == focusIndex);
+            if (e.timeShown) {
+                height = Math.max(height, bubbleH + TIME_GAP + smallLine);
+            }
+            y += height;
+            e.bottom = y;
+        }
+        layoutHeight = y + UiTheme.CHAT_PAD;
+    }
+
+    static int avatarSize(int innerWidth) {
+        return innerWidth < UiTheme.CHAT_COMPACT_WIDTH ? UiTheme.CHAT_AVATAR_COMPACT : UiTheme.CHAT_AVATAR;
+    }
+
+    private int lineHeight(Font font) {
+        return getFontMetrics(font).getHeight();
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        int width = widthForLayout();
+        ensureLayout(width);
+        return new Dimension(width, layoutHeight);
+    }
+
+    // ---------------------------------------------------------------- painting
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        ensureLayout(getWidth());
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setColor(getBackground());
+        g2.fillRect(0, 0, getWidth(), getHeight());
+        UiTheme.antialiasWithText(g2);
+        Rectangle clip = g2.getClipBounds();
+        boolean focused = isFocusOwner();
+        for (int i = 0; i < entries.size(); i++) {
+            Entry e = entries.get(i);
+            if (clip != null && (e.bottom + UiTheme.CHAT_TAIL < clip.y || e.top - UiTheme.CHAT_TAIL > clip.y + clip.height)) {
+                continue;
+            }
+            if (e.notice) {
+                paintNotice(g2, e);
+            } else {
+                paintMessage(g2, e, focused && i == focusIndex);
+            }
+        }
+        g2.dispose();
+    }
+
+    private void paintNotice(Graphics2D g2, Entry e) {
+        g2.setFont(UiTheme.FONT_SMALL);
+        g2.setColor(UiTheme.TEXT_MUTED);
+        FontMetrics fm = g2.getFontMetrics();
+        int y = e.bubble.y;
+        for (String line : e.lines) {
+            int w = textWidth(UiTheme.FONT_SMALL, line);
+            g2.drawString(line, e.bubble.x + (e.bubble.width - w) / 2f, y + fm.getAscent());
+            y += fm.getHeight();
+        }
+    }
+
+    private void paintMessage(Graphics2D g2, Entry e, boolean hasFocus) {
+        Rectangle b = e.bubble;
+        if (e.avatar != null) {
+            Icons.paintAvatar(g2, e.avatar.x, e.avatar.y, e.avatar.width, e.initial, e.color);
+        }
+        Shape shape = bubbleShape(e);
+        // soft shadow: two faint offset copies
+        g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 45));
+        g2.fill(java.awt.geom.AffineTransform.getTranslateInstance(0, 2).createTransformedShape(shape));
+        g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 35));
+        g2.fill(java.awt.geom.AffineTransform.getTranslateInstance(0, 1).createTransformedShape(shape));
+        g2.setColor(e.fromSelf ? UiTheme.CHAT_BUBBLE_SELF : UiTheme.CHAT_BUBBLE_OTHER);
+        g2.fill(shape);
+        if (hasFocus) {
+            // keyboard focus: an outline, not just a color change
+            g2.setColor(UiTheme.PRIMARY);
+            g2.setStroke(new BasicStroke(2f));
+            g2.draw(new RoundRectangle2D.Float(b.x - 3, b.y - 3, b.width + 6, b.height + 6,
+                    UiTheme.CHAT_BUBBLE_RADIUS + 6, UiTheme.CHAT_BUBBLE_RADIUS + 6));
+        }
+
+        Color textColor = e.fromSelf ? UiTheme.CHAT_TEXT_SELF : UiTheme.CHAT_TEXT_OTHER;
+        int x = b.x + UiTheme.CHAT_BUBBLE_PAD_X;
+        int y = b.y + UiTheme.CHAT_BUBBLE_PAD_Y;
+        if (e.avatar != null) {
+            g2.setFont(UiTheme.FONT_BODY_BOLD);
+            g2.setColor(textColor);
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(e.sender, x, y + fm.getAscent());
+            y += fm.getHeight() + NAME_GAP;
+        }
+        g2.setFont(UiTheme.FONT_BODY);
+        g2.setColor(textColor);
+        FontMetrics fm = g2.getFontMetrics();
+        for (String line : e.lines) {
+            g2.drawString(line, x, y + fm.getAscent());
+            y += fm.getHeight();
+        }
+
+        if (e.timeShown && !e.timestamp.isEmpty()) {
+            g2.setFont(UiTheme.FONT_SMALL);
+            g2.setColor(UiTheme.TEXT_MUTED);
+            FontMetrics sm = g2.getFontMetrics();
+            int w = textWidth(UiTheme.FONT_SMALL, e.timestamp);
+            int tx = e.fromSelf ? b.x + b.width - w - 4 : b.x + 4;
+            g2.drawString(e.timestamp, tx, b.y + b.height + TIME_GAP + sm.getAscent());
+        }
+    }
+
+    // rounded bubble; the first bubble of a group gets a small tail toward the avatar (or the right edge for own)
+    private static Shape bubbleShape(Entry e) {
+        Rectangle b = e.bubble;
+        int r = UiTheme.CHAT_BUBBLE_RADIUS;
+        Shape body = new RoundRectangle2D.Float(b.x, b.y, b.width, b.height, r, r);
+        if (!e.groupStart) {
+            return body;
+        }
+        int t = UiTheme.CHAT_TAIL;
+        float tipY = e.avatar != null ? e.avatar.y + e.avatar.height / 2f : b.y + 14;
+        Path2D.Float tail = new Path2D.Float();
+        if (e.fromSelf) {
+            float edge = b.x + b.width;
+            tail.moveTo(edge - 4, tipY - t);
+            tail.lineTo(edge + t, tipY);
+            tail.lineTo(edge - 4, tipY + t);
+        } else {
+            tail.moveTo(b.x + 4, tipY - t);
+            tail.lineTo(b.x - t, tipY);
+            tail.lineTo(b.x + 4, tipY + t);
+        }
+        tail.closePath();
+        Area area = new Area(body);
+        area.add(new Area(tail));
+        return area;
+    }
+
+    // ---------------------------------------------------------------- hover, keyboard, scrolling
+
+    // message whose row (bubble, avatar and time line) covers y, or -1
+    private int messageAt(int y) {
+        ensureLayout(getWidth());
+        for (int i = 0; i < entries.size(); i++) {
+            Entry e = entries.get(i);
+            if (!e.notice && y >= e.top && y < e.bottom) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void setHover(int index) {
+        if (index == hoverIndex) {
+            return;
+        }
+        hoverIndex = index;
+        relayout();
+        if (index >= 0) {
+            // the last message's time line can fall just below the view
+            SwingUtilities.invokeLater(() -> reveal(index));
+        }
+    }
+
+    private void installKeys() {
+        bind(KeyEvent.VK_UP, "chatPrev", () -> moveFocus(-1));
+        bind(KeyEvent.VK_DOWN, "chatNext", () -> moveFocus(1));
+        bind(KeyEvent.VK_HOME, "chatFirst", () -> focusMessage(firstMessage()));
+        bind(KeyEvent.VK_END, "chatLast", () -> {
+            focusMessage(lastMessage());
+            scrollToNewest();
+        });
+        bind(KeyEvent.VK_PAGE_UP, "chatPageUp", () -> scrollPage(-1));
+        bind(KeyEvent.VK_PAGE_DOWN, "chatPageDown", () -> scrollPage(1));
+    }
+
+    private void bind(int key, String name, Runnable action) {
+        getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), name);
+        getActionMap().put(name, ChatInputRow.action(action));
+    }
+
+    private void moveFocus(int direction) {
+        int i = focusIndex;
+        do {
+            i += direction;
+        } while (i >= 0 && i < entries.size() && entries.get(i).notice);
+        if (i >= 0 && i < entries.size()) {
+            focusMessage(i);
+        }
+    }
+
+    private void focusMessage(int index) {
+        if (index < 0) {
+            return;
+        }
+        focusIndex = index;
+        relayout();
+        revealFocused();
+    }
+
+    private void revealFocused() {
+        int index = focusIndex;
+        SwingUtilities.invokeLater(() -> reveal(index));
+    }
+
+    private void reveal(int index) {
+        if (index < 0 || index >= entries.size()) {
+            return;
+        }
+        validateViewport();
+        Entry e = entries.get(index);
+        scrollRectToVisible(new Rectangle(0, e.top - UiTheme.CHAT_PAD, 1, e.bottom - e.top + 2 * UiTheme.CHAT_PAD));
+    }
+
+    private void scrollPage(int direction) {
+        JViewport viewport = viewport();
+        if (viewport == null) {
+            return;
+        }
+        Point p = viewport.getViewPosition();
+        int max = Math.max(0, getHeight() - viewport.getHeight());
+        int y = Math.max(0, Math.min(max, p.y + direction * (viewport.getHeight() - 40)));
+        viewport.setViewPosition(new Point(p.x, y));
+    }
+
+    private void scrollToNewest() {
+        JViewport viewport = viewport();
+        if (viewport != null) {
+            validateViewport();
+            viewport.setViewPosition(new Point(0, Math.max(0, getHeight() - viewport.getHeight())));
+        }
+        setNewMessagesVisible(false);
+    }
+
+    private boolean isNearBottom() {
+        JViewport viewport = viewport();
+        if (viewport == null || getHeight() <= viewport.getHeight()) {
+            return true;
+        }
+        Rectangle view = viewport.getViewRect();
+        return view.y + view.height >= getHeight() - UiTheme.CHAT_NEAR_BOTTOM;
+    }
+
+    private void validateViewport() {
+        JViewport viewport = viewport();
+        if (viewport != null) {
+            viewport.validate();
+        }
+    }
+
+    private JViewport viewport() {
+        return getParent() instanceof JViewport v ? v : null;
+    }
+
+    private void setNewMessagesVisible(boolean visible) {
+        if (newMessagesButton != null && newMessagesButton.isVisible() != visible) {
+            newMessagesButton.setVisible(visible);
+        }
+    }
+
+    private int firstMessage() {
+        for (int i = 0; i < entries.size(); i++) {
+            if (!entries.get(i).notice) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int lastMessage() {
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            if (!entries.get(i).notice) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // ---------------------------------------------------------------- Scrollable
+
+    @Override
+    public Dimension getPreferredScrollableViewportSize() {
+        return new Dimension(widthForLayout(), 200);
+    }
+
+    @Override
+    public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+        return 16;
+    }
+
+    @Override
+    public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+        return Math.max(16, visibleRect.height - 40);
+    }
+
+    @Override
+    public boolean getScrollableTracksViewportWidth() {
+        return true;
+    }
+
+    @Override
+    public boolean getScrollableTracksViewportHeight() {
+        return false;
+    }
+
+    @Override
+    public AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleJComponent() {
+            };
+        }
+        return accessibleContext;
+    }
+
+    // ---------------------------------------------------------------- testing hooks
+
+    void setClock(LongSupplier clock) {
+        this.clock = clock;
+    }
+
+    List<Entry> entries() {
+        return entries;
+    }
+
+    void layoutFor(int width) {
+        layoutWidth = -1;
+        ensureLayout(width);
+    }
+
+    // one chat message or notice, plus where it was laid out
+    static final class Entry {
+        final boolean notice;
+        final String sender;
+        final String initial;
+        final String timestamp;
+        final String text;
+        final boolean fromSelf;
+        final PlayerColor color;
+        final long receivedAt;
+        boolean groupStart = true;
+
+        // layout
+        List<String> lines = List.of();
+        Rectangle bubble = new Rectangle();
+        Rectangle avatar;
+        boolean timeShown;
+        int top;
+        int bottom;
+
+        private Entry(boolean notice, String sender, String timestamp, String text, boolean fromSelf,
+                      PlayerColor color, long receivedAt) {
+            this.notice = notice;
+            this.sender = sender;
+            this.initial = sender.isEmpty() ? "?" : sender.substring(0, sender.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
+            this.timestamp = timestamp == null ? "" : timestamp;
+            this.text = text == null ? "" : text;
+            this.fromSelf = fromSelf;
+            this.color = color;
+            this.receivedAt = receivedAt;
+        }
+
+        static Entry message(String sender, String timestamp, String text, boolean fromSelf, PlayerColor color, long receivedAt) {
+            return new Entry(false, sender == null ? "" : sender, timestamp, text, fromSelf, color, receivedAt);
+        }
+
+        static Entry notice(String text) {
+            return new Entry(true, "", "", text, false, null, 0);
+        }
     }
 }

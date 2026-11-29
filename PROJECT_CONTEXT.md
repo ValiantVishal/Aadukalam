@@ -13,7 +13,7 @@
 > clickable die, icon header, chat-only sidebar), diagonal seats for 2 players, rankings (`PLAYER_FINISHED`),
 > 15 s turns, the own-token sharing rule, the `TEST_DICE` badge, and a cleanup pass (dead code removed, large
 > panels split). Line numbers were removed where they had gone stale.
-> Tests: **63, all passing** (9 shared, 51 server, 3 client).
+> Tests: **108, all passing** (8 shared, 91 server, 9 client).
 >
 > **Updated 2026-11-29 after `fix/server`** (server and shared only; no rule, UI or client change).
 > Fixed: the lock-ordering deadlock (per-client outbound queue), join/start ordering, voice hijacking (S1),
@@ -141,7 +141,7 @@ Aadukalam/
             ├── ThemedScrollBarUI.java Thin dark scrollbar
             ├── Icons.java           Painted icons (dot, star, eye, logo, player shapes/marks, home pips): no emoji
             ├── IconButton.java      Round header button with a painted glyph, slash for OFF, status dot
-            ├── ChatView.java        Styled read-only chat log + 200-char input counter
+            ├── ChatView.java        Painted chat bubbles (avatars, grouping, hover/keyboard times, New messages button) + 200-char input counter
             ├── ChatInputRow.java    Chat input + Send, Enter/Esc focus keys (waiting room and game)
             ├── ConfirmDialog.java   Dark Yes/No and OK dialogs (replaces JOptionPane)
             ├── PushToTalk.java      Hold-Space key dispatcher (ignored while typing)
@@ -162,7 +162,7 @@ Aadukalam/
             ├── BoardRenderer.java   Paints the static board (frame, yards, track, home columns, centre, stars)
             ├── BoardToasts.java     Short event messages (queue, fades) painted in a strip; shared by both strips
             └── GameOverDialog.java  Ranking 1st → 4th, "(left)" at the bottom → Back to Room (rematch) / Leave Room
-    └── src/test/java/.../CommandParserTest.java
+    └── src/test/java/.../CommandParserTest.java, ui/ChatViewTest.java
 ```
 
 ### 3.2 How the parts connect
@@ -402,7 +402,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: Swing GUI (default)
 - Home → Lobby → Create/Join → Waiting Room → Game screens, using CardLayout. Cross-platform look and feel with a **dark theme**; all colors, fonts and animation timings in `UiTheme`, text contrast checked against WCAG AA. No emoji anywhere (Java on Windows draws them as boxes); icons are painted (`Icons`, `IconButton`).
 - Home: remembers last host/port/nickname (`ClientPrefs`), 5 s connect timeout, 10 s nickname-reply timeout, errors inline.
-- Waiting room: big copyable room code, member rows with avatars in the color and shape they would play (`PlayerColor.seatsFor`), YOU/HOST/MUTED tags, speaking ring, kick (themed confirm), local mute, voice card with real status, Sound and Reduce motion toggles, chat (joins/leaves as small grey lines, other notices in a message strip), Start Game (double-click safe) or a waiting note for non-hosts, warning when > 4 members.
+- Waiting room: big copyable room code, member rows with avatars in the color and shape they would play (`PlayerColor.seatsFor`), YOU/HOST/MUTED tags, speaking ring, kick (themed confirm), local mute, voice card with real status, Sound and Reduce motion toggles, chat as speech bubbles (grey avatars until there are seats; joins/leaves as small grey lines, other notices in a message strip), Start Game (double-click safe) or a waiting note for non-hosts, warning when > 4 members.
 - Game screen:
   - Header: room code, SPECTATING and TEST DICE pills, round icon buttons for sound, reduce motion, mic (status dot), deafen and leave (confirmation). OFF shows as a slashed glyph.
   - Board: rounded pawns in each player's shape with their number, cell-by-cell walk (slide with Reduce motion), captured pawns slide home after the capturer lands, slow glow on the current player's yard (repaints only that yard).
@@ -421,7 +421,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: CLI
 - Full chat, room and voice command set (see 3.5 G), with help text.
 
-### Tests (all passing, 102 total)
+### Tests (all passing, 108 total)
 | Module | Test class | Covers |
 |---|---|---|
 | shared | `MuLawCodecTest` (2) | Round-trip accuracy, buffer sizes |
@@ -448,6 +448,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | server | `RuleAuditTest` (13) | One test per rule below that had no test |
 | server | `TestDiceTest` (4) | Shipped config has random dice; TEST_DICE sent only when the dice are fixed |
 | client | `CommandParserTest` (3) | Chat, room and voice command parsing |
+| client | `ChatViewTest` (6) | Bubble wrapping, grouping within a minute, left/right layout, 75% width in the narrow sidebar, no overlaps, chat color contrast |
 
 ### Rule audit
 | Rule | Where | Test |
@@ -602,7 +603,7 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
   - Painting: start with `UiTheme.antialias(g2)` (or `antialiasWithText`), centre text with `UiTheme.centeredBaseline`, and use `UiTheme.FRAME_MS` / `PULSE_FRAME_MS` for animation timers. Player colors come from `UiTheme.colorOf(PlayerColor)` and shapes from `Icons.playerShape`.
   - Buttons: create with `ThemedButtonUI.primary/success/danger/dangerSolid/secondary/link(...)` or `ThemedButtonUI.toggle(text, selectedVariant)`. `MainFrame` styles any leftover plain button as SECONDARY.
   - Dialogs: `ConfirmDialog.ask(...)` / `ConfirmDialog.inform(...)`, never `JOptionPane`. Destructive confirms default to Cancel.
-  - Chat: `ChatView` (appendChat/appendNotice) and `ChatInputRow` (input, Send, Enter/Esc focus keys).
+  - Chat: `ChatView` (appendChat with the sender's seat color or null, appendNotice; colors and sizes in `UiTheme.CHAT_*`) and `ChatInputRow` (input, Send, Enter/Esc focus keys).
   - Game events that arrive while the die rolls are queued in `GamePanel.afterDice` and run when it lands; new game handlers should go through it too.
   - **No emoji in UI text** (they render as boxes on Windows Java). Use plain text or `Icons`.
   - Text on player colors uses `UiTheme.TEXT_ON_PLAYER` (dark): white fails contrast on yellow (1.8:1). Filled buttons use the `*_FILL` colors behind white text.

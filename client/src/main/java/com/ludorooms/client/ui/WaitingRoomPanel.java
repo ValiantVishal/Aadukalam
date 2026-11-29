@@ -211,7 +211,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         chatHeader.add(toastStrip, BorderLayout.CENTER);
         chatCard.add(chatHeader, BorderLayout.NORTH);
 
-        chatArea = new ChatView(UiTheme.FONT_BODY);
+        chatArea = new ChatView();
         chatCard.add(chatArea.inScrollPane(), BorderLayout.CENTER);
 
         chatInput = new ChatInputRow(mainFrame, 42, 200, 86, 8);

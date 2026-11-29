@@ -82,7 +82,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         JPanel chatBox = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
         chatBox.setPreferredSize(new Dimension(SIDEBAR_MIN, 400));
 
-        chatArea = new ChatView(UiTheme.FONT_BODY);
+        chatArea = new ChatView();
         chatBox.add(chatArea.inScrollPane(), BorderLayout.CENTER);
 
         chatInput = new ChatInputRow(mainFrame, 38, 160, 72, 6);
@@ -465,7 +465,7 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     @Override
     public void onChatMessage(String sender, String timestamp, String text) {
-        chatArea.appendChat(sender, timestamp, text, isMe(sender));
+        chatArea.appendChat(sender, timestamp, text, isMe(sender), colorOf(sender));
     }
 
     @Override
@@ -539,6 +539,16 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private boolean isMe(String nickname) {
         return nickname.equalsIgnoreCase(mainFrame.getCurrentNickname());
+    }
+
+    // seat color in the current match, or null for spectators (grey avatar in the chat)
+    private PlayerColor colorOf(String nickname) {
+        for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(nickname)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     @Override
