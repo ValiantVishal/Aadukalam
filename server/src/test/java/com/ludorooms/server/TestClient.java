@@ -61,6 +61,20 @@ final class TestClient implements Closeable {
         return null;
     }
 
+    // skips lines until one starts with any of the prefixes
+    String readUntilAny(String... prefixes) throws IOException {
+        String line;
+        while ((line = readLine()) != null) {
+            for (String p : prefixes) {
+                if (line.startsWith(p)) {
+                    return line;
+                }
+            }
+        }
+        fail("Connection closed before any of " + String.join(", ", prefixes));
+        return null;
+    }
+
     // NICK and wait for the OK; fails with the server's ERR text
     void nick(String nickname) throws IOException {
         send(Protocol.CMD_NICK + Protocol.SEPARATOR + nickname);

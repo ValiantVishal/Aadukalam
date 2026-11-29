@@ -415,12 +415,15 @@ public class ClientHandler implements Runnable {
         currentRoom.broadcast(wireChat, null);
     }
 
-    private synchronized void handleKick(String[] parts) {
-        if (currentRoom == null) {
+    // Not synchronized: the host must not hold its own lock while the target's is taken
+    // (onKicked), or two handlers could wait on each other.
+    private void handleKick(String[] parts) {
+        Room room = currentRoom;
+        if (room == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
             return;
         }
-        if (!this.equals(currentRoom.getHost())) {
+        if (!this.equals(room.getHost())) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Only the host can kick people.");
             return;
         }
@@ -436,34 +439,37 @@ public class ClientHandler implements Runnable {
         }
 
         ClientHandler targetClient = null;
-        for (ClientHandler member : currentRoom.getMembers()) {
+        for (ClientHandler member : room.getMembers()) {
             if (member.getNickname() != null && member.getNickname().equalsIgnoreCase(targetNick)) {
                 targetClient = member;
                 break;
             }
         }
 
-        if (targetClient == null) {
+        // also false when the target left on its own a moment ago
+        if (targetClient == null || !targetClient.onKicked(room, nickname)) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "User '" + targetNick + "' is not in this room.");
             return;
         }
-
-        Room room = currentRoom;
-
-        if (targetClient.getVoiceToken() != 0 && server != null && server.getVoiceRelay() != null) {
-            server.getVoiceRelay().unregisterClient(targetClient.getVoiceToken());
-            targetClient.voiceToken = 0;
-            targetClient.speakerId = 0;
-        }
-
-        targetClient.sendMessage(Protocol.CMD_KICKED + Protocol.SEPARATOR + "Kicked by room host " + nickname);
-        targetClient.currentRoom = null;
-        room.removeMember(targetClient);
 
         room.broadcast(Protocol.CMD_MEMBER_LEFT + Protocol.SEPARATOR + targetClient.getNickname(), null);
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + targetClient.getNickname() + " was kicked by host " + nickname, null);
         room.broadcast(Protocol.CMD_VOICE_USERS + Protocol.SEPARATOR + room.getVoiceUsersMapString(), null);
         logger.info("User {} was kicked from room {} by host {}", targetNick, room.getRoomCode(), nickname);
+    }
+
+    // The host's thread calls this on the target. The target's fields change under the
+    // target's own lock, in the same order as its own leave (handler, then room), so a kick
+    // and a LEAVE at the same moment can't both act. False if it is no longer in that room.
+    synchronized boolean onKicked(Room room, String byHost) {
+        if (currentRoom != room) {
+            return false;
+        }
+        currentRoom = null;
+        unregisterVoice();
+        sendMessage(Protocol.CMD_KICKED + Protocol.SEPARATOR + "Kicked by room host " + byHost);
+        room.removeMember(this);
+        return true;
     }
 
     private void handleList() {
