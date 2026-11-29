@@ -284,14 +284,35 @@ public class GameRoom {
                 room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
                 // nothing to move, pass the turn
                 advanceTurn();
+            } else if (shouldAutoMoveSingleBoardPawn(current, legalMoves)) {
+                doMove(current, legalMoves.get(0));
             } else {
                 String movesCsv = legalMoves.stream().map(Pawn::getId).collect(Collectors.joining(","));
                 room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR + movesCsv);
-                // wait for MOVE_PAWN even when there's only one option
             }
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Auto-move only when the player has a single active pawn on the board (steps 1..57)
+     * and it is the sole legal move for the roll.
+     */
+    private boolean shouldAutoMoveSingleBoardPawn(Player player, List<Pawn> legalMoves) {
+        if (legalMoves.size() != 1) {
+            return false;
+        }
+        Pawn singleBoardPawn = null;
+        for (Pawn pawn : player.getPawns()) {
+            if (!pawn.isInYard() && !pawn.isFinished()) {
+                if (singleBoardPawn != null) {
+                    return false;
+                }
+                singleBoardPawn = pawn;
+            }
+        }
+        return singleBoardPawn != null && legalMoves.get(0).equals(singleBoardPawn);
     }
 
     public void handleMove(ClientHandler client, String pawnId) {

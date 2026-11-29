@@ -211,4 +211,94 @@ public class GameRoomTest {
         assertTrue(sentToAlice.stream().anyMatch(m -> m.contains("Three consecutive 6s")));
         assertTrue(sentToBob.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|bob")));
     }
+
+    @Test
+    public void testSingleBoardPawnAutoMovesWhenValid() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        Pawn pawn = alice.getPawns().get(0);
+        pawn.setSteps(5); // only RED-0 is on the board; RED-1..3 in yard
+
+        sentToAlice.clear();
+        sentToBob.clear();
+        gameRoom.getDice().setFixedRoll(4);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(9, pawn.getSteps());
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.equals(Protocol.CMD_PAWN_MOVED + "|RED-0|9")));
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_VALID_MOVES)));
+        assertTrue(sentToBob.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|bob")));
+    }
+
+    @Test
+    public void testSingleBoardPawnInvalidMovePassesTurn() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        Pawn pawn = alice.getPawns().get(0);
+        pawn.setSteps(56); // needs 2 to finish; other 3 in yard
+
+        sentToAlice.clear();
+        sentToBob.clear();
+        gameRoom.getDice().setFixedRoll(4);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(56, pawn.getSteps());
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.contains(Protocol.CMD_VALID_MOVES + "|"));
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_PAWN_MOVED)));
+    }
+
+    @Test
+    public void testSingleBoardPawnWithYardPawnsDoesNotAutoMoveOnSix() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        Pawn pawn = alice.getPawns().get(0);
+        pawn.setSteps(5); // RED-1..3 still in yard
+
+        sentToAlice.clear();
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(5, pawn.getSteps());
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_VALID_MOVES + "|RED-0,RED-1")));
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_PAWN_MOVED)));
+    }
+
+    @Test
+    public void testSingleBoardPawnAutoMovesOnSixWhenOthersFinished() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        alice.getPawns().get(0).setSteps(58);
+        alice.getPawns().get(1).setSteps(58);
+        alice.getPawns().get(2).setSteps(58);
+        Pawn last = alice.getPawns().get(3);
+        last.setSteps(10); // only active pawn on the board
+
+        sentToAlice.clear();
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(16, last.getSteps());
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname()); // extra turn from 6
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.equals(Protocol.CMD_PAWN_MOVED + "|RED-3|16")));
+    }
+
+    @Test
+    public void testMultipleBoardPawnsDoNotAutoMoveEvenWithOneLegalMove() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        alice.getPawns().get(0).setSteps(6);
+        alice.getPawns().get(1).setSteps(4); // blocked from moving by 2 onto RED-0
+
+        sentToAlice.clear();
+        gameRoom.getDice().setFixedRoll(2);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(6, alice.getPawns().get(0).getSteps());
+        assertEquals(4, alice.getPawns().get(1).getSteps());
+        assertTrue(sentToAlice.contains(Protocol.CMD_VALID_MOVES + "|RED-0"));
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_PAWN_MOVED)));
+    }
 }

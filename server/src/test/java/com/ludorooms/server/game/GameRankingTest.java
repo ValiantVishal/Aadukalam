@@ -68,7 +68,7 @@ public class GameRankingTest {
         return game.getPlayers().stream().filter(p -> p.getNickname().equals(name)).findFirst().orElseThrow();
     }
 
-    // three pawns home and the last one a step away; with a fixed roll of 1 its only move finishes it
+    // three pawns home and the last one a step away; with a fixed roll of 1 it auto-moves and finishes
     private void finishNow(String name) {
         Player p = player(name);
         assertEquals(name, game.getCurrentPlayer().getNickname(), "test setup: it must be " + name + "'s turn");
@@ -79,7 +79,7 @@ public class GameRankingTest {
         last.setSteps(BoardGeometry.STEPS_TO_FINISH - 1);
         game.getDice().setFixedRoll(1);
         game.handleRoll(h(name));
-        game.handleMove(h(name), last.getId());
+        assertTrue(last.isFinished());
     }
 
     // a 3 with everyone else in the yard has no legal move, so the turn passes

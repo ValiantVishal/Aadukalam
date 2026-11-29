@@ -118,9 +118,6 @@ public final class UiTheme {
     public static final int DICE_ROLL_MS = 1000;
     public static final int PAWN_HOP_MS = 120;
     public static final int CAPTURE_PAUSE_MS = 250;
-    // only one pawn can move: it moves on its own after this beat, so you see the ring first
-    public static final int AUTO_MOVE_DELAY_MS = 350;
-    public static final int AUTO_MOVE_DELAY_REDUCED_MS = 50;  // with Reduce motion
 
     public static Color colorOf(PlayerColor color) {
         return switch (color) {
