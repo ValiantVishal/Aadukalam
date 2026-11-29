@@ -17,12 +17,17 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Server entry point. Accepts TCP clients (one virtual thread each), runs the
  * UDP voice relay, and drops clients that stop pinging.
  */
 public class ChatServer {
+
+    // instead of synchronized: on Java 21 a virtual thread blocked on a monitor pins its
+    // carrier thread, a ReentrantLock doesn't
+    private final ReentrantLock lock = new ReentrantLock();
 
     private static final Logger logger = LoggerFactory.getLogger(ChatServer.class);
 
@@ -299,36 +304,41 @@ public class ChatServer {
         }
     }
 
-    public synchronized void stop() {
-        if (!running) {
-            return;
-        }
-        running = false;
-        logger.info("Stopping Ludo Rooms Server...");
-
-        cleanupExecutor.shutdownNow();
-        roomManager.stopAllGames();
-        gameTimers.shutdownNow();
-        voiceRelay.stop();
-
+    public void stop() {
+        lock.lock();
         try {
-            if (serverSocket != null && !serverSocket.isClosed()) {
-                serverSocket.close();
+            if (!running) {
+                return;
             }
-        } catch (IOException e) {
-            logger.debug("Error closing server socket: {}", e.getMessage());
-        }
+            running = false;
+            logger.info("Stopping Ludo Rooms Server...");
 
-        // every connection, also those that never sent NICK
-        for (ClientHandler handler : connections) {
+            cleanupExecutor.shutdownNow();
+            roomManager.stopAllGames();
+            gameTimers.shutdownNow();
+            voiceRelay.stop();
+
             try {
-                handler.disconnect();
-            } catch (RuntimeException e) {
-                logger.error("Error closing a connection during shutdown", e);
+                if (serverSocket != null && !serverSocket.isClosed()) {
+                    serverSocket.close();
+                }
+            } catch (IOException e) {
+                logger.debug("Error closing server socket: {}", e.getMessage());
             }
+
+            // every connection, also those that never sent NICK
+            for (ClientHandler handler : connections) {
+                try {
+                    handler.disconnect();
+                } catch (RuntimeException e) {
+                    logger.error("Error closing a connection during shutdown", e);
+                }
+            }
+            nicknameMap.clear();
+            logger.info("Server stopped.");
+        } finally {
+            lock.unlock();
         }
-        nicknameMap.clear();
-        logger.info("Server stopped.");
     }
 
     public static void main(String[] args) {

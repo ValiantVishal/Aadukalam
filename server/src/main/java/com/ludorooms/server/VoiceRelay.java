@@ -19,6 +19,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntSupplier;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * UDP voice relay. Clients send [int token][int seq][audio]; the token is secret, only its
@@ -31,6 +32,10 @@ import java.util.function.IntSupplier;
  * Audio is forwarded to everyone else in the sender's room who registered voice.
  */
 public class VoiceRelay implements Runnable {
+
+    // instead of synchronized: on Java 21 a virtual thread blocked on a monitor pins its
+    // carrier thread, a ReentrantLock doesn't
+    private final ReentrantLock lock = new ReentrantLock();
 
     private static final Logger logger = LoggerFactory.getLogger(VoiceRelay.class);
     private static final int BUFFER_SIZE = 1024; // bigger than any valid packet, so oversize ones show up as such
@@ -261,15 +266,20 @@ public class VoiceRelay implements Runnable {
         }
     }
 
-    public synchronized void stop() {
-        if (!running) {
-            return;
+    public void stop() {
+        lock.lock();
+        try {
+            if (!running) {
+                return;
+            }
+            running = false;
+            DatagramSocket s = socket;
+            if (s != null && !s.isClosed()) {
+                s.close();
+            }
+            logger.info("VoiceRelay stopped.");
+        } finally {
+            lock.unlock();
         }
-        running = false;
-        DatagramSocket s = socket;
-        if (s != null && !s.isClosed()) {
-            s.close();
-        }
-        logger.info("VoiceRelay stopped.");
     }
 }

@@ -11,11 +11,16 @@ import org.slf4j.LoggerFactory;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.stream.Collectors;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * One Ludo match in a room. The server is the source of truth for turns, dice and moves.
  */
 public class GameRoom {
+
+    // instead of synchronized: on Java 21 a virtual thread blocked on a monitor pins its
+    // carrier thread, a ReentrantLock doesn't
+    private final ReentrantLock lock = new ReentrantLock();
 
     private static final Logger logger = LoggerFactory.getLogger(GameRoom.class);
 
@@ -76,90 +81,110 @@ public class GameRoom {
 
     // The first 4 members play, in join order. Seats depend on the count (see PlayerColor.seatsFor):
     // two players sit diagonally opposite. The players list is in seat order, so turns go clockwise.
-    public synchronized void startMatch() {
-        List<ClientHandler> members = room.getMembers();
-        if (members.size() < 2) {
-            room.broadcast(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
-            return;
+    public void startMatch() {
+        lock.lock();
+        try {
+            List<ClientHandler> members = room.getMembers();
+            if (members.size() < 2) {
+                room.broadcast(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
+                return;
+            }
+
+            List<PlayerColor> seats = PlayerColor.seatsFor(Math.min(members.size(), PlayerColor.values().length));
+            players.clear();
+
+            List<String> assignmentPairs = new ArrayList<>();
+            for (int i = 0; i < seats.size(); i++) {
+                ClientHandler member = members.get(i);
+                PlayerColor color = seats.get(i);
+                Player player = new Player(member.getNickname(), color);
+                players.add(player);
+                assignmentPairs.add(member.getNickname() + ":" + color.name());
+            }
+
+            String assignmentsCsv = String.join(",", assignmentPairs);
+            logger.info("Match started in room {}: {}", room.getRoomCode(), assignmentsCsv);
+            room.broadcast(Protocol.CMD_GAME_STARTED + Protocol.SEPARATOR + assignmentsCsv);
+            String testDice = testDiceMessage();
+            if (testDice != null) {
+                room.broadcast(testDice); // everyone sees a "Test dice" badge
+            }
+
+            currentTurnIndex = 0;
+            consecutiveSixes = 0;
+            startTurn();
+        } finally {
+            lock.unlock();
         }
-
-        List<PlayerColor> seats = PlayerColor.seatsFor(Math.min(members.size(), PlayerColor.values().length));
-        players.clear();
-
-        List<String> assignmentPairs = new ArrayList<>();
-        for (int i = 0; i < seats.size(); i++) {
-            ClientHandler member = members.get(i);
-            PlayerColor color = seats.get(i);
-            Player player = new Player(member.getNickname(), color);
-            players.add(player);
-            assignmentPairs.add(member.getNickname() + ":" + color.name());
-        }
-
-        String assignmentsCsv = String.join(",", assignmentPairs);
-        logger.info("Match started in room {}: {}", room.getRoomCode(), assignmentsCsv);
-        room.broadcast(Protocol.CMD_GAME_STARTED + Protocol.SEPARATOR + assignmentsCsv);
-        String testDice = testDiceMessage();
-        if (testDice != null) {
-            room.broadcast(testDice); // everyone sees a "Test dice" badge
-        }
-
-        currentTurnIndex = 0;
-        consecutiveSixes = 0;
-        startTurn();
     }
 
-    private synchronized void startTurn() {
-        if (gameOver || players.isEmpty()) {
-            return;
+    private void startTurn() {
+        lock.lock();
+        try {
+            if (gameOver || players.isEmpty()) {
+                return;
+            }
+
+            hasRolled = false;
+            lastRoll = 0;
+            legalMoves.clear();
+
+            Player current = players.get(currentTurnIndex);
+            long turnMillis = turnTimeoutSeconds * 1000L;
+            turnDeadline = System.currentTimeMillis() + turnMillis;
+
+            // send time left, not a deadline: client and server clocks may not agree
+            room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnMillis);
+
+            if (turnTimer != null) {
+                turnTimer.cancel(false);
+            }
+            long serial = ++turnSerial;
+            turnTimer = timerExecutor.schedule(() -> onTurnTimer(serial), turnTimeoutSeconds, TimeUnit.SECONDS);
+        } finally {
+            lock.unlock();
         }
-
-        hasRolled = false;
-        lastRoll = 0;
-        legalMoves.clear();
-
-        Player current = players.get(currentTurnIndex);
-        long turnMillis = turnTimeoutSeconds * 1000L;
-        turnDeadline = System.currentTimeMillis() + turnMillis;
-
-        // send time left, not a deadline: client and server clocks may not agree
-        room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnMillis);
-
-        if (turnTimer != null) {
-            turnTimer.cancel(false);
-        }
-        long serial = ++turnSerial;
-        turnTimer = timerExecutor.schedule(() -> onTurnTimer(serial), turnTimeoutSeconds, TimeUnit.SECONDS);
     }
 
     // everything a late joiner needs to draw the board and the turn
-    public synchronized String buildStateMessage() {
-        String assignments = players.stream()
-                .map(p -> p.getNickname() + ":" + p.getColor().name())
-                .collect(Collectors.joining(","));
-        String pawnSteps = players.stream()
-                .flatMap(p -> p.getPawns().stream())
-                .map(pawn -> pawn.getId() + ":" + pawn.getSteps())
-                .collect(Collectors.joining(","));
-        Player current = getCurrentPlayer();
-        String turnNick = current != null ? current.getNickname() : "";
-        long millisLeft = Math.max(0, turnDeadline - System.currentTimeMillis());
-        int roll = hasRolled ? lastRoll : 0;
+    public String buildStateMessage() {
+        lock.lock();
+        try {
+            String assignments = players.stream()
+                    .map(p -> p.getNickname() + ":" + p.getColor().name())
+                    .collect(Collectors.joining(","));
+            String pawnSteps = players.stream()
+                    .flatMap(p -> p.getPawns().stream())
+                    .map(pawn -> pawn.getId() + ":" + pawn.getSteps())
+                    .collect(Collectors.joining(","));
+            Player current = getCurrentPlayer();
+            String turnNick = current != null ? current.getNickname() : "";
+            long millisLeft = Math.max(0, turnDeadline - System.currentTimeMillis());
+            int roll = hasRolled ? lastRoll : 0;
 
-        String places = finishOrder.stream()
-                .map(p -> p.getNickname() + ":" + (finishOrder.indexOf(p) + 1))
-                .collect(Collectors.joining(","));
+            String places = finishOrder.stream()
+                    .map(p -> p.getNickname() + ":" + (finishOrder.indexOf(p) + 1))
+                    .collect(Collectors.joining(","));
 
-        return Protocol.CMD_GAME_STATE + Protocol.SEPARATOR + assignments
-                + Protocol.SEPARATOR + pawnSteps
-                + Protocol.SEPARATOR + turnNick
-                + Protocol.SEPARATOR + millisLeft
-                + Protocol.SEPARATOR + roll
-                + Protocol.SEPARATOR + places;
+            return Protocol.CMD_GAME_STATE + Protocol.SEPARATOR + assignments
+                    + Protocol.SEPARATOR + pawnSteps
+                    + Protocol.SEPARATOR + turnNick
+                    + Protocol.SEPARATOR + millisLeft
+                    + Protocol.SEPARATOR + roll
+                    + Protocol.SEPARATOR + places;
+        } finally {
+            lock.unlock();
+        }
     }
 
     // runs action while holding this game's lock: no game message goes out meanwhile (Room.join)
-    public synchronized void runLocked(Runnable action) {
-        action.run();
+    public void runLocked(Runnable action) {
+        lock.lock();
+        try {
+            action.run();
+        } finally {
+            lock.unlock();
+        }
     }
 
     // TEST_DICE|value when the dice are fixed by config, otherwise null
@@ -168,12 +193,22 @@ public class GameRoom {
         return fixed > 0 ? Protocol.CMD_TEST_DICE + Protocol.SEPARATOR + fixed : null;
     }
 
-    synchronized long getTurnSerial() {
-        return turnSerial;
+    long getTurnSerial() {
+        lock.lock();
+        try {
+            return turnSerial;
+        } finally {
+            lock.unlock();
+        }
     }
 
-    public synchronized List<String> getFinishOrder() {
-        return finishOrder.stream().map(Player::getNickname).toList();
+    public List<String> getFinishOrder() {
+        lock.lock();
+        try {
+            return finishOrder.stream().map(Player::getNickname).toList();
+        } finally {
+            lock.unlock();
+        }
     }
 
     // still playing: not finished (players who left are removed from the list)
@@ -209,134 +244,154 @@ public class GameRoom {
         }
     }
 
-    public synchronized void handleRoll(ClientHandler client) {
-        if (gameOver) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game is over.");
-            return;
-        }
-
-        Player current = getCurrentPlayer();
-        if (current == null || !current.getNickname().equalsIgnoreCase(client.getNickname())) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Not your turn to roll.");
-            return;
-        }
-
-        if (hasRolled) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You already rolled.");
-            return;
-        }
-
-        int roll = dice.roll();
-        lastRoll = roll;
-        hasRolled = true;
-
-        room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
-
-        if (roll == 6) {
-            consecutiveSixes++;
-            if (consecutiveSixes == 3) {
-                forfeitForThreeSixes(current);
+    public void handleRoll(ClientHandler client) {
+        lock.lock();
+        try {
+            if (gameOver) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game is over.");
                 return;
             }
-        } else {
-            consecutiveSixes = 0;
-        }
 
-        legalMoves = ruleEngine.getLegalMoves(current, roll, players);
-
-        if (legalMoves.isEmpty()) {
-            room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
-            // nothing to move, pass the turn
-            advanceTurn();
-        } else {
-            String movesCsv = legalMoves.stream().map(Pawn::getId).collect(Collectors.joining(","));
-            room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR + movesCsv);
-            // wait for MOVE_PAWN even when there's only one option
-        }
-    }
-
-    public synchronized void handleMove(ClientHandler client, String pawnId) {
-        if (gameOver) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game is over.");
-            return;
-        }
-
-        Player current = getCurrentPlayer();
-        if (current == null || !current.getNickname().equalsIgnoreCase(client.getNickname())) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Not your turn to move.");
-            return;
-        }
-
-        if (!hasRolled) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Roll the dice first.");
-            return;
-        }
-
-        Pawn targetPawn = null;
-        for (Pawn p : legalMoves) {
-            if (p.getId().equalsIgnoreCase(pawnId.trim())) {
-                targetPawn = p;
-                break;
+            Player current = getCurrentPlayer();
+            if (current == null || !current.getNickname().equalsIgnoreCase(client.getNickname())) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Not your turn to roll.");
+                return;
             }
-        }
 
-        if (targetPawn == null) {
-            client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Can't move " + pawnId);
-            return;
-        }
+            if (hasRolled) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You already rolled.");
+                return;
+            }
 
-        doMove(current, targetPawn);
-    }
+            int roll = dice.roll();
+            lastRoll = roll;
+            hasRolled = true;
 
-    private synchronized void doMove(Player player, Pawn pawn) {
-        if (turnTimer != null) {
-            turnTimer.cancel(false);
-        }
+            room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
 
-        RuleEngine.MoveResult result = ruleEngine.applyMove(player, pawn, lastRoll, players);
-
-        room.broadcast(Protocol.CMD_PAWN_MOVED + Protocol.SEPARATOR + pawn.getId() + Protocol.SEPARATOR + result.getNewSteps());
-
-        for (Pawn captured : result.getCapturedPawns()) {
-            room.broadcast(Protocol.CMD_PAWN_CAPTURED + Protocol.SEPARATOR + captured.getId() + Protocol.SEPARATOR + pawn.getId());
-            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " captured " + captured.getColor().getDisplayName() + "'s pawn (" + captured.getId() + ")!");
-        }
-
-        // all 4 home: they get a place and sit out from now on; the game goes on until one is left
-        if (result.isGameWon() && isActive(player)) {
-            recordFinish(player);
-            if (activeCount() <= 1) {
-                endWithRanking();
+            if (roll == 6) {
+                consecutiveSixes++;
+                if (consecutiveSixes == 3) {
+                    forfeitForThreeSixes(current);
+                    return;
+                }
             } else {
-                advanceTurn(); // no extra turn once you're finished
+                consecutiveSixes = 0;
             }
-            return;
-        }
 
-        if (result.isExtraTurn()) {
-            if (lastRoll != 6) {
-                consecutiveSixes = 0; // extra turn came from a capture/finish, not a 6
+            legalMoves = ruleEngine.getLegalMoves(current, roll, players);
+
+            if (legalMoves.isEmpty()) {
+                room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
+                // nothing to move, pass the turn
+                advanceTurn();
+            } else {
+                String movesCsv = legalMoves.stream().map(Pawn::getId).collect(Collectors.joining(","));
+                room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR + movesCsv);
+                // wait for MOVE_PAWN even when there's only one option
             }
-            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " earned an extra turn!");
-            startTurn(); // same player goes again
-        } else {
-            advanceTurn();
+        } finally {
+            lock.unlock();
         }
     }
 
-    private synchronized void advanceTurn() {
-        if (turnTimer != null) {
-            turnTimer.cancel(false);
-        }
-        consecutiveSixes = 0;
-        // next player clockwise, skipping anyone who has already finished
-        for (int i = 0; i < players.size(); i++) {
-            currentTurnIndex = (currentTurnIndex + 1) % players.size();
-            if (isActive(players.get(currentTurnIndex))) {
-                break;
+    public void handleMove(ClientHandler client, String pawnId) {
+        lock.lock();
+        try {
+            if (gameOver) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "The game is over.");
+                return;
             }
+
+            Player current = getCurrentPlayer();
+            if (current == null || !current.getNickname().equalsIgnoreCase(client.getNickname())) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Not your turn to move.");
+                return;
+            }
+
+            if (!hasRolled) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Roll the dice first.");
+                return;
+            }
+
+            Pawn targetPawn = null;
+            for (Pawn p : legalMoves) {
+                if (p.getId().equalsIgnoreCase(pawnId.trim())) {
+                    targetPawn = p;
+                    break;
+                }
+            }
+
+            if (targetPawn == null) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Can't move " + pawnId);
+                return;
+            }
+
+            doMove(current, targetPawn);
+        } finally {
+            lock.unlock();
         }
-        startTurn();
+    }
+
+    private void doMove(Player player, Pawn pawn) {
+        lock.lock();
+        try {
+            if (turnTimer != null) {
+                turnTimer.cancel(false);
+            }
+
+            RuleEngine.MoveResult result = ruleEngine.applyMove(player, pawn, lastRoll, players);
+
+            room.broadcast(Protocol.CMD_PAWN_MOVED + Protocol.SEPARATOR + pawn.getId() + Protocol.SEPARATOR + result.getNewSteps());
+
+            for (Pawn captured : result.getCapturedPawns()) {
+                room.broadcast(Protocol.CMD_PAWN_CAPTURED + Protocol.SEPARATOR + captured.getId() + Protocol.SEPARATOR + pawn.getId());
+                room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " captured " + captured.getColor().getDisplayName() + "'s pawn (" + captured.getId() + ")!");
+            }
+
+            // all 4 home: they get a place and sit out from now on; the game goes on until one is left
+            if (result.isGameWon() && isActive(player)) {
+                recordFinish(player);
+                if (activeCount() <= 1) {
+                    endWithRanking();
+                } else {
+                    advanceTurn(); // no extra turn once you're finished
+                }
+                return;
+            }
+
+            if (result.isExtraTurn()) {
+                if (lastRoll != 6) {
+                    consecutiveSixes = 0; // extra turn came from a capture/finish, not a 6
+                }
+                room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " earned an extra turn!");
+                startTurn(); // same player goes again
+            } else {
+                advanceTurn();
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void advanceTurn() {
+        lock.lock();
+        try {
+            if (turnTimer != null) {
+                turnTimer.cancel(false);
+            }
+            consecutiveSixes = 0;
+            // next player clockwise, skipping anyone who has already finished
+            for (int i = 0; i < players.size(); i++) {
+                currentTurnIndex = (currentTurnIndex + 1) % players.size();
+                if (isActive(players.get(currentTurnIndex))) {
+                    break;
+                }
+            }
+            startTurn();
+        } finally {
+            lock.unlock();
+        }
     }
 
     // Three consecutive 6s forfeits the turn
@@ -362,99 +417,119 @@ public class GameRoom {
     }
 
     // only if that turn is still the current one; the failure may have come after the turn moved on
-    private synchronized void passTurnAfterError(long serial) {
-        if (gameOver || players.isEmpty() || serial != turnSerial) {
-            return;
+    private void passTurnAfterError(long serial) {
+        lock.lock();
+        try {
+            if (gameOver || players.isEmpty() || serial != turnSerial) {
+                return;
+            }
+            advanceTurn();
+        } finally {
+            lock.unlock();
         }
-        advanceTurn();
     }
 
     // Turn timer ran out: roll for them if needed, then play the first legal move.
     // cancel(false) can't stop a timeout that already started and is waiting for the lock,
     // so a timeout from an earlier turn is ignored here
-    synchronized void handleTurnTimeout(long serial) {
-        if (gameOver || players.isEmpty() || serial != turnSerial) {
-            return;
-        }
-
-        Player current = getCurrentPlayer();
-        logger.info("Turn timeout for player {} in room {}", current.getNickname(), room.getRoomCode());
-        room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Turn timed out for " + current.getNickname() + ".");
-
-        if (!hasRolled) {
-            int roll = dice.roll();
-            lastRoll = roll;
-            hasRolled = true;
-            room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
-
-            if (roll == 6) {
-                consecutiveSixes++;
-                if (consecutiveSixes == 3) {
-                    forfeitForThreeSixes(current); // same notice as a manual roll
-                    return;
-                }
-            } else {
-                consecutiveSixes = 0;
-            }
-
-            legalMoves = ruleEngine.getLegalMoves(current, roll, players);
-            if (legalMoves.isEmpty()) {
-                advanceTurn();
-            } else {
-                doMove(current, legalMoves.get(0));
-            }
-        } else if (!legalMoves.isEmpty()) {
-            doMove(current, legalMoves.get(0));
-        } else {
-            advanceTurn();
-        }
-    }
-
-    public synchronized void handlePlayerLeft(String nickname) {
-        if (gameOver || players.isEmpty()) {
-            return;
-        }
-
-        Player leavingPlayer = null;
-        for (Player p : players) {
-            if (p.getNickname().equalsIgnoreCase(nickname)) {
-                leavingPlayer = p;
-                break;
-            }
-        }
-
-        if (leavingPlayer != null) {
-            int leavingIndex = players.indexOf(leavingPlayer);
-            boolean isCurrentTurn = (leavingIndex == currentTurnIndex);
-
-            players.remove(leavingIndex);
-
-            // one (or no) player still playing: rank them last and end
-            if (activeCount() <= 1) {
-                endWithRanking();
+    void handleTurnTimeout(long serial) {
+        lock.lock();
+        try {
+            if (gameOver || players.isEmpty() || serial != turnSerial) {
                 return;
             }
 
-            if (isCurrentTurn) {
-                // the next seat clockwise now has this index; skip it too if it's finished
-                currentTurnIndex = currentTurnIndex % players.size();
-                if (!isActive(players.get(currentTurnIndex))) {
-                    currentTurnIndex = (currentTurnIndex - 1 + players.size()) % players.size();
+            Player current = getCurrentPlayer();
+            logger.info("Turn timeout for player {} in room {}", current.getNickname(), room.getRoomCode());
+            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Turn timed out for " + current.getNickname() + ".");
+
+            if (!hasRolled) {
+                int roll = dice.roll();
+                lastRoll = roll;
+                hasRolled = true;
+                room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
+
+                if (roll == 6) {
+                    consecutiveSixes++;
+                    if (consecutiveSixes == 3) {
+                        forfeitForThreeSixes(current); // same notice as a manual roll
+                        return;
+                    }
+                } else {
+                    consecutiveSixes = 0;
+                }
+
+                legalMoves = ruleEngine.getLegalMoves(current, roll, players);
+                if (legalMoves.isEmpty()) {
                     advanceTurn();
                 } else {
-                    startTurn();
+                    doMove(current, legalMoves.get(0));
                 }
-            } else if (leavingIndex < currentTurnIndex) {
-                currentTurnIndex--;
+            } else if (!legalMoves.isEmpty()) {
+                doMove(current, legalMoves.get(0));
+            } else {
+                advanceTurn();
             }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void handlePlayerLeft(String nickname) {
+        lock.lock();
+        try {
+            if (gameOver || players.isEmpty()) {
+                return;
+            }
+
+            Player leavingPlayer = null;
+            for (Player p : players) {
+                if (p.getNickname().equalsIgnoreCase(nickname)) {
+                    leavingPlayer = p;
+                    break;
+                }
+            }
+
+            if (leavingPlayer != null) {
+                int leavingIndex = players.indexOf(leavingPlayer);
+                boolean isCurrentTurn = (leavingIndex == currentTurnIndex);
+
+                players.remove(leavingIndex);
+
+                // one (or no) player still playing: rank them last and end
+                if (activeCount() <= 1) {
+                    endWithRanking();
+                    return;
+                }
+
+                if (isCurrentTurn) {
+                    // the next seat clockwise now has this index; skip it too if it's finished
+                    currentTurnIndex = currentTurnIndex % players.size();
+                    if (!isActive(players.get(currentTurnIndex))) {
+                        currentTurnIndex = (currentTurnIndex - 1 + players.size()) % players.size();
+                        advanceTurn();
+                    } else {
+                        startTurn();
+                    }
+                } else if (leavingIndex < currentTurnIndex) {
+                    currentTurnIndex--;
+                }
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
     // ends the match and cancels its timer; the shared scheduler keeps running for other games
-    public synchronized void stop() {
-        gameOver = true;
-        if (turnTimer != null) {
-            turnTimer.cancel(false);
+    public void stop() {
+        lock.lock();
+        try {
+            gameOver = true;
+            if (turnTimer != null) {
+                turnTimer.cancel(false);
+            }
+        } finally {
+            lock.unlock();
         }
     }
 }
