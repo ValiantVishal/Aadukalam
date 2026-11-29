@@ -185,6 +185,33 @@ class VoiceRelayTest {
     }
 
     @Test
+    @DisplayName("Registering again keeps the learned address and the speaker id")
+    void reRegisterKeepsAddress() throws IOException, InterruptedException {
+        DummyClientHandler alice = new DummyClientHandler("alice", localhost);
+        DummyClientHandler bob = new DummyClientHandler("bob", localhost);
+        roomWith(alice, bob);
+        int aliceToken = 70707070;
+        int bobToken = 80808080;
+        voiceRelay.registerClient(aliceToken, alice);
+        int bobSpeaker = voiceRelay.registerClient(bobToken, bob);
+
+        try (DatagramSocket aliceUdp = new DatagramSocket(); DatagramSocket bobUdp = new DatagramSocket()) {
+            bobUdp.setSoTimeout(RECEIVE_TIMEOUT_MS);
+            send(bobUdp, bobToken, 0, 0);
+            send(aliceUdp, aliceToken, 0, 0);
+            Thread.sleep(50);
+
+            // a second VOICE_REGISTER; the client sends no new hello for the same token
+            assertEquals(bobSpeaker, voiceRelay.registerClient(bobToken, bob));
+
+            send(aliceUdp, aliceToken, 1, 320);
+            DatagramPacket recv = new DatagramPacket(new byte[1024], 1024);
+            bobUdp.receive(recv); // times out if bob's address was forgotten
+            assertEquals(328, recv.getLength());
+        }
+    }
+
+    @Test
     @DisplayName("Packets bigger than one frame are dropped, not forwarded cut short")
     void oversizedDropped() throws IOException, InterruptedException {
         DummyClientHandler alice = new DummyClientHandler("alice", localhost);

@@ -104,12 +104,16 @@ public class VoiceRelay implements Runnable {
         return new Registration(token, speakerId);
     }
 
-    // registers again under a token the client already has; returns the public speaker id
+    // Registers under a token the client already has; returns the public speaker id.
+    // A repeat VOICE_REGISTER keeps the learned UDP address: the client doesn't send a new
+    // hello for the same token, so forgetting it would cut off its incoming audio.
     public int registerClient(int voiceToken, ClientHandler clientHandler) {
-        int speakerId = nextSpeakerId.getAndIncrement();
-        registeredClients.put(voiceToken, new VoiceClientInfo(speakerId, clientHandler));
-        logger.info("Registered voice for client {} (speaker {})", clientHandler.getNickname(), speakerId);
-        return speakerId;
+        VoiceClientInfo info = registeredClients.compute(voiceToken, (k, old) ->
+                old != null && old.getClientHandler() == clientHandler
+                        ? old
+                        : new VoiceClientInfo(nextSpeakerId.getAndIncrement(), clientHandler));
+        logger.info("Registered voice for client {} (speaker {})", clientHandler.getNickname(), info.getSpeakerId());
+        return info.getSpeakerId();
     }
 
     public void unregisterClient(int voiceToken) {
