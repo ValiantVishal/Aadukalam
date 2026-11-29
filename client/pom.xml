@@ -21,6 +21,11 @@
             <groupId>com.ludorooms</groupId>
             <artifactId>shared</artifactId>
         </dependency>
+        <!-- "Host a Game" runs the server inside the app -->
+        <dependency>
+            <groupId>com.ludorooms</groupId>
+            <artifactId>server</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>

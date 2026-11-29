@@ -61,3 +61,6 @@ CLAUDE.local.md
 
 # local working notes (audit tables, summaries)
 docs/notes/
+
+# packaging output
+packaging/out/
