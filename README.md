@@ -90,10 +90,11 @@ You need JDK 21 or newer. Maven is optional because the repo includes the wrappe
 .\mvnw.cmd clean package    # Windows
 ```
 
-This runs the tests and builds two runnable jars:
+This runs the tests and builds two runnable jars, named after the version in `pom.xml`
+(1.0.2 here; the number changes with each release):
 
-- `client/target/client-1.0.0-SNAPSHOT.jar`: the app (it contains the server for Host a Game)
-- `server/target/server-1.0.0-SNAPSHOT.jar`: the standalone server
+- `client/target/client-1.0.2.jar`: the app (it contains the server for Host a Game)
+- `server/target/server-1.0.2.jar`: the standalone server
 
 Add `-DskipTests` if you just want the jars. A running server locks its jar, so stop it
 before `clean`.
@@ -106,10 +107,10 @@ GitHub Actions runs the tests on every push and builds a release (Windows, plus 
 ## Running from the jars
 
 ```bash
-java -jar client/target/client-1.0.0-SNAPSHOT.jar          # the app: Host or Join
-java -jar client/target/client-1.0.0-SNAPSHOT.jar --cli    # terminal client
-java -jar server/target/server-1.0.0-SNAPSHOT.jar          # dedicated server, with its window
-java -jar server/target/server-1.0.0-SNAPSHOT.jar --nogui  # dedicated server, console only
+java -jar client/target/client-1.0.2.jar          # the app: Host or Join
+java -jar client/target/client-1.0.2.jar --cli    # terminal client
+java -jar server/target/server-1.0.2.jar          # dedicated server, with its window
+java -jar server/target/server-1.0.2.jar --nogui  # dedicated server, console only
 ```
 
 To test on one machine, start the app twice: Host in one, Join in the other.
@@ -188,7 +189,8 @@ example `CHAT|alice|12:00:00|hi`. All the commands are in `shared/.../Protocol.j
 - The app isn't code-signed, hence the SmartScreen step.
 - The microphone stays open while you're in a room, even with push-to-talk off.
   Audio is only sent while it's on.
-- Voice is 8 kHz mono, so it sounds like a phone call.
+- Voice is 16 kHz mono PCM (about 270 kbit/s per talking player; `audio.mulaw.enabled=true`
+  halves it). Press **F3** in the app to see live voice numbers: delay, loss, jitter, buffers.
 
 ## License
 

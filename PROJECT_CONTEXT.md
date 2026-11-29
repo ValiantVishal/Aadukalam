@@ -346,9 +346,11 @@ Keys the code **actually reads**:
 | `server.nick.timeout.seconds` | `10` | A socket that hasn't sent `NICK` by then is closed |
 | `server.join.max.failures` / `server.join.failure.window.seconds` | `5` / `30` | Wrong room codes per IP before `JOIN` is refused for the rest of the window |
 | `server.chat.max.messages` / `server.chat.window.seconds` | `5` / `10` | Chat rate limit per client |
-| `audio.sample.rate` / `audio.sample.size.bits` / `audio.channels` / `audio.signed` / `audio.big.endian` | 8000 / 16 / 1 / true / false | Audio format |
-| `audio.frame.bytes` | `320` | 20 ms frame size |
+| `audio.sample.rate` / `audio.sample.size.bits` / `audio.channels` / `audio.signed` / `audio.big.endian` | 16000 / 16 / 1 / true / false | Audio format (wideband) |
+| `audio.frame.bytes` | `640` | The relay's packet limit: one 20 ms frame (the client derives its frame size from the format) |
 | `audio.mulaw.enabled` | `false` | Sender-side µ-law compression |
+| `audio.noise.gate.dbfs` | `-48` | Mic frames quieter than this aren't sent (300 ms hangover after speech); `-90` = off |
+| `-Dvoice.speaker.frames` | `2` | Speaker line in 20 ms frames (system property); 3 if a slow PC crackles |
 | `game.turn.timeout.seconds` | `15` | Turn timer (`GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS`) |
 | `game.nomove.hold.ms` / `game.dice.animation.ms` | `2000` / `1400` | A turn without a move (no legal move, three 6s, time up) is held this long before `TURN_CHANGED`; after a roll the dice animation comes first (keep it equal to the client's `DICE_ROLL_MS`). Tests run with `0` (surefire) |
 | `game.dice.fixed.value` | `0` (off) | **Debug:** forces every dice roll. A `-D` system property overrides the file. When set, the server prints a WARNING at startup and every client shows a "TEST DICE" badge. |
@@ -366,18 +368,18 @@ Room capacity, code length, chat length and the line length are constants in `Pr
 chmod +x mvnw && ./mvnw clean package
 ```
 Build outputs:
-- `server/target/server-1.0.0-SNAPSHOT.jar` (main class `com.ludorooms.server.ChatServer`)
-- `client/target/client-1.0.0-SNAPSHOT.jar` (main class `com.ludorooms.client.ChatClient`; contains the server)
+- `server/target/server-1.0.2.jar` (main class `com.ludorooms.server.ChatServer`)
+- `client/target/client-1.0.2.jar` (main class `com.ludorooms.client.ChatClient`; contains the server)
 
 Downloads without Java: `.\packaginguild-windows.ps1 [-SkipTests] [-SkipInstaller] [-SkipServer]` → `packaging/out/`
 (installer ≈ 33 MB, portable zip ≈ 31 MB, server zip ≈ 33 MB). See `packaging/README.md`.
 
 ### Run
 ```bash
-java -jar client/target/client-1.0.0-SNAPSHOT.jar          # the app: Host a Game / Join a Game
-java -jar client/target/client-1.0.0-SNAPSHOT.jar --cli    # terminal client (chat + voice only)
-java -jar server/target/server-1.0.0-SNAPSHOT.jar          # dedicated server with its window
-java -jar server/target/server-1.0.0-SNAPSHOT.jar --nogui  # dedicated server in the console
+java -jar client/target/client-1.0.2.jar          # the app: Host a Game / Join a Game
+java -jar client/target/client-1.0.2.jar --cli    # terminal client (chat + voice only)
+java -jar server/target/server-1.0.2.jar          # dedicated server with its window
+java -jar server/target/server-1.0.2.jar --nogui  # dedicated server in the console
 ```
 For a quick local test, start the app twice: Host in one, Join in the other (the list finds it, or type `127.0.0.1`).
 
@@ -433,7 +435,10 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 - `ServerConnection`: a reader thread, a 10 s ping, and parsing of every server command into `UiEventBus` events. The terminal client also gets a console line per event (`setConsoleOutput`).
 - `VoiceClient`: UDP hello, push-to-talk transmit, receive loop, local mute by nickname, deafen, and "is speaking / stopped" detection (1 s of silence).
 - `AudioCapture`: 20 ms frames from the mic.
-- `AudioPlayback`: per-speaker jitter buffer (3 frames ≈ 60 ms), drops out-of-order packets, caps the queue at 10 frames, mixes speakers with clipping protection, cleans up idle streams.
+- `AudioPlayback`: paced by the blocking write to a 40 ms speaker line (no sleep), one `JitterBuffer` per speaker, mixes speakers with clipping protection, cleans up idle streams.
+- `JitterBuffer`: ordered by sequence number (late/out-of-order frames still play if in time), adaptive target 40–120 ms from the measured jitter, moves its play timing later when frames arrive just too late, trims a backlog, conceals a lost frame (last frame once, fading out).
+- `AudioCapture`: 16 kHz 20 ms frames, noise gate (`NoiseGate`), fade in/out when talking starts and stops (`TalkFades`). Audio threads run at high priority; voice sockets ask for DSCP EF (`VoiceQos`).
+- F3 overlay (`VoiceStatsOverlay`, `VoiceStats`): receiving delay, loss, jitter, buffer depths, line sizes, missing frames, line underruns, packets per second.
 - Automatic µ-law decode when the payload is 160 bytes.
 
 ### Client: Swing GUI (default)
@@ -678,7 +683,7 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 - **Host a Game runs the server in the app.** `MainFrame.lanHost` is non-null while hosting; every way out (Leave, game-over Leave, window close, failed join) goes through `disconnect()` / `stopHosting()`, which must stay that way so ports are freed. The host's leave always confirms first.
 - **Discovery format and the app version are compatibility contracts.** Changing `Discovery` fields means bumping its format number; players must run the same `AppVersion` (the server refuses others).
 - **Config lookup depends on the working directory.** Run the JARs from the folder that contains `config.properties`, or rely on the bundled defaults.
-- **Voice is push-to-talk and starts automatically on `ROOM_JOINED`** (the client sends `VOICE_REGISTER` itself). The audio format must match on all clients (8 kHz / 16-bit / mono / LE). µ-law is detected on receive by payload length (160 bytes).
+- **Voice is push-to-talk and starts automatically on `ROOM_JOINED`** (the client sends `VOICE_REGISTER` itself). The audio format must match on all clients (16 kHz / 16-bit / mono / LE, 640-byte frames; the version check keeps clients in step). µ-law is detected on receive by payload length (half a frame, 320 bytes).
 - **Don't commit build output.** `target/` is ignored. `.agents/` and `skills-lock.json` are ignored too.
 - `GameNotices` matches the server's SYSTEM wording (extra turn, timeout, forfeit, join/leave, host, kick). If you reword those messages in `GameRoom`/`ClientHandler`, update it.
 - Commit style: short lowercase messages (`rules: …`, `ui: …`). Work happens on feature branches (`feature/frontend`, `feature/game-ui`, `cleanup/game-ui`) and merges into `main`.
