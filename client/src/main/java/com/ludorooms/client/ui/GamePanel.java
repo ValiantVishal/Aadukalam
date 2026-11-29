@@ -29,6 +29,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private static final int SIDEBAR_MAX = 360;
     private static final double SIDEBAR_SHARE = 0.24;
     private static final int PAWNS_PER_PLAYER = 4;
+    static final String NO_MOVES = "No moves \u2013 turn passes";
 
     private final MainFrame mainFrame;
 
@@ -376,10 +377,11 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private void applyValidMoves(List<String> validPawnIds) {
         lastValidMoves = new ArrayList<>(validPawnIds);
-        // empty list = nothing to move; the turn passes right away, so say so.
+        // empty list = nothing to move; the server holds the turn a moment, then passes it.
         // (an empty list after a 6 is the three-6s forfeit, which has its own message)
         if (validPawnIds.isEmpty() && lastRoll != 6 && !lastRoller.isEmpty()) {
-            gameBoardPanel.showToast((isMe(lastRoller) ? "You" : lastRoller) + " rolled a " + lastRoll + ": no moves", UiTheme.TEXT_MUTED, false);
+            gameBoardPanel.showToast((isMe(lastRoller) ? "You" : lastRoller) + " rolled a " + lastRoll
+                    + ". " + NO_MOVES, UiTheme.TEXT_MUTED, false);
         }
         // VALID_MOVES goes to everyone, but only the current player may click
         gameBoardPanel.setValidMoves(validPawnIds, myTurn);

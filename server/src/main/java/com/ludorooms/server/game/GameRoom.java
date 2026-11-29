@@ -29,6 +29,12 @@ public class GameRoom {
     public static final int MIN_PLAYERS = 2;
     // rolling this many sixes in a row forfeits the turn
     static final int MAX_SIXES_IN_A_ROW = 3;
+    // A turn that ends without a move (no legal move, three 6s, time up) stays on screen this
+    // long before the next one starts (game.nomove.hold.ms), so everyone sees the die and the
+    // message. After a roll the die's animation comes first (game.dice.animation.ms, the same
+    // as the client's UiTheme.DICE_ROLL_MS). The next player's timer starts only after that.
+    public static final int DEFAULT_NO_MOVE_HOLD_MS = 2000;
+    public static final int DEFAULT_DICE_ANIMATION_MS = 1400;
 
     private final Room room;
     private final List<Player> players = new ArrayList<>();
@@ -50,8 +56,13 @@ public class GameRoom {
     private long turnSerial = 0;
     private long turnDeadline = 0; // server clock, only used to work out time left for GAME_STATE
     private volatile boolean gameOver = false;
+    // the turn is over and will pass after the hold: nobody may roll or move meanwhile
+    private boolean turnEnding = false;
+    private ScheduledFuture<?> passTimer;
 
     private final int turnTimeoutSeconds;
+    private long diceAnimationMs;
+    private long noMoveHoldMs;
 
     public GameRoom(Room room) {
         this(room, room.getGameTimers());
@@ -61,6 +72,19 @@ public class GameRoom {
         this.room = room;
         this.timerExecutor = timerExecutor;
         this.turnTimeoutSeconds = ConfigLoader.getInt("game.turn.timeout.seconds", DEFAULT_TURN_TIMEOUT_SECONDS);
+        this.diceAnimationMs = Math.max(0, ConfigLoader.getInt("game.dice.animation.ms", DEFAULT_DICE_ANIMATION_MS));
+        this.noMoveHoldMs = Math.max(0, ConfigLoader.getInt("game.nomove.hold.ms", DEFAULT_NO_MOVE_HOLD_MS));
+    }
+
+    // tests: short holds
+    void setPassHold(long diceAnimationMs, long noMoveHoldMs) {
+        lock.lock();
+        try {
+            this.diceAnimationMs = diceAnimationMs;
+            this.noMoveHoldMs = noMoveHoldMs;
+        } finally {
+            lock.unlock();
+        }
     }
 
     public Dice getDice() {
@@ -130,6 +154,11 @@ public class GameRoom {
         hasRolled = false;
         lastRoll = 0;
         legalMoves.clear();
+        turnEnding = false;
+        if (passTimer != null) {
+            passTimer.cancel(false);
+            passTimer = null;
+        }
 
         Player current = players.get(currentTurnIndex);
         long turnMillis = turnTimeoutSeconds * 1000L;
@@ -257,6 +286,11 @@ public class GameRoom {
                 return;
             }
 
+            if (turnEnding) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Your turn is over.");
+                return;
+            }
+
             if (hasRolled) {
                 client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You already rolled.");
                 return;
@@ -282,8 +316,8 @@ public class GameRoom {
 
             if (legalMoves.isEmpty()) {
                 room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
-                // nothing to move, pass the turn
-                advanceTurn();
+                // nothing to move: everyone sees the die land and the result, then the turn passes
+                passTurnAfterHold(true);
             } else if (shouldAutoMoveSingleBoardPawn(current, legalMoves)) {
                 doMove(current, legalMoves.get(0));
             } else {
@@ -326,6 +360,11 @@ public class GameRoom {
             Player current = getCurrentPlayer();
             if (current == null || !current.getNickname().equalsIgnoreCase(client.getNickname())) {
                 client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Not your turn to move.");
+                return;
+            }
+
+            if (turnEnding) {
+                client.sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Your turn is over.");
                 return;
             }
 
@@ -410,7 +449,39 @@ public class GameRoom {
     private void forfeitForThreeSixes(Player current) {
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Three consecutive 6s rolled! Turn forfeited for " + current.getNickname() + ".");
         room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
-        advanceTurn();
+        passTurnAfterHold(true);
+    }
+
+    // The turn ends without a move. TURN_CHANGED goes out after the die has landed (afterRoll)
+    // and the hold, so the next player's timer starts only when their turn really begins.
+    private void passTurnAfterHold(boolean afterRoll) {
+        assert lock.isHeldByCurrentThread();
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
+        }
+        long delay = noMoveHoldMs + (afterRoll ? diceAnimationMs : 0);
+        if (delay <= 0) {
+            advanceTurn();
+            return;
+        }
+        turnEnding = true;
+        long serial = turnSerial;
+        passTimer = timerExecutor.schedule(() -> onPassTimer(serial), delay, TimeUnit.MILLISECONDS);
+    }
+
+    // timer thread: pass the turn, unless it moved on meanwhile (a player left, the game ended)
+    void onPassTimer(long serial) {
+        lock.lock();
+        try {
+            if (gameOver || players.isEmpty() || serial != turnSerial) {
+                return;
+            }
+            advanceTurn();
+        } catch (RuntimeException e) {
+            logger.error("Passing the turn after the hold failed in room {}", room.getRoomCode(), e);
+        } finally {
+            lock.unlock();
+        }
     }
 
     // What the timer runs. An exception from a scheduled task is kept in its future, where
@@ -456,7 +527,7 @@ public class GameRoom {
             Player current = getCurrentPlayer();
             logger.info("Turn timeout for player {} in room {}", current.getNickname(), room.getRoomCode());
             room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Time's up for " + current.getNickname() + ", turn skipped.");
-            advanceTurn(); // also resets the 6s in a row
+            passTurnAfterHold(false); // advanceTurn also resets the 6s in a row
         } finally {
             lock.unlock();
         }
@@ -514,6 +585,9 @@ public class GameRoom {
             gameOver = true;
             if (turnTimer != null) {
                 turnTimer.cancel(false);
+            }
+            if (passTimer != null) {
+                passTimer.cancel(false);
             }
         } finally {
             lock.unlock();
