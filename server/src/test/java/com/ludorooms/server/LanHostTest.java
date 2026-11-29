@@ -24,6 +24,18 @@ class LanHostTest {
                 .count();
     }
 
+    // a taken TCP port low enough that the next pairs (+10, +20, ...) are still valid port numbers;
+    // the OS can hand out free ports right up to 65535
+    private static ServerSocket takenPortWithRoom(int attempts) throws IOException {
+        while (true) {
+            ServerSocket socket = new ServerSocket(0);
+            if (socket.getLocalPort() + attempts * LanHost.PORT_STEP + 1 <= 65535) {
+                return socket;
+            }
+            socket.close();
+        }
+    }
+
     // reads until the server closes the socket (end of stream or a reset)
     private static boolean closedByServer(TestClient client) {
         try {
@@ -64,7 +76,7 @@ class LanHostTest {
     @Test
     @DisplayName("A busy TCP port: hosting moves on to the next pair of ports")
     void busyPortUsesTheNextPair() throws IOException {
-        try (ServerSocket taken = new ServerSocket(0)) {
+        try (ServerSocket taken = takenPortWithRoom(3)) {
             int port = taken.getLocalPort();
             LanHost host = LanHost.start(port, port + 1, 0, 3);
             try {
@@ -81,7 +93,7 @@ class LanHostTest {
     @DisplayName("Every pair busy: a clear error and nothing left running")
     void allPortsBusyGivesAClearError() throws IOException {
         long before = serverThreads();
-        try (ServerSocket taken = new ServerSocket(0)) {
+        try (ServerSocket taken = takenPortWithRoom(1)) {
             int port = taken.getLocalPort();
             BindException e = assertThrows(BindException.class, () -> LanHost.start(port, port + 1, 0, 1));
             assertTrue(e.getMessage().contains("in use"), e.getMessage());
