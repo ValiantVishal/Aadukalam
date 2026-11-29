@@ -273,6 +273,11 @@ public class GamePanel extends JPanel implements UiEventListener {
         return finished;
     }
 
+    // the pawn to move for the player: on their own turn, with no move already sent, when exactly one pawn can move
+    static String autoMovePawn(boolean myTurn, boolean movePending, List<String> validPawnIds) {
+        return myTurn && !movePending && validPawnIds.size() == 1 ? validPawnIds.get(0) : null;
+    }
+
     private void cancelAutoMove() {
         if (autoMoveTimer != null) {
             autoMoveTimer.stop();
@@ -403,10 +408,9 @@ public class GamePanel extends JPanel implements UiEventListener {
         // VALID_MOVES goes to everyone, but only the current player may click
         gameBoardPanel.setValidMoves(validPawnIds, myTurn);
 
-        // Auto-move: if it's my turn and only one pawn has a valid move, move it automatically
-        if (myTurn && validPawnIds.size() == 1 && !movePending) {
-            String onlyPawnId = validPawnIds.get(0);
-            int delayMs = ClientPrefs.isReduceMotion() ? 50 : 350;
+        String onlyPawnId = autoMovePawn(myTurn, movePending, validPawnIds);
+        if (onlyPawnId != null) {
+            int delayMs = ClientPrefs.isReduceMotion() ? UiTheme.AUTO_MOVE_DELAY_REDUCED_MS : UiTheme.AUTO_MOVE_DELAY_MS;
             autoMoveTimer = new Timer(delayMs, e -> {
                 if (myTurn && !movePending && lastValidMoves.contains(onlyPawnId)) {
                     gameBoardPanel.clearValidMoves();

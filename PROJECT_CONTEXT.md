@@ -13,7 +13,7 @@
 > clickable die, icon header, chat-only sidebar), diagonal seats for 2 players, rankings (`PLAYER_FINISHED`),
 > 15 s turns, the own-token sharing rule, the `TEST_DICE` badge, and a cleanup pass (dead code removed, large
 > panels split). Line numbers were removed where they had gone stale.
-> Tests: **112, all passing** (8 shared, 91 server, 13 client).
+> Tests: **118, all passing** (8 shared, 91 server, 19 client).
 >
 > **Updated 2026-11-29 after `fix/server`** (server and shared only; no rule, UI or client change).
 > Fixed: the lock-ordering deadlock (per-client outbound queue), join/start ordering, voice hijacking (S1),
@@ -421,7 +421,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: CLI
 - Full chat, room and voice command set (see 3.5 G), with help text.
 
-### Tests (all passing, 112 total)
+### Tests (all passing, 118 total)
 | Module | Test class | Covers |
 |---|---|---|
 | shared | `MuLawCodecTest` (2) | Round-trip accuracy, buffer sizes |
@@ -450,6 +450,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | client | `CommandParserTest` (3) | Chat, room and voice command parsing |
 | client | `ChatViewTest` (7) | Bubble wrapping (redone only when the width changes), grouping within a minute, left/right layout, 75% width in the narrow sidebar, no overlaps, chat color contrast |
 | client | `AnimationTimingTest` (3) | Dice and hop timings ~40% slower, the tumble slows down smoothly, one hop takes `PAWN_HOP_MS` |
+| client | `AutoMoveTest` (6) | The only legal pawn moves on its own, only on your turn, never twice; short delay |
 
 ### Rule audit
 | Rule | Where | Test |
