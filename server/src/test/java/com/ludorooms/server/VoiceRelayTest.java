@@ -12,6 +12,8 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,6 +32,8 @@ class VoiceRelayTest {
         private final String mockNick;
         private final InetAddress tcpAddress;
         private Room room;
+        // getCurrentRoom throws this many times first (to simulate a bug while relaying)
+        private final AtomicInteger failuresLeft = new AtomicInteger();
 
         DummyClientHandler(String mockNick, InetAddress tcpAddress) {
             super(new Socket(), null, null, null);
@@ -43,6 +47,9 @@ class VoiceRelayTest {
 
         @Override
         public Room getCurrentRoom() {
+            if (failuresLeft.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                throw new IllegalStateException("simulated failure");
+            }
             return room;
         }
 
@@ -63,7 +70,8 @@ class VoiceRelayTest {
         voiceRelay = new VoiceRelay(udpPort);
         relayThread = new Thread(voiceRelay, "test-voice-relay");
         relayThread.start();
-        Thread.sleep(150); // Allow socket to bind
+        assertTrue(voiceRelay.awaitBound(2, TimeUnit.SECONDS));
+        assertTrue(voiceRelay.isAvailable(), "relay bound its port");
     }
 
     @AfterEach
@@ -145,6 +153,71 @@ class VoiceRelayTest {
             DatagramPacket recvPacket = new DatagramPacket(new byte[1024], 1024);
             assertThrows(SocketTimeoutException.class, () -> attackerUdp.receive(recvPacket),
                     "bob's audio must not be sent to an address that didn't come from bob's host");
+        }
+    }
+
+    @Test
+    @DisplayName("An error on one packet drops that packet only; the relay keeps forwarding")
+    void survivesAPacketError() throws IOException, InterruptedException {
+        DummyClientHandler alice = new DummyClientHandler("alice", localhost);
+        DummyClientHandler bob = new DummyClientHandler("bob", localhost);
+        roomWith(alice, bob);
+        int aliceToken = 70707070;
+        int bobToken = 80808080;
+        voiceRelay.registerClient(aliceToken, alice);
+        voiceRelay.registerClient(bobToken, bob);
+
+        try (DatagramSocket aliceUdp = new DatagramSocket(); DatagramSocket bobUdp = new DatagramSocket()) {
+            bobUdp.setSoTimeout(RECEIVE_TIMEOUT_MS);
+            send(bobUdp, bobToken, 0, 0);
+            send(aliceUdp, aliceToken, 0, 0);
+            Thread.sleep(50);
+
+            alice.failuresLeft.set(1);
+            send(aliceUdp, aliceToken, 1, 320); // relaying this one throws
+            send(aliceUdp, aliceToken, 2, 320);
+
+            DatagramPacket recv = new DatagramPacket(new byte[1024], 1024);
+            bobUdp.receive(recv);
+            assertEquals(2, ByteBuffer.wrap(recv.getData(), 4, 4).getInt(), "the packet after the failure arrives");
+            assertTrue(voiceRelay.isAvailable());
+        }
+    }
+
+    @Test
+    @DisplayName("Packets bigger than one frame are dropped, not forwarded cut short")
+    void oversizedDropped() throws IOException, InterruptedException {
+        DummyClientHandler alice = new DummyClientHandler("alice", localhost);
+        DummyClientHandler bob = new DummyClientHandler("bob", localhost);
+        roomWith(alice, bob);
+        int aliceToken = 70707070;
+        int bobToken = 80808080;
+        voiceRelay.registerClient(aliceToken, alice);
+        voiceRelay.registerClient(bobToken, bob);
+
+        try (DatagramSocket aliceUdp = new DatagramSocket(); DatagramSocket bobUdp = new DatagramSocket()) {
+            bobUdp.setSoTimeout(NOTHING_ARRIVES_MS);
+            send(bobUdp, bobToken, 0, 0);
+            send(aliceUdp, aliceToken, 0, 0);
+            Thread.sleep(50);
+
+            send(aliceUdp, aliceToken, 1, 2000);
+
+            DatagramPacket recv = new DatagramPacket(new byte[4096], 4096);
+            assertThrows(SocketTimeoutException.class, () -> bobUdp.receive(recv));
+        }
+    }
+
+    @Test
+    @DisplayName("If the UDP port is taken, the relay reports itself unavailable")
+    void bindFailureMeansUnavailable() throws Exception {
+        try (DatagramSocket squatter = new DatagramSocket()) {
+            VoiceRelay blocked = new VoiceRelay(squatter.getLocalPort());
+            Thread t = new Thread(blocked, "blocked-relay");
+            t.start();
+            assertTrue(blocked.awaitBound(2, TimeUnit.SECONDS));
+            t.join(2000);
+            assertFalse(blocked.isAvailable());
         }
     }
 

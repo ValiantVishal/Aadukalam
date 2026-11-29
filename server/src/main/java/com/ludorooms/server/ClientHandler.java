@@ -370,7 +370,7 @@ public class ClientHandler implements Runnable {
         }
 
         VoiceRelay relay = server != null ? server.getVoiceRelay() : null;
-        if (relay == null) {
+        if (relay == null || !relay.isAvailable()) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Voice is not available.");
             return;
         }

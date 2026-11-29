@@ -42,6 +42,7 @@ public class ChatServer {
     // a refused client gets this long, and this many bytes, to finish sending before we close
     private static final int REFUSE_DRAIN_TIMEOUT_MS = 1000;
     private static final int REFUSE_DRAIN_MAX_BYTES = 4096;
+    private static final int RELAY_BIND_TIMEOUT_SECONDS = 2;
 
     private final CountDownLatch listening = new CountDownLatch(1);
 
@@ -83,10 +84,14 @@ public class ChatServer {
         try {
             serverSocket = new ServerSocket(tcpPort);
             logger.info("Ludo Rooms Server successfully listening on TCP port {}", tcpPort);
-            listening.countDown();
 
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
             voiceThread.start();
+            // know whether voice works before the first client can ask for it
+            if (!voiceRelay.awaitBound(RELAY_BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                logger.warn("Voice relay is still starting after {} s", RELAY_BIND_TIMEOUT_SECONDS);
+            }
+            listening.countDown();
 
             printServerInfo();
             warnIfDiceFixed();
@@ -120,6 +125,8 @@ public class ChatServer {
             }
         } catch (IOException e) {
             logger.error("Could not bind ServerSocket on port {}: {}", tcpPort, e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } finally {
             stop();
         }
