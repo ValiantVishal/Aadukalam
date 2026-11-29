@@ -40,7 +40,7 @@ public class Pawn {
     }
 
     public boolean isOnTrack() {
-        return steps >= 1 && steps <= 51;
+        return steps >= 1 && steps <= BoardGeometry.LAST_TRACK_STEP;
     }
 
     public boolean isFinished() {

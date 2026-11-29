@@ -26,6 +26,9 @@ public class GameRoom {
 
     // seconds per turn unless config.properties says otherwise (game.turn.timeout.seconds)
     public static final int DEFAULT_TURN_TIMEOUT_SECONDS = 15;
+    public static final int MIN_PLAYERS = 2;
+    // rolling this many sixes in a row forfeits the turn
+    static final int MAX_SIXES_IN_A_ROW = 3;
 
     private final Room room;
     private final List<Player> players = new ArrayList<>();
@@ -85,8 +88,8 @@ public class GameRoom {
         lock.lock();
         try {
             List<ClientHandler> members = room.getMembers();
-            if (members.size() < 2) {
-                room.broadcast(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least 2 players to start.");
+            if (members.size() < MIN_PLAYERS) {
+                room.broadcast(Protocol.CMD_ERR + Protocol.SEPARATOR + "Need at least " + MIN_PLAYERS + " players to start.");
                 return;
             }
 
@@ -269,9 +272,9 @@ public class GameRoom {
 
             room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
 
-            if (roll == 6) {
+            if (roll == Dice.SIX) {
                 consecutiveSixes++;
-                if (consecutiveSixes == 3) {
+                if (consecutiveSixes == MAX_SIXES_IN_A_ROW) {
                     forfeitForThreeSixes(current);
                     return;
                 }
@@ -361,7 +364,7 @@ public class GameRoom {
             }
 
             if (result.isExtraTurn()) {
-                if (lastRoll != 6) {
+                if (lastRoll != Dice.SIX) {
                     consecutiveSixes = 0; // extra turn came from a capture/finish, not a 6
                 }
                 room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " earned an extra turn!");
@@ -449,9 +452,9 @@ public class GameRoom {
                 hasRolled = true;
                 room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
 
-                if (roll == 6) {
+                if (roll == Dice.SIX) {
                     consecutiveSixes++;
-                    if (consecutiveSixes == 3) {
+                    if (consecutiveSixes == MAX_SIXES_IN_A_ROW) {
                         forfeitForThreeSixes(current); // same notice as a manual roll
                         return;
                     }

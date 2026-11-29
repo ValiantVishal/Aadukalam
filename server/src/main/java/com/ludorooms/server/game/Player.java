@@ -1,5 +1,6 @@
 package com.ludorooms.server.game;
 
+import com.ludorooms.shared.game.BoardGeometry;
 import com.ludorooms.shared.game.PlayerColor;
 
 import java.util.ArrayList;
@@ -18,7 +19,7 @@ public class Player {
     public Player(String nickname, PlayerColor color) {
         this.nickname = nickname;
         this.color = color;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < BoardGeometry.PAWNS_PER_COLOR; i++) {
             pawns.add(new Pawn(color, i));
         }
     }
@@ -46,11 +47,11 @@ public class Player {
     }
 
     public boolean hasWon() {
-        return getFinishedCount() == 4;
+        return getFinishedCount() == BoardGeometry.PAWNS_PER_COLOR;
     }
 
     @Override
     public String toString() {
-        return nickname + " (" + color + ", finished=" + getFinishedCount() + "/4)";
+        return nickname + " (" + color + ", finished=" + getFinishedCount() + "/" + BoardGeometry.PAWNS_PER_COLOR + ")";
     }
 }

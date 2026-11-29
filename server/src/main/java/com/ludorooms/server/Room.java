@@ -136,8 +136,8 @@ public class Room {
             if (!requester.equals(host)) {
                 return "Only the host can start the game.";
             }
-            if (members.size() < 2) {
-                return "Need at least 2 players to start.";
+            if (members.size() < GameRoom.MIN_PLAYERS) {
+                return "Need at least " + GameRoom.MIN_PLAYERS + " players to start.";
             }
             GameRoom previous = activeGame;
             if (previous != null && !previous.isGameOver()) {

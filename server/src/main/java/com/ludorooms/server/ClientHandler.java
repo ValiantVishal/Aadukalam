@@ -36,7 +36,8 @@ public class ClientHandler implements Runnable {
     private final ChatServer server;
     private final RoomManager roomManager;
     private final Map<String, ClientHandler> nicknameMap;
-    private final RateLimiter chatLimiter = new RateLimiter(5, 10); // 5 msgs per 10s
+    private final ServerLimits limits;
+    private final RateLimiter chatLimiter;
 
     private volatile Thread readerThread;
     private volatile String nickname;
@@ -52,6 +53,8 @@ public class ClientHandler implements Runnable {
         this.server = server;
         this.roomManager = roomManager;
         this.nicknameMap = nicknameMap;
+        this.limits = server != null ? server.getLimits() : ServerLimits.defaults();
+        this.chatLimiter = new RateLimiter(limits.chatMaxMessages(), limits.chatWindowSeconds());
     }
 
     public String getNickname() {
@@ -350,7 +353,8 @@ public class ClientHandler implements Runnable {
             return;
         }
         if (!chatLimiter.allowRequest()) {
-            sendError("Slow down, max 5 messages per 10 seconds.");
+            sendError("Slow down, max " + limits.chatMaxMessages() + " messages per "
+                    + limits.chatWindowSeconds() + " seconds.");
             return;
         }
         String text = Protocol.sanitizeText(parts[1]);

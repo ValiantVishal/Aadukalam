@@ -47,6 +47,9 @@ public class ChatServer {
     private ServerSocket serverSocket;
 
     // how often the sweeper looks for silent clients and sockets that never sent NICK
+    public static final int DEFAULT_TCP_PORT = 5000;
+    public static final int DEFAULT_UDP_PORT = 5001;
+
     private static final int SWEEP_INTERVAL_SECONDS = 1;
     // a refused client gets this long, and this many bytes, to finish sending before we close
     private static final int REFUSE_DRAIN_TIMEOUT_MS = 1000;
@@ -75,7 +78,7 @@ public class ChatServer {
     }
 
     public ChatServer(int tcpPort) {
-        this(tcpPort, ConfigLoader.getInt("server.udp.port", 5001));
+        this(tcpPort, ConfigLoader.getInt("server.udp.port", DEFAULT_UDP_PORT));
     }
 
     public RoomManager getRoomManager() {
@@ -85,6 +88,10 @@ public class ChatServer {
     // keyed by lowercase nickname (ClientHandler.nicknameKey); values keep the chosen case
     public Map<String, ClientHandler> getNicknameMap() {
         return nicknameMap;
+    }
+
+    ServerLimits getLimits() {
+        return limits;
     }
 
     JoinAttemptLimiter getJoinLimiter() {
@@ -343,8 +350,8 @@ public class ChatServer {
     }
 
     public static void main(String[] args) {
-        int tcpPort = ConfigLoader.getInt("server.tcp.port", 5000);
-        int udpPort = ConfigLoader.getInt("server.udp.port", 5001);
+        int tcpPort = ConfigLoader.getInt("server.tcp.port", DEFAULT_TCP_PORT);
+        int udpPort = ConfigLoader.getInt("server.udp.port", DEFAULT_UDP_PORT);
         ChatServer server = new ChatServer(tcpPort, udpPort);
         // here, not in start(): a server started many times (tests) would pile up hooks
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "server-shutdown-hook"));

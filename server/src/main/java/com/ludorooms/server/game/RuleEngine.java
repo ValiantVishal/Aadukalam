@@ -42,7 +42,7 @@ public class RuleEngine {
     }
 
     public List<Pawn> getLegalMoves(Player player, int roll, List<Player> allPlayers) {
-        if (player == null || roll < 1 || roll > 6) {
+        if (player == null || roll < 1 || roll > Dice.SIDES) {
             return Collections.emptyList();
         }
 
@@ -56,7 +56,7 @@ public class RuleEngine {
     }
 
     public boolean isMoveLegal(Player player, Pawn pawn, int roll) {
-        if (pawn == null || roll < 1 || roll > 6) {
+        if (pawn == null || roll < 1 || roll > Dice.SIDES) {
             return false;
         }
 
@@ -66,7 +66,7 @@ public class RuleEngine {
 
         // need a 6 to leave the yard (the start square is safe, so it never blocks)
         if (pawn.isInYard()) {
-            return roll == 6;
+            return roll == Dice.SIX;
         }
 
         // can't overshoot the finish
@@ -85,7 +85,7 @@ public class RuleEngine {
         if (player == null || targetSteps >= BoardGeometry.STEPS_TO_FINISH) {
             return false;
         }
-        boolean onTrack = targetSteps <= 51;
+        boolean onTrack = targetSteps <= BoardGeometry.LAST_TRACK_STEP;
         if (onTrack && BoardGeometry.isSafeCell(BoardGeometry.getAbsoluteTrackIndex(player.getColor(), targetSteps))) {
             return false;
         }
@@ -137,7 +137,7 @@ public class RuleEngine {
         }
 
         // extra turn for a 6, a capture, or getting a pawn home
-        boolean extraTurn = (roll == 6) || !captured.isEmpty() || (newSteps == BoardGeometry.STEPS_TO_FINISH);
+        boolean extraTurn = (roll == Dice.SIX) || !captured.isEmpty() || (newSteps == BoardGeometry.STEPS_TO_FINISH);
         boolean gameWon = player.hasWon();
 
         return new MoveResult(newSteps, captured, extraTurn, gameWon);

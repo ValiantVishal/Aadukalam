@@ -10,6 +10,10 @@ import java.util.Random;
  */
 public class Dice {
 
+    public static final int SIDES = 6;
+    // the roll that leaves the yard and gives an extra turn; three in a row forfeit the turn
+    public static final int SIX = 6;
+
     private final Random random;
     private volatile Integer fixedRoll = null;
 
@@ -22,7 +26,7 @@ public class Dice {
     }
 
     public int roll() {
-        if (fixedRoll != null && fixedRoll >= 1 && fixedRoll <= 6) {
+        if (fixedRoll != null && fixedRoll >= 1 && fixedRoll <= SIDES) {
             return fixedRoll;
         }
 
@@ -31,13 +35,13 @@ public class Dice {
             return configFixed;
         }
 
-        return random.nextInt(6) + 1;
+        return random.nextInt(SIDES) + 1;
     }
 
     // debug: game.dice.fixed.value from config.properties or -D; 0 = normal random dice
     public static int configuredFixedValue() {
         int value = ConfigLoader.getInt("game.dice.fixed.value", 0);
-        return value >= 1 && value <= 6 ? value : 0;
+        return value >= 1 && value <= SIDES ? value : 0;
     }
 
     // for tests, null goes back to random
