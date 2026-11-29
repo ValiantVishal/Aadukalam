@@ -300,7 +300,7 @@ Client → relay: `[int32 voiceToken][int32 seq][payload]`. Relay → listeners:
 1. Host → `START_GAME`. The server seats the first 4 members by join order with `PlayerColor.seatsFor`: 2 players RED and YELLOW (diagonal), 3 players RED, GREEN, YELLOW, 4 players all. It broadcasts `GAME_STARTED` (then `TEST_DICE` if the dice are fixed) and `TURN_CHANGED`. Turns go clockwise RED → GREEN → YELLOW → BLUE, skipping unused colors.
 2. All clients switch to the Game screen. Each player's card sits beside their yard; the die sits next to the current player's card.
 3. On your turn, click the die (or press R) → `ROLL_DICE`. The server broadcasts `DICE_RESULT` and then `VALID_MOVES`. Every client plays the ~1.4 s roll animation and shows what follows only after the die lands.
-4. If there are no legal moves, the turn passes automatically. Otherwise, click a highlighted pawn (or press 1–4) → `MOVE_PAWN|RED-0`. The server broadcasts `PAWN_MOVED` and any `PAWN_CAPTURED`.
+4. If there are no legal moves, everyone sees the die land and "No moves – turn passes"; the server sends the next `TURN_CHANGED` 1.4 s + 2 s after the roll (same hold for three 6s and, without the 1.4 s, for a timeout), so the next player's timer starts only then. Otherwise, click a highlighted pawn (or press 1–4) → `MOVE_PAWN|RED-0`. The server broadcasts `PAWN_MOVED` and any `PAWN_CAPTURED`.
 5. Rolling a 6, capturing, or finishing a pawn gives an extra turn. Three 6s in a row forfeit the turn. A pawn may not land on its own color's pawn except on a start or star square.
 6. Each turn has a 15 s timer (`game.turn.timeout.seconds`). When it runs out, the turn is skipped: nothing is rolled or moved, an extra turn from a 6 is lost, and everyone sees "Time's up for <name>, turn skipped".
 7. A player with all 4 pawns home gets the next place (`PLAYER_FINISHED`) and is skipped from then on. When one player is left (or leavers leave one), they get the last place and the server sends `GAME_OVER`. The dialog shows the ranking and offers **Back to Room** (default, also the window X: everyone stays in the room and the host can start a **rematch**) or **Leave Room** (sends `LEAVE`).
@@ -350,6 +350,7 @@ Keys the code **actually reads**:
 | `audio.frame.bytes` | `320` | 20 ms frame size |
 | `audio.mulaw.enabled` | `false` | Sender-side µ-law compression |
 | `game.turn.timeout.seconds` | `15` | Turn timer (`GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS`) |
+| `game.nomove.hold.ms` / `game.dice.animation.ms` | `2000` / `1400` | A turn without a move (no legal move, three 6s, time up) is held this long before `TURN_CHANGED`; after a roll the dice animation comes first (keep it equal to the client's `DICE_ROLL_MS`). Tests run with `0` (surefire) |
 | `game.dice.fixed.value` | `0` (off) | **Debug:** forces every dice roll. A `-D` system property overrides the file. When set, the server prints a WARNING at startup and every client shows a "TEST DICE" badge. |
 
 Room capacity, code length, chat length and the line length are constants in `Protocol`, not config keys.

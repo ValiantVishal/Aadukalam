@@ -17,8 +17,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Room screen before the game: members, voice controls, chat and the host's Start Game button.
- * The header says where the game runs: while hosting, every LAN address friends can use (best
- * first), a Copy button, how many players are connected and a firewall hint.
+ * The header shows the app logo, name and game name, and below them where the game runs: while
+ * hosting, every LAN address friends can use (best first), a Copy button, how many players are
+ * connected and a firewall hint.
  */
 public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
@@ -29,6 +30,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
     private final MainFrame mainFrame;
 
+    private final HeaderBrand brand = new HeaderBrand();
     private final JLabel addressCaption;
     private final JLabel addressLabel;
     private final JLabel addressDetails;
@@ -57,7 +59,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private final ToastStrip toastStrip = new ToastStrip();
     private final ChatInputRow chatInput;
 
-    private String roomCode = "";
     private String hostName = "";
     private int capacity = 4;
     private boolean startPending = false; // START_GAME sent, waiting for GAME_STARTED or ERR
@@ -69,34 +70,39 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         setBackground(UiTheme.BG_MAIN);
         setBorder(new EmptyBorder(16, 16, 16, 16));
 
-        // header: where the game runs (copyable) on the left, sound + leave on the right
-        JPanel headerPanel = UiTheme.card(new JPanel(new BorderLayout(0, 6)), 12, 18);
+        // header: logo, name and game name on the left, sound + leave on the right; below,
+        // where the game runs (copyable) and, while hosting, the firewall hint
+        JPanel headerPanel = UiTheme.card(new JPanel(new BorderLayout(0, 10)), 12, 18);
 
-        JPanel addressBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 14, 0));
-        addressBox.setOpaque(false);
-        JPanel addressText = new JPanel(new BorderLayout());
-        addressText.setOpaque(false);
-        addressCaption = UiTheme.label("HOSTING ON", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED);
-        addressText.add(addressCaption, BorderLayout.NORTH);
-        addressLabel = UiTheme.label("-", UiTheme.FONT_CODE_INPUT, UiTheme.PRIMARY);
-        addressText.add(addressLabel, BorderLayout.CENTER);
-        addressDetails = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
-        addressText.add(addressDetails, BorderLayout.SOUTH);
-        addressBox.add(addressText);
+        JPanel brandWrap = new JPanel(new GridBagLayout()); // vertically centred
+        brandWrap.setOpaque(false);
+        brandWrap.add(brand);
+        headerPanel.add(brandWrap, BorderLayout.WEST);
 
+        JPanel addressRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        addressRow.setOpaque(false);
+        addressCaption = UiTheme.label("Hosting on", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED);
+        addressRow.add(addressCaption);
+        addressLabel = UiTheme.label("-", UiTheme.FONT_BODY_BOLD, UiTheme.PRIMARY);
+        addressRow.add(addressLabel);
         copyAddressButton = ThemedButtonUI.secondary("Copy");
+        copyAddressButton.setFont(UiTheme.FONT_SMALL_BOLD);
         copyAddressButton.setToolTipText("Copy the address for friends who join by IP");
         copyAddressButton.addActionListener(e -> copyAddress());
-        JPanel copyWrap = new JPanel(new GridBagLayout()); // vertically centred next to the address
-        copyWrap.setOpaque(false);
-        copyWrap.add(copyAddressButton);
-        addressBox.add(copyWrap);
-        headerPanel.add(addressBox, BorderLayout.WEST);
+        addressRow.add(copyAddressButton);
+        addressDetails = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+        addressRow.add(addressDetails);
 
         firewallHint = UiTheme.label(FIREWALL_HINT, UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
         firewallHint.setIcon(Icons.dot(UiTheme.GOLD, 8, true));
         firewallHint.setIconTextGap(8);
-        headerPanel.add(firewallHint, BorderLayout.SOUTH);
+        firewallHint.setBorder(new EmptyBorder(6, 0, 0, 0));
+
+        JPanel infoPanel = new JPanel(new BorderLayout());
+        infoPanel.setOpaque(false);
+        infoPanel.add(addressRow, BorderLayout.NORTH);
+        infoPanel.add(firewallHint, BorderLayout.SOUTH);
+        headerPanel.add(infoPanel, BorderLayout.SOUTH);
 
         hostInfoTimer = new Timer(HOST_INFO_REFRESH_MS, e -> refreshHostInfo());
 
@@ -248,9 +254,9 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         chatInput.field().setToolTipText("Enter to send, Esc to leave the chat box (then hold Space to talk)");
     }
 
-    public void onEntered(String roomCode, String hostName, int capacity, List<String> members) {
-        this.roomCode = roomCode;
+    public void onEntered(String hostName, int capacity, List<String> members) {
         this.hostName = hostName;
+        brand.setHost(hostName);
         this.capacity = capacity;
         this.startPending = false;
 
@@ -407,16 +413,18 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         boolean hosting = mainFrame.isHosting();
         firewallHint.setVisible(hosting);
         if (hosting) {
-            addressCaption.setText("HOSTING ON");
+            addressCaption.setText("Hosting on");
+            copyAddressButton.setVisible(true);
             hostAddresses = LanAddresses.find();
             refreshHostInfo();
             hostInfoTimer.start();
         } else {
             hostInfoTimer.stop();
-            addressCaption.setText("CONNECTED TO");
+            addressCaption.setText("Connected to");
             copyText = mainFrame.getConnectedAddress();
             addressLabel.setText(copyText);
-            addressDetails.setText(hostName + "'s game");
+            addressDetails.setText(" ");
+            copyAddressButton.setVisible(false); // the host shares the address, not the joiners
         }
     }
 
@@ -483,6 +491,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     @Override
     public void onHostChanged(String newHost) {
         this.hostName = newHost;
+        brand.setHost(newHost);
         updateRoomState();
     }
 

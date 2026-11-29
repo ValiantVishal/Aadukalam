@@ -7,8 +7,9 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 /**
- * The game screen's slim header: room code and status pills on the left, round icon buttons
- * (sound, motion | mic, deafen | leave) on the right. OFF is shown as the glyph with a slash.
+ * The game screen's slim header: the app logo, name and game name, then status pills on the
+ * left; round icon buttons (sound, motion | mic, deafen | leave) on the right. OFF is shown as
+ * the glyph with a slash.
  */
 final class GameHeader extends JPanel {
 
@@ -17,7 +18,7 @@ final class GameHeader extends JPanel {
     private static final int GROUP_GAP = 10;
 
     private final MainFrame mainFrame;
-    private final JLabel roomCodeLabel;
+    private final HeaderBrand brand = new HeaderBrand();
     private final JPanel spectatorBadge;
     private final JPanel testDiceBadge;
     private final IconButton soundButton;
@@ -34,9 +35,7 @@ final class GameHeader extends JPanel {
 
         JPanel leftHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         leftHeader.setOpaque(false);
-        leftHeader.add(UiTheme.label("ROOM", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED));
-        roomCodeLabel = UiTheme.label("------", UiTheme.FONT_CODE.deriveFont(20f), UiTheme.PRIMARY);
-        leftHeader.add(roomCodeLabel);
+        leftHeader.add(brand);
 
         JLabel spectatorText = new JLabel("SPECTATING", Icons.eye(UiTheme.GOLD), SwingConstants.LEFT);
         spectatorText.setFont(UiTheme.FONT_SMALL_BOLD);
@@ -98,8 +97,8 @@ final class GameHeader extends JPanel {
         return pill;
     }
 
-    void setRoomCode(String code) {
-        roomCodeLabel.setText(code != null ? code : "------");
+    void setHost(String host) {
+        brand.setHost(host);
     }
 
     void setSpectating(boolean spectating) {

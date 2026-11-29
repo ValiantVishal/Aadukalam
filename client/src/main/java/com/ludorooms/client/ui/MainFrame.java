@@ -176,7 +176,7 @@ public class MainFrame extends JFrame implements UiEventListener {
         } else if (CARD_JOIN.equals(cardName)) {
             joinGamePanel.onEntered();
         } else if (CARD_WAITING.equals(cardName)) {
-            waitingRoomPanel.onEntered(currentRoomCode, currentHost, currentCapacity, new ArrayList<>(currentMembers));
+            waitingRoomPanel.onEntered(currentHost, currentCapacity, new ArrayList<>(currentMembers));
         }
     }
 
@@ -188,6 +188,7 @@ public class MainFrame extends JFrame implements UiEventListener {
         }
         this.currentCard = CARD_WAITING;
         cardLayout.show(cardsPanel, CARD_WAITING);
+        gamePanel.onReturnedToRoom();
         waitingRoomPanel.onReturned();
     }
 

@@ -29,6 +29,7 @@ public class GamePanel extends JPanel implements UiEventListener {
     private static final int SIDEBAR_MAX = 360;
     private static final double SIDEBAR_SHARE = 0.24;
     private static final int PAWNS_PER_PLAYER = 4;
+    static final String NO_MOVES = "No moves \u2013 turn passes";
 
     private final MainFrame mainFrame;
 
@@ -198,10 +199,12 @@ public class GamePanel extends JPanel implements UiEventListener {
         header.hideTestDice(); // TEST_DICE follows GAME_STARTED when it applies
         lastTurnNick = "";
         gameBoardPanel.clearToasts();
-        header.setRoomCode(mainFrame.getCurrentRoomCode());
+        header.setHost(mainFrame.getCurrentHost());
 
         gameBoardPanel.setupGame(assignments);
         boardArea.setupPlayers(assignments);
+        // messages from before the match (waiting room) get the players' seats too
+        chatArea.recolor(this::colorOf);
 
         boolean spectating = isSpectating();
         header.setSpectating(spectating);
@@ -217,6 +220,11 @@ public class GamePanel extends JPanel implements UiEventListener {
     // player until their move (and any capture going home) has finished, then the next turn shows
     private void afterDice(Runnable action) {
         afterAnimations.run(action);
+    }
+
+    // back in the waiting room after a match: no seats, so every chat avatar is grey again
+    public void onReturnedToRoom() {
+        chatArea.recolor(nick -> null);
     }
 
     public boolean isMatchActive() {
@@ -376,10 +384,11 @@ public class GamePanel extends JPanel implements UiEventListener {
 
     private void applyValidMoves(List<String> validPawnIds) {
         lastValidMoves = new ArrayList<>(validPawnIds);
-        // empty list = nothing to move; the turn passes right away, so say so.
+        // empty list = nothing to move; the server holds the turn a moment, then passes it.
         // (an empty list after a 6 is the three-6s forfeit, which has its own message)
         if (validPawnIds.isEmpty() && lastRoll != 6 && !lastRoller.isEmpty()) {
-            gameBoardPanel.showToast((isMe(lastRoller) ? "You" : lastRoller) + " rolled a " + lastRoll + ": no moves", UiTheme.TEXT_MUTED, false);
+            gameBoardPanel.showToast((isMe(lastRoller) ? "You" : lastRoller) + " rolled a " + lastRoll
+                    + ". " + NO_MOVES, UiTheme.TEXT_MUTED, false);
         }
         // VALID_MOVES goes to everyone, but only the current player may click
         gameBoardPanel.setValidMoves(validPawnIds, myTurn);
@@ -539,7 +548,11 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     // seat color in the current match, or null for spectators (grey avatar in the chat)
+    // the player's seat while a match runs; null (grey) otherwise and for spectators
     private PlayerColor colorOf(String nickname) {
+        if (!matchActive) {
+            return null;
+        }
         for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
             if (entry.getKey().equalsIgnoreCase(nickname)) {
                 return entry.getValue();
@@ -556,5 +569,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onHostChanged(String newHost) {
         boardArea.repaintCards(); // HOST tag moves
+        header.setHost(newHost);
     }
 }
