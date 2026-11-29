@@ -65,6 +65,7 @@ public class GameBoardPanel extends JPanel {
     private String hoveredPawnId = null;
     private Timer animTimer;
     private long lastFrameAt;
+    private Runnable onSettled = () -> { }; // every pawn has stopped (walks, capture pause and slide)
 
     // whose turn it is: their yard gets a slow pulse; the timer repaints only that yard
     private static final int PULSE_PERIOD_MS = 2400;
@@ -159,8 +160,18 @@ public class GameBoardPanel extends JPanel {
             } else {
                 animTimer.stop();
                 repaint();
+                onSettled.run();
             }
         });
+    }
+
+    // a pawn is still walking, waiting after a capture, or sliding home
+    public boolean isAnimating() {
+        return animTimer.isRunning();
+    }
+
+    public void setOnSettled(Runnable onSettled) {
+        this.onSettled = onSettled != null ? onSettled : () -> { };
     }
 
     // dtMs further along the hop toward the next cell; one cell takes UiTheme.PAWN_HOP_MS

@@ -53,8 +53,8 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final Map<String, Integer> places = new LinkedHashMap<>(); // nick -> 1st, 2nd...
     private String lastTurnNick = "";
     private int lastRoll = 0;
-    // while the die rolls, what happens next (highlights, moves, next turn...) waits for it to land
-    private final Deque<Runnable> afterLanding = new ArrayDeque<>();
+    // while the die rolls or a pawn moves, what happens next (highlights, moves, next turn...) waits
+    private final AnimationGate afterAnimations;
 
     public GamePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
@@ -73,7 +73,9 @@ public class GamePanel extends JPanel implements UiEventListener {
         // each player's card sits beside their own yard, outside the board
         // the die sits next to the current player's card; on your turn you click it to roll
         diceView = new DiceView(mainFrame);
-        diceView.setOnLanded(this::flushAfterDice);
+        afterAnimations = new AnimationGate(() -> diceView.isRolling() || gameBoardPanel.isAnimating());
+        diceView.setOnLanded(afterAnimations::flush);
+        gameBoardPanel.setOnSettled(afterAnimations::flush);
         boardArea = new BoardArea(mainFrame, gameBoardPanel, diceView);
         notices = new GameNotices(gameBoardPanel, playerColors, this::isMe);
         mainContent.add(boardArea, BorderLayout.CENTER);
@@ -190,7 +192,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
 
         matchActive = true;
-        afterLanding.clear();
+        afterAnimations.clear();
         leftPlayers.clear();
         places.clear();
         header.hideTestDice(); // TEST_DICE follows GAME_STARTED when it applies
@@ -211,19 +213,10 @@ public class GamePanel extends JPanel implements UiEventListener {
         SwingUtilities.invokeLater(gameBoardPanel::requestFocusInWindow);
     }
 
+    // game events wait for the die to land and the pawns to stop: the die stays with the current
+    // player until their move (and any capture going home) has finished, then the next turn shows
     private void afterDice(Runnable action) {
-        if (diceView.isRolling() || !afterLanding.isEmpty()) {
-            afterLanding.addLast(action);
-        } else {
-            action.run();
-        }
-    }
-
-    // run queued events in order; stop if one of them starts another roll
-    private void flushAfterDice() {
-        while (!afterLanding.isEmpty() && !diceView.isRolling()) {
-            afterLanding.pollFirst().run();
-        }
+        afterAnimations.run(action);
     }
 
     public boolean isMatchActive() {
