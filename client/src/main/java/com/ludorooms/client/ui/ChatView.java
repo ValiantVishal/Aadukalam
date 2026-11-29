@@ -363,7 +363,7 @@ public class ChatView extends JComponent implements Scrollable {
             }
             e.top = y;
             if (e.notice) {
-                e.lines = wrap(e.text, s -> textWidth(UiTheme.FONT_SMALL, s), inner);
+                wrapOnce(e, UiTheme.FONT_SMALL, inner);
                 e.bubble = new Rectangle(UiTheme.CHAT_PAD, y, inner, e.lines.size() * smallLine);
                 e.avatar = null;
                 e.timeShown = false;
@@ -376,11 +376,8 @@ public class ChatView extends JComponent implements Scrollable {
             int indent = e.fromSelf ? 0 : avatar + UiTheme.CHAT_AVATAR_GAP;
             int bubbleMax = Math.max(2 * UiTheme.CHAT_BUBBLE_PAD_X + MIN_TEXT_WIDTH, Math.min(maxBubble, inner - indent));
             int textMax = bubbleMax - 2 * UiTheme.CHAT_BUBBLE_PAD_X;
-            e.lines = wrap(e.text, s -> textWidth(UiTheme.FONT_BODY, s), textMax);
-            int content = 0;
-            for (String line : e.lines) {
-                content = Math.max(content, textWidth(UiTheme.FONT_BODY, line));
-            }
+            wrapOnce(e, UiTheme.FONT_BODY, textMax);
+            int content = e.linesWidth;
             if (showName) {
                 content = Math.max(content, textWidth(UiTheme.FONT_BODY_BOLD, e.sender));
             }
@@ -399,6 +396,20 @@ public class ChatView extends JComponent implements Scrollable {
             e.bottom = y;
         }
         layoutHeight = y + UiTheme.CHAT_PAD;
+    }
+
+    // wrapping measures every word, so it is redone only when the width changes, not on every hover or new message
+    private static void wrapOnce(Entry e, Font font, int maxWidth) {
+        if (e.wrappedFor == maxWidth) {
+            return;
+        }
+        e.lines = wrap(e.text, s -> textWidth(font, s), maxWidth);
+        int widest = 0;
+        for (String line : e.lines) {
+            widest = Math.max(widest, textWidth(font, line));
+        }
+        e.linesWidth = widest;
+        e.wrappedFor = maxWidth;
     }
 
     static int avatarSize(int innerWidth) {
@@ -735,6 +746,8 @@ public class ChatView extends JComponent implements Scrollable {
 
         // layout
         List<String> lines = List.of();
+        int linesWidth;          // widest wrapped line
+        int wrappedFor = -1;     // the width lines were wrapped to
         Rectangle bubble = new Rectangle();
         Rectangle avatar;
         boolean timeShown;

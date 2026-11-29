@@ -124,6 +124,19 @@ class ChatViewTest {
     }
 
     @Test
+    void messagesAreWrappedAgainOnlyWhenTheWidthChanges() {
+        ChatView view = view();
+        view.appendChat("Ana", "12:00:00", "a message long enough to wrap in a narrow chat", false, null);
+        view.layoutFor(216);
+        List<String> narrow = view.entries().get(0).lines;
+        view.layoutFor(216);
+        assertSame(narrow, view.entries().get(0).lines, "same width: reused");
+        view.layoutFor(500);
+        assertNotSame(narrow, view.entries().get(0).lines, "new width: wrapped again");
+        assertTrue(view.entries().get(0).lines.size() < narrow.size());
+    }
+
+    @Test
     void chatColorsPassContrastChecks() {
         assertTrue(contrast(UiTheme.CHAT_TEXT_OTHER, UiTheme.CHAT_BUBBLE_OTHER) >= 4.5);
         assertTrue(contrast(UiTheme.CHAT_TEXT_SELF, UiTheme.CHAT_BUBBLE_SELF) >= 4.5);
