@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
-import java.net.Socket;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,23 +22,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class JoinOrderTest {
 
-    private static final int TCP_PORT = 5560;
-    private static final int UDP_PORT = 5561;
     private static final int ROUNDS = 40;
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
+    private TestServer testServer;
     private ChatServer server;
 
     @BeforeEach
     void startServer() {
-        server = new ChatServer(TCP_PORT, UDP_PORT);
-        new Thread(server::start, "join-order-server").start();
-        TestClient.await(JoinOrderTest::canConnect, TIMEOUT, "server did not start");
+        testServer = new TestServer();
+        server = testServer.server;
     }
 
     @AfterEach
     void stopServer() {
-        server.stop();
+        testServer.close();
     }
 
     @Test
@@ -47,9 +44,9 @@ class JoinOrderTest {
     @DisplayName("JOIN racing START_GAME: joiner gets ROOM_JOINED first, then GAME_STARTED or GAME_STATE once")
     void joinRacingStartGameKeepsOrder() throws IOException {
         for (int round = 0; round < ROUNDS; round++) {
-            try (TestClient host = new TestClient(TCP_PORT);
-                 TestClient other = new TestClient(TCP_PORT);
-                 TestClient joiner = new TestClient(TCP_PORT)) {
+            try (TestClient host = testServer.connect();
+                 TestClient other = testServer.connect();
+                 TestClient joiner = testServer.connect()) {
                 host.nick("host");
                 other.nick("other");
                 joiner.nick("joiner");
@@ -85,13 +82,5 @@ class JoinOrderTest {
 
     private static boolean isGameEntry(String line) {
         return line.startsWith(Protocol.CMD_GAME_STARTED) || line.startsWith(Protocol.CMD_GAME_STATE);
-    }
-
-    private static boolean canConnect() {
-        try (Socket ignored = new Socket("127.0.0.1", TCP_PORT)) {
-            return true;
-        } catch (IOException e) {
-            return false;
-        }
     }
 }

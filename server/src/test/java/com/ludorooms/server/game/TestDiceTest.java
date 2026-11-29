@@ -41,7 +41,7 @@ public class TestDiceTest {
             }
 
             @Override
-            public synchronized void sendMessage(String msg) {
+            public void sendMessage(String msg) {
                 sink.add(msg);
             }
         };

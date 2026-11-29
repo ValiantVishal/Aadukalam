@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
-import java.net.Socket;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,28 +23,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class DisconnectStressTest {
 
-    private static final int TCP_PORT = 5558;
-    private static final int UDP_PORT = 5559;
     private static final int ROUNDS = 50;
     private static final int PLAYERS = 4;
     private static final Duration CLEANUP_TIMEOUT = Duration.ofSeconds(5);
 
+    private TestServer testServer;
     private ChatServer server;
 
     @BeforeEach
     void startServer() {
-        server = new ChatServer(TCP_PORT, UDP_PORT);
-        new Thread(server::start, "stress-server").start();
-        TestClient.await(DisconnectStressTest::canConnect, CLEANUP_TIMEOUT, "server did not start");
+        testServer = new TestServer();
+        server = testServer.server;
     }
 
-    // on a daemon thread with a limit: if the server is deadlocked, stop() blocks too
+    // TestServer.close gives up after a limit: if the server is deadlocked, stop() blocks too
     @AfterEach
-    void stopServer() throws InterruptedException {
-        Thread stopper = new Thread(server::stop, "stress-stop");
-        stopper.setDaemon(true);
-        stopper.start();
-        stopper.join(CLEANUP_TIMEOUT.toMillis());
+    void stopServer() {
+        testServer.close();
     }
 
     @Test
@@ -74,7 +68,7 @@ class DisconnectStressTest {
             }
         }
 
-        try (TestClient fresh = new TestClient(TCP_PORT)) {
+        try (TestClient fresh = testServer.connect()) {
             fresh.nick("fresh");
             String code = fresh.create(4);
             assertTrue(code.length() == Protocol.ROOM_CODE_LENGTH);
@@ -85,7 +79,7 @@ class DisconnectStressTest {
     private List<TestClient> startFourPlayerGame() throws IOException {
         List<TestClient> clients = new ArrayList<>();
         for (int i = 0; i < PLAYERS; i++) {
-            TestClient c = new TestClient(TCP_PORT);
+            TestClient c = testServer.connect();
             c.nick("p" + i);
             clients.add(c);
         }
@@ -98,13 +92,5 @@ class DisconnectStressTest {
             c.readUntil(Protocol.CMD_TURN_CHANGED);
         }
         return clients;
-    }
-
-    private static boolean canConnect() {
-        try (Socket ignored = new Socket("127.0.0.1", TCP_PORT)) {
-            return true;
-        } catch (IOException e) {
-            return false;
-        }
     }
 }

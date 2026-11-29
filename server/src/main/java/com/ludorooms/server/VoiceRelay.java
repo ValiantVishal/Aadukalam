@@ -93,8 +93,16 @@ public class VoiceRelay implements Runnable {
         this.tokenSource = tokenSource;
     }
 
+    // the bound port once running: differs from the configured one when that was 0 (tests)
     public int getUdpPort() {
-        return udpPort;
+        DatagramSocket s = socket;
+        return s != null ? s.getLocalPort() : udpPort;
+    }
+
+    // tests: true once a hello (or first packet) has told us where this token's client listens
+    boolean knowsAddress(int voiceToken) {
+        VoiceClientInfo info = registeredClients.get(voiceToken);
+        return info != null && info.getUdpAddress() != null;
     }
 
     // picks a token nobody holds right now; putIfAbsent makes check-and-claim one step
@@ -161,7 +169,7 @@ public class VoiceRelay implements Runnable {
         } finally {
             bindDone.countDown();
         }
-        logger.info("VoiceRelay listening on UDP port {}", udpPort);
+        logger.info("VoiceRelay listening on UDP port {}", getUdpPort());
 
         byte[] receiveBuffer = new byte[BUFFER_SIZE];
         try {

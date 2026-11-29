@@ -20,7 +20,7 @@ class ClientHandlerFailureTest {
         public Room createRoom(ClientHandler host, int requestedMax) {
             return new Room("BROKEN", requestedMax, host) {
                 @Override
-                public synchronized ClientHandler removeMember(ClientHandler client) {
+                public ClientHandler removeMember(ClientHandler client) {
                     throw new IllegalStateException("simulated failure in removeMember");
                 }
             };

@@ -32,7 +32,6 @@ public class ChatServer {
     private static final Logger logger = LoggerFactory.getLogger(ChatServer.class);
 
     private final int tcpPort;
-    private final int udpPort;
     private final RoomManager roomManager;
     private final Map<String, ClientHandler> nicknameMap;
     private final VoiceRelay voiceRelay;
@@ -44,7 +43,7 @@ public class ChatServer {
     // every open connection, with or without a nickname
     private final Set<ClientHandler> connections = ConcurrentHashMap.newKeySet();
     private volatile boolean running = true;
-    private ServerSocket serverSocket;
+    private volatile ServerSocket serverSocket;
 
     // how often the sweeper looks for silent clients and sockets that never sent NICK
     public static final int DEFAULT_TCP_PORT = 5000;
@@ -64,7 +63,6 @@ public class ChatServer {
 
     public ChatServer(int tcpPort, int udpPort, ServerLimits limits) {
         this.tcpPort = tcpPort;
-        this.udpPort = udpPort;
         this.limits = limits;
         this.joinLimiter = new JoinAttemptLimiter(limits.maxJoinFailures(), limits.joinFailureWindowSeconds());
         this.roomManager = new RoomManager(gameTimers);
@@ -75,10 +73,6 @@ public class ChatServer {
             t.setDaemon(true);
             return t;
         });
-    }
-
-    public ChatServer(int tcpPort) {
-        this(tcpPort, ConfigLoader.getInt("server.udp.port", DEFAULT_UDP_PORT));
     }
 
     public RoomManager getRoomManager() {
@@ -105,7 +99,7 @@ public class ChatServer {
     public void start() {
         try {
             serverSocket = new ServerSocket(tcpPort);
-            logger.info("Ludo Rooms Server successfully listening on TCP port {}", tcpPort);
+            logger.info("Ludo Rooms Server listening on TCP port {}", getTcpPort());
 
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
             voiceThread.start();
@@ -157,8 +151,8 @@ public class ChatServer {
         System.out.println("==================================================");
         System.out.println("        Ludo Rooms Server Started!");
         System.out.println("==================================================");
-        System.out.println("  TCP Port (Chat & Rooms) : " + tcpPort);
-        System.out.println("  UDP Port (Live Voice)   : " + udpPort);
+        System.out.println("  TCP Port (Chat & Rooms) : " + getTcpPort());
+        System.out.println("  UDP Port (Live Voice)   : " + voiceRelay.getUdpPort());
         System.out.println();
         System.out.println("Connect from THIS computer:");
         System.out.println("  Server Host: 127.0.0.1 (or localhost)");
@@ -257,6 +251,12 @@ public class ChatServer {
                 logger.debug("Refused socket {}: {}", socket.getRemoteSocketAddress(), e.getMessage());
             }
         });
+    }
+
+    // the bound port: differs from the configured one when that was 0 (tests)
+    public int getTcpPort() {
+        ServerSocket s = serverSocket;
+        return s != null ? s.getLocalPort() : tcpPort;
     }
 
     // true once the TCP socket is bound and accepting (start() runs on its own thread)

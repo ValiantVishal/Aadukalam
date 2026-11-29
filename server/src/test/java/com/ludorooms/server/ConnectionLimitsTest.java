@@ -8,28 +8,25 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.time.Duration;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConnectionLimitsTest {
 
-    private static final int TCP_PORT = 5562;
-    private static final int UDP_PORT = 5563;
     private static final Duration START_TIMEOUT = Duration.ofSeconds(5);
 
+    private TestServer testServer;
     private ChatServer server;
 
-    private void start(ServerLimits limits) throws InterruptedException {
-        server = new ChatServer(TCP_PORT, UDP_PORT, limits);
-        new Thread(server::start, "limits-server").start();
-        assertTrue(server.awaitListening(START_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS), "server did not start");
+    private void start(ServerLimits limits) {
+        testServer = new TestServer(limits);
+        server = testServer.server;
     }
 
     @AfterEach
     void stop() {
-        if (server != null) {
-            server.stop();
+        if (testServer != null) {
+            testServer.close();
         }
     }
 
@@ -51,12 +48,12 @@ class ConnectionLimitsTest {
 
     @Test
     @DisplayName("Over max connections: the new socket gets ERR and is closed, the others keep working")
-    void totalCapRefuses() throws IOException, InterruptedException {
+    void totalCapRefuses() throws IOException {
         start(new ServerLimits(2, 8, 10));
-        try (TestClient a = new TestClient(TCP_PORT); TestClient b = new TestClient(TCP_PORT)) {
+        try (TestClient a = testServer.connect(); TestClient b = testServer.connect()) {
             a.nick("alice");
             b.nick("bob");
-            try (TestClient c = new TestClient(TCP_PORT)) {
+            try (TestClient c = testServer.connect()) {
                 // like the GUI: NICK goes out before anything is read; the ERR must still arrive
                 c.send(Protocol.CMD_NICK + Protocol.SEPARATOR + "carol");
                 String reply = c.readLine();
@@ -70,9 +67,9 @@ class ConnectionLimitsTest {
 
     @Test
     @DisplayName("A socket that never sends NICK is closed after the NICK timeout")
-    void noNickTimesOut() throws IOException, InterruptedException {
+    void noNickTimesOut() throws IOException {
         start(new ServerLimits(64, 8, 1));
-        try (TestClient idle = new TestClient(TCP_PORT)) {
+        try (TestClient idle = testServer.connect()) {
             // the server closes it after ~1-2 s; TestClient fails if nothing happens within 5 s
             assertNull(idle.readLine());
         }

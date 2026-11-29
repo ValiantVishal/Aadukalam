@@ -24,7 +24,6 @@ class VoiceRelayTest {
     private static final int NOTHING_ARRIVES_MS = 300;
 
     private VoiceRelay voiceRelay;
-    private int udpPort = 5557;
     private Thread relayThread;
     private InetAddress localhost;
 
@@ -67,7 +66,7 @@ class VoiceRelayTest {
     @BeforeEach
     void setUp() throws InterruptedException, IOException {
         localhost = InetAddress.getByName("127.0.0.1");
-        voiceRelay = new VoiceRelay(udpPort);
+        voiceRelay = new VoiceRelay(0); // a free port
         relayThread = new Thread(voiceRelay, "test-voice-relay");
         relayThread.start();
         assertTrue(voiceRelay.awaitBound(2, TimeUnit.SECONDS));
@@ -79,6 +78,12 @@ class VoiceRelayTest {
         if (voiceRelay != null) {
             voiceRelay.stop();
         }
+    }
+
+    // waits until the relay has learned where each of these tokens' clients listen
+    private void awaitAddresses(int... tokens) {
+        TestClient.await(() -> java.util.Arrays.stream(tokens).allMatch(voiceRelay::knowsAddress),
+                java.time.Duration.ofSeconds(2), "relay did not learn the UDP addresses");
     }
 
     private Room roomWith(DummyClientHandler... clients) {
@@ -96,12 +101,12 @@ class VoiceRelayTest {
         for (int i = 8; i < payload.length; i++) {
             payload[i] = (byte) 0xAA;
         }
-        from.send(new DatagramPacket(payload, payload.length, localhost, udpPort));
+        from.send(new DatagramPacket(payload, payload.length, localhost, voiceRelay.getUdpPort()));
     }
 
     @Test
     @DisplayName("Forwarded audio carries the sender's public speaker id, never the secret token")
-    void forwardsWithSpeakerId() throws IOException, InterruptedException {
+    void forwardsWithSpeakerId() throws IOException {
         DummyClientHandler alice = new DummyClientHandler("alice", localhost);
         DummyClientHandler bob = new DummyClientHandler("bob", localhost);
         roomWith(alice, bob);
@@ -114,7 +119,7 @@ class VoiceRelayTest {
         try (DatagramSocket aliceUdp = new DatagramSocket(); DatagramSocket bobUdp = new DatagramSocket()) {
             bobUdp.setSoTimeout(RECEIVE_TIMEOUT_MS);
             send(bobUdp, bobToken, 0, 0); // hello
-            Thread.sleep(50);
+            awaitAddresses(bobToken);
 
             send(aliceUdp, aliceToken, 1, 320);
 
@@ -132,7 +137,7 @@ class VoiceRelayTest {
 
     @Test
     @DisplayName("A hello from another host can't take over a client's voice address")
-    void helloFromOtherHostIgnored() throws IOException, InterruptedException {
+    void helloFromOtherHostIgnored() throws IOException {
         DummyClientHandler alice = new DummyClientHandler("alice", localhost);
         // bob's TCP connection is from another machine; the packets below come from loopback
         DummyClientHandler bob = new DummyClientHandler("bob", InetAddress.getByName("10.0.0.99"));
@@ -146,7 +151,9 @@ class VoiceRelayTest {
         try (DatagramSocket aliceUdp = new DatagramSocket(); DatagramSocket attackerUdp = new DatagramSocket()) {
             attackerUdp.setSoTimeout(NOTHING_ARRIVES_MS);
             send(attackerUdp, bobToken, 0, 0); // hello with bob's token, from the wrong host
-            Thread.sleep(50);
+            send(aliceUdp, aliceToken, 0, 0);
+            awaitAddresses(aliceToken); // the relay handles packets in order: the bad hello is done too
+            assertFalse(voiceRelay.knowsAddress(bobToken), "hello from the wrong host was not accepted");
 
             send(aliceUdp, aliceToken, 1, 320);
 
@@ -158,7 +165,7 @@ class VoiceRelayTest {
 
     @Test
     @DisplayName("An error on one packet drops that packet only; the relay keeps forwarding")
-    void survivesAPacketError() throws IOException, InterruptedException {
+    void survivesAPacketError() throws IOException {
         DummyClientHandler alice = new DummyClientHandler("alice", localhost);
         DummyClientHandler bob = new DummyClientHandler("bob", localhost);
         roomWith(alice, bob);
@@ -171,7 +178,7 @@ class VoiceRelayTest {
             bobUdp.setSoTimeout(RECEIVE_TIMEOUT_MS);
             send(bobUdp, bobToken, 0, 0);
             send(aliceUdp, aliceToken, 0, 0);
-            Thread.sleep(50);
+            awaitAddresses(bobToken, aliceToken);
 
             alice.failuresLeft.set(1);
             send(aliceUdp, aliceToken, 1, 320); // relaying this one throws
@@ -186,7 +193,7 @@ class VoiceRelayTest {
 
     @Test
     @DisplayName("Registering again keeps the learned address and the speaker id")
-    void reRegisterKeepsAddress() throws IOException, InterruptedException {
+    void reRegisterKeepsAddress() throws IOException {
         DummyClientHandler alice = new DummyClientHandler("alice", localhost);
         DummyClientHandler bob = new DummyClientHandler("bob", localhost);
         roomWith(alice, bob);
@@ -199,7 +206,7 @@ class VoiceRelayTest {
             bobUdp.setSoTimeout(RECEIVE_TIMEOUT_MS);
             send(bobUdp, bobToken, 0, 0);
             send(aliceUdp, aliceToken, 0, 0);
-            Thread.sleep(50);
+            awaitAddresses(bobToken, aliceToken);
 
             // a second VOICE_REGISTER; the client sends no new hello for the same token
             assertEquals(bobSpeaker, voiceRelay.registerClient(bobToken, bob));
@@ -213,7 +220,7 @@ class VoiceRelayTest {
 
     @Test
     @DisplayName("Packets bigger than one frame are dropped, not forwarded cut short")
-    void oversizedDropped() throws IOException, InterruptedException {
+    void oversizedDropped() throws IOException {
         DummyClientHandler alice = new DummyClientHandler("alice", localhost);
         DummyClientHandler bob = new DummyClientHandler("bob", localhost);
         roomWith(alice, bob);
@@ -226,7 +233,7 @@ class VoiceRelayTest {
             bobUdp.setSoTimeout(NOTHING_ARRIVES_MS);
             send(bobUdp, bobToken, 0, 0);
             send(aliceUdp, aliceToken, 0, 0);
-            Thread.sleep(50);
+            awaitAddresses(bobToken, aliceToken);
 
             send(aliceUdp, aliceToken, 1, 2000);
 

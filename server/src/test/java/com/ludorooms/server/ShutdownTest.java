@@ -12,14 +12,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShutdownTest {
-
-    private static final int TCP_PORT = 5568;
-    private static final int UDP_PORT = 5569;
 
     private static long liveThreadsNamed(String prefix) {
         return Thread.getAllStackTraces().keySet().stream()
@@ -70,13 +66,11 @@ class ShutdownTest {
     @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     @DisplayName("stop() closes sockets that never sent NICK and ends running games")
     void stopClosesEverything() throws Exception {
-        ChatServer server = new ChatServer(TCP_PORT, UDP_PORT);
-        new Thread(server::start, "shutdown-server").start();
-        assertTrue(server.awaitListening(5, TimeUnit.SECONDS));
-
-        try (TestClient silent = new TestClient(TCP_PORT);
-             TestClient host = new TestClient(TCP_PORT);
-             TestClient bob = new TestClient(TCP_PORT)) {
+        try (TestServer testServer = new TestServer();
+             TestClient silent = testServer.connect();
+             TestClient host = testServer.connect();
+             TestClient bob = testServer.connect()) {
+            ChatServer server = testServer.server;
             host.nick("host");
             bob.nick("bob");
             String code = host.create(4);

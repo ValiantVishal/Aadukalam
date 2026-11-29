@@ -6,8 +6,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import java.util.concurrent.TimeUnit;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -16,18 +14,16 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class KickRaceTest {
 
-    private static final int TCP_PORT = 5566;
-    private static final int UDP_PORT = 5567;
     private static final int ROUNDS = 150;
     private static final String[] COMMANDS = {
             Protocol.CMD_CHAT + "|hi", Protocol.CMD_LIST, Protocol.CMD_ROLL_DICE, Protocol.CMD_MOVE_PAWN + "|RED-0"};
 
-    private ChatServer server;
+    private TestServer testServer;
 
     @AfterEach
     void stop() {
-        if (server != null) {
-            server.stop();
+        if (testServer != null) {
+            testServer.close();
         }
     }
 
@@ -35,11 +31,9 @@ class KickRaceTest {
     @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     @DisplayName("Commands racing a kick never cause an internal error")
     void commandsRacingKick() throws Exception {
-        server = new ChatServer(TCP_PORT, UDP_PORT);
-        new Thread(server::start, "kick-race-server").start();
-        assertTrue(server.awaitListening(5, TimeUnit.SECONDS));
+        testServer = new TestServer();
 
-        try (TestClient host = new TestClient(TCP_PORT); TestClient bob = new TestClient(TCP_PORT)) {
+        try (TestClient host = testServer.connect(); TestClient bob = testServer.connect()) {
             host.nick("host");
             bob.nick("bob");
             String code = host.create(4);

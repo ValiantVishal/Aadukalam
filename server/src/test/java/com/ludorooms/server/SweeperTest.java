@@ -31,7 +31,7 @@ class SweeperTest {
             }
 
             @Override
-            public synchronized void disconnect() {
+            public void disconnect() {
                 dropped.set(true);
             }
         };

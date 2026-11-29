@@ -10,22 +10,19 @@ import java.net.Socket;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class KickTest {
 
-    private static final int TCP_PORT = 5564;
-    private static final int UDP_PORT = 5565;
     private static final int ROUNDS = 30;
 
-    private ChatServer server;
+    private TestServer testServer;
 
     @AfterEach
     void stop() {
-        if (server != null) {
-            server.stop();
+        if (testServer != null) {
+            testServer.close();
         }
     }
 
@@ -49,12 +46,11 @@ class KickTest {
     @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     @DisplayName("KICK racing the target's own LEAVE: exactly one wins, the room stays consistent")
     void kickRacingLeave() throws Exception {
-        server = new ChatServer(TCP_PORT, UDP_PORT);
-        new Thread(server::start, "kick-server").start();
-        assertTrue(server.awaitListening(5, TimeUnit.SECONDS));
+        testServer = new TestServer();
+        ChatServer server = testServer.server;
 
         for (int round = 0; round < ROUNDS; round++) {
-            try (TestClient host = new TestClient(TCP_PORT); TestClient bob = new TestClient(TCP_PORT)) {
+            try (TestClient host = testServer.connect(); TestClient bob = testServer.connect()) {
                 host.nick("host");
                 bob.nick("bob");
                 String code = host.create(4);

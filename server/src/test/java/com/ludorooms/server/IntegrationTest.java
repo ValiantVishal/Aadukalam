@@ -6,139 +6,83 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.PrintWriter;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Real TCP against a server on a free port. Every wait is for a specific message, with the
+ * TestClient read timeout as the limit; nothing sleeps.
+ */
 class IntegrationTest {
 
+    private TestServer testServer;
     private ChatServer server;
-    private int port = 5556;
 
     @BeforeEach
-    void startServer() throws Exception {
-        server = new ChatServer(port);
-        Thread serverThread = new Thread(server::start, "test-server-thread");
-        serverThread.start();
-        Thread.sleep(200); // Allow server socket to bind
+    void startServer() {
+        testServer = new TestServer();
+        server = testServer.server;
     }
 
     @AfterEach
     void stopServer() {
-        if (server != null) {
-            server.stop();
-        }
+        testServer.close();
     }
 
     @Test
     @DisplayName("TCP Integration: Client should connect, set nickname, create room, and receive room code")
     void testTcpCreateRoomFlow() throws IOException {
-        try (Socket socket = new Socket("127.0.0.1", port);
-             PrintWriter out = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
-             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
+        try (TestClient c = testServer.connect()) {
+            c.nick("alice");
 
-            out.println("NICK|alice");
-            String nickResp = in.readLine();
-            assertTrue(nickResp.startsWith(Protocol.CMD_OK));
+            c.send("CREATE|8");
+            String created = c.readUntil(Protocol.CMD_ROOM_CREATED);
+            assertEquals(Protocol.ROOM_CODE_LENGTH, created.split(Protocol.SEPARATOR_REGEX)[1].length());
 
-            out.println("CREATE|8");
-            String createdResp = in.readLine();
-            assertTrue(createdResp.startsWith(Protocol.CMD_ROOM_CREATED));
-
-            String[] createdParts = createdResp.split(Protocol.SEPARATOR_REGEX);
-            String roomCode = createdParts[1];
-            assertEquals(Protocol.ROOM_CODE_LENGTH, roomCode.length());
-
-            String joinedResp = in.readLine();
-            assertTrue(joinedResp.startsWith(Protocol.CMD_ROOM_JOINED));
             // ROOM_JOINED|code|host|members|capacity
-            String[] joinedParts = joinedResp.split(Protocol.SEPARATOR_REGEX, -1);
-            assertEquals(5, joinedParts.length);
-            assertEquals("8", joinedParts[4]);
+            String[] joined = c.readUntil(Protocol.CMD_ROOM_JOINED).split(Protocol.SEPARATOR_REGEX, -1);
+            assertEquals(5, joined.length);
+            assertEquals("8", joined[4]);
         }
     }
 
     @Test
     @DisplayName("TCP Integration: Two clients chat in room and host kicks second member")
     void testTcpChatAndKickFlow() throws IOException {
-        try (Socket s1 = new Socket("127.0.0.1", port);
-             PrintWriter out1 = new PrintWriter(s1.getOutputStream(), true, StandardCharsets.UTF_8);
-             BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8));
-             Socket s2 = new Socket("127.0.0.1", port);
-             PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8);
-             BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8))) {
+        try (TestClient alice = testServer.connect(); TestClient bob = testServer.connect()) {
+            alice.nick("alice");
+            String code = alice.create(4);
+            bob.nick("bob");
+            bob.join(code);
+            alice.readUntil(Protocol.CMD_MEMBER_JOINED);
 
-            // Host Alice joins and creates room
-            out1.println("NICK|alice");
-            in1.readLine(); // OK
-            out1.println("CREATE|4");
-            String createdResp = in1.readLine();
-            String code = createdResp.split(Protocol.SEPARATOR_REGEX)[1];
-            in1.readLine(); // ROOM_JOINED
+            bob.send("CHAT|Hello Alice!");
+            assertTrue(alice.readUntil(Protocol.CMD_CHAT).contains("Hello Alice!"));
+            assertTrue(bob.readUntil(Protocol.CMD_CHAT).contains("Hello Alice!"));
 
-            // Bob joins room
-            out2.println("NICK|bob");
-            in2.readLine(); // OK
-            out2.println("JOIN|" + code);
-
-            in1.readLine(); // MEMBER_JOINED|bob
-            in1.readLine(); // SYSTEM|bob joined...
-            in2.readLine(); // ROOM_JOINED
-
-            // Bob sends chat message
-            out2.println("CHAT|Hello Alice!");
-
-            // Both receive chat broadcast
-            String chatForAlice = in1.readLine();
-            assertTrue(chatForAlice.startsWith(Protocol.CMD_CHAT));
-            assertTrue(chatForAlice.contains("Hello Alice!"));
-
-            String chatForBob = in2.readLine();
-            assertTrue(chatForBob.startsWith(Protocol.CMD_CHAT));
-            assertTrue(chatForBob.contains("Hello Alice!"));
-
-            // Alice kicks Bob
-            out1.println("KICK|bob");
-            String kickedMsgForBob = in2.readLine();
-            assertTrue(kickedMsgForBob.startsWith(Protocol.CMD_KICKED));
+            alice.send("KICK|bob");
+            bob.readUntil(Protocol.CMD_KICKED);
+            assertEquals(Protocol.CMD_MEMBER_LEFT + "|bob", alice.readUntil(Protocol.CMD_MEMBER_LEFT));
         }
     }
 
     @Test
     @DisplayName("TCP Integration: START_GAME is rejected while a game is running")
     void testStartGameRejectedWhileGameRunning() throws IOException {
-        try (Socket s1 = new Socket("127.0.0.1", port);
-             PrintWriter out1 = new PrintWriter(s1.getOutputStream(), true, StandardCharsets.UTF_8);
-             BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8));
-             Socket s2 = new Socket("127.0.0.1", port);
-             PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8);
-             BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8))) {
-            s1.setSoTimeout(3000);
-            s2.setSoTimeout(3000);
-
-            out1.println("NICK|alice");
-            in1.readLine(); // OK
-            out1.println("CREATE|4");
-            String code = in1.readLine().split(Protocol.SEPARATOR_REGEX)[1];
-            in1.readLine(); // ROOM_JOINED
-
-            out2.println("NICK|bob");
-            in2.readLine(); // OK
-            out2.println("JOIN|" + code);
+        try (TestClient alice = testServer.connect(); TestClient bob = testServer.connect()) {
+            alice.nick("alice");
+            String code = alice.create(4);
+            bob.nick("bob");
+            bob.send("JOIN|" + code);
             // start as soon as alice sees bob, while bob's join may still be sending
-            readUntil(in1, Protocol.CMD_MEMBER_JOINED);
+            alice.readUntil(Protocol.CMD_MEMBER_JOINED);
 
-            out1.println(Protocol.CMD_START_GAME);
-            readUntil(in1, Protocol.CMD_TURN_CHANGED);
+            alice.send(Protocol.CMD_START_GAME);
+            alice.readUntil(Protocol.CMD_TURN_CHANGED);
 
-            out1.println(Protocol.CMD_START_GAME);
-            String err = readUntil(in1, Protocol.CMD_ERR);
-            assertTrue(err.contains("already in progress"));
+            alice.send(Protocol.CMD_START_GAME);
+            assertTrue(alice.readUntil(Protocol.CMD_ERR).contains("already in progress"));
             // both sockets close together at the end of the try block, mid-game
         }
     }
@@ -146,38 +90,21 @@ class IntegrationTest {
     @Test
     @DisplayName("TCP Integration: Joining during a game sends a GAME_STATE snapshot")
     void testJoinDuringGameSendsGameState() throws IOException {
-        try (Socket s1 = new Socket("127.0.0.1", port);
-             PrintWriter out1 = new PrintWriter(s1.getOutputStream(), true, StandardCharsets.UTF_8);
-             BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8));
-             Socket s2 = new Socket("127.0.0.1", port);
-             PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8);
-             BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8));
-             Socket s3 = new Socket("127.0.0.1", port);
-             PrintWriter out3 = new PrintWriter(s3.getOutputStream(), true, StandardCharsets.UTF_8);
-             BufferedReader in3 = new BufferedReader(new InputStreamReader(s3.getInputStream(), StandardCharsets.UTF_8))) {
-            s1.setSoTimeout(3000);
-            s2.setSoTimeout(3000);
-            s3.setSoTimeout(3000);
+        try (TestClient alice = testServer.connect();
+             TestClient bob = testServer.connect();
+             TestClient carol = testServer.connect()) {
+            alice.nick("alice");
+            String code = alice.create(4);
+            bob.nick("bob");
+            bob.send("JOIN|" + code);
+            alice.readUntil(Protocol.CMD_MEMBER_JOINED);
 
-            out1.println("NICK|alice");
-            in1.readLine(); // OK
-            out1.println("CREATE|4");
-            String code = in1.readLine().split(Protocol.SEPARATOR_REGEX)[1];
+            alice.send(Protocol.CMD_START_GAME);
+            alice.readUntil(Protocol.CMD_TURN_CHANGED);
 
-            out2.println("NICK|bob");
-            in2.readLine(); // OK
-            out2.println("JOIN|" + code);
-            readUntil(in1, Protocol.CMD_MEMBER_JOINED);
-
-            out1.println(Protocol.CMD_START_GAME);
-            readUntil(in1, Protocol.CMD_TURN_CHANGED);
-
-            out3.println("NICK|carol");
-            in3.readLine(); // OK
-            out3.println("JOIN|" + code);
-            readUntil(in3, Protocol.CMD_ROOM_JOINED);
-            String state = readUntil(in3, Protocol.CMD_GAME_STATE);
-            String[] parts = state.split(Protocol.SEPARATOR_REGEX, -1);
+            carol.nick("carol");
+            carol.join(code);
+            String[] parts = carol.readUntil(Protocol.CMD_GAME_STATE).split(Protocol.SEPARATOR_REGEX, -1);
             assertEquals(7, parts.length); // ...|lastRoll|places
             assertEquals("alice:RED,bob:YELLOW", parts[1]);
             assertEquals("alice", parts[3]);
@@ -188,7 +115,7 @@ class IntegrationTest {
     @Test
     @DisplayName("TCP Integration: an over-long line gets ERR and the connection keeps working")
     void testOverLongLineRejected() throws IOException {
-        try (TestClient c = new TestClient(port)) {
+        try (TestClient c = testServer.connect()) {
             c.send("CHAT|" + "x".repeat(100_000));
             assertTrue(c.readLine().contains("too long"));
             c.send(Protocol.CMD_PING);
@@ -199,13 +126,12 @@ class IntegrationTest {
     @Test
     @DisplayName("TCP Integration: NICK is rejected while in a room, allowed again after leaving")
     void testNickRejectedInRoom() throws IOException {
-        try (TestClient c = new TestClient(port)) {
+        try (TestClient c = testServer.connect()) {
             c.nick("alice");
             c.create(4);
 
             c.send("NICK|alice2");
-            String err = c.readUntil(Protocol.CMD_ERR);
-            assertTrue(err.contains("while in a room"), err);
+            assertTrue(c.readUntil(Protocol.CMD_ERR).contains("while in a room"));
             c.send(Protocol.CMD_LIST);
             assertEquals(Protocol.CMD_MEMBERS + "|alice", c.readUntil(Protocol.CMD_MEMBERS));
             assertTrue(server.getNicknameMap().containsKey("alice"));
@@ -220,7 +146,7 @@ class IntegrationTest {
     @Test
     @DisplayName("TCP Integration: after 5 wrong room codes even the right one is refused for a while")
     void testWrongRoomCodesAreLimited() throws IOException {
-        try (TestClient host = new TestClient(port); TestClient guesser = new TestClient(port)) {
+        try (TestClient host = testServer.connect(); TestClient guesser = testServer.connect()) {
             host.nick("host");
             String code = host.create(4);
             guesser.nick("guesser");
@@ -235,14 +161,40 @@ class IntegrationTest {
         }
     }
 
-    private static String readUntil(BufferedReader in, String prefix) throws IOException {
-        String line;
-        while ((line = in.readLine()) != null) {
-            if (line.startsWith(prefix)) {
-                return line;
-            }
+    @Test
+    @DisplayName("TCP Integration: leaving moves the host to the next member; the last one out deletes the room")
+    void testLeaveMovesHostAndEmptyRoomIsDeleted() throws IOException {
+        try (TestClient alice = testServer.connect(); TestClient bob = testServer.connect()) {
+            alice.nick("alice");
+            String code = alice.create(4);
+            bob.nick("bob");
+            bob.join(code);
+
+            alice.send(Protocol.CMD_LEAVE);
+            assertEquals(Protocol.CMD_HOST_CHANGED + "|bob", bob.readUntil(Protocol.CMD_HOST_CHANGED));
+
+            bob.send(Protocol.CMD_LEAVE);
+            bob.readUntil(Protocol.CMD_OK);
+            assertNull(server.getRoomManager().getRoom(code));
         }
-        fail("Connection closed before " + prefix);
-        return null;
+    }
+
+    @Test
+    @DisplayName("TCP Integration: VOICE_REGISTER gives the real UDP port and a speaker id, never the token")
+    void testVoiceRegisterUsesBoundPort() throws IOException {
+        try (TestClient alice = testServer.connect()) {
+            alice.nick("alice");
+            alice.create(4);
+            alice.send(Protocol.CMD_VOICE_REGISTER);
+
+            String[] ready = alice.readUntil(Protocol.CMD_VOICE_READY).split(Protocol.SEPARATOR_REGEX, -1);
+            String token = ready[1];
+            assertEquals(String.valueOf(server.getVoiceRelay().getUdpPort()), ready[2]);
+            assertNotEquals("0", ready[2]);
+
+            String users = alice.readUntil(Protocol.CMD_VOICE_USERS);
+            assertTrue(users.endsWith(":alice"), users);
+            assertFalse(users.contains(token), "VOICE_USERS must not leak the token");
+        }
     }
 }
