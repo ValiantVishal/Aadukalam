@@ -1,6 +1,7 @@
 package com.ludorooms.server;
 
 import com.ludorooms.shared.ConfigLoader;
+import com.ludorooms.shared.VoiceQos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -169,7 +170,9 @@ public class VoiceRelay implements Runnable {
         } finally {
             bindDone.countDown();
         }
-        logger.info("VoiceRelay listening on UDP port {}", getUdpPort());
+        // forwarded voice goes out marked DSCP EF too
+        boolean marked = VoiceQos.mark(socket);
+        logger.info("VoiceRelay listening on UDP port {}{}", getUdpPort(), marked ? " (DSCP EF)" : "");
 
         byte[] receiveBuffer = new byte[BUFFER_SIZE];
         try {

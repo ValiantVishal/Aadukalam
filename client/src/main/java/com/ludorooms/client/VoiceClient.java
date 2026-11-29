@@ -2,6 +2,7 @@ package com.ludorooms.client;
 
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.MuLawCodec;
+import com.ludorooms.shared.VoiceQos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -138,6 +139,7 @@ public class VoiceClient {
         try {
             this.serverAddress = InetAddress.getByName(serverHost);
             this.udpSocket = new DatagramSocket();
+            VoiceQos.mark(udpSocket); // DSCP EF: low-latency queue where the network honors it
             this.active.set(true);
 
             // hello ([token][seq 0], no audio) lets the relay learn our UDP address
