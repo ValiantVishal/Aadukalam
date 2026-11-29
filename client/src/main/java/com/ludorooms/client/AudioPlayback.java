@@ -137,6 +137,9 @@ public class AudioPlayback implements Runnable {
                     } else if (stream.buffer.isPlaying()) {
                         stats.underrun(); // a frame missing in the middle of someone talking
                     }
+                    for (int d = stream.buffer.takeDropped(); d > 0; d--) {
+                        stats.queueDrop();
+                    }
                     queued += stream.buffer.depth();
                     target = Math.max(target, stream.buffer.target());
                 }

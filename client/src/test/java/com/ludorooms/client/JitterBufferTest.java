@@ -56,6 +56,35 @@ class JitterBufferTest {
     }
 
     @Test
+    @DisplayName("A burst of late frames is trimmed back to the target, so the delay comes down")
+    void trimsABacklog() {
+        JitterBuffer jb = new JitterBuffer();
+        jb.offer(1, frame(1), 0);
+        jb.offer(2, frame(2), FRAME_NANOS);
+        jb.poll();
+        // ten frames land at once (they were stuck somewhere on the way)
+        for (int seq = 3; seq <= 12; seq++) {
+            jb.offer(seq, frame(seq), 2 * FRAME_NANOS);
+        }
+        byte[] next = jb.poll();
+        assertTrue(jb.depth() <= jb.target(), "depth " + jb.depth());
+        assertEquals(12 - jb.depth(), next[0], "the oldest were dropped, the newest kept");
+        assertTrue(jb.takeDropped() > 0);
+        assertEquals(0, jb.takeDropped(), "counted once");
+    }
+
+    @Test
+    @DisplayName("A queue within the limit is left alone")
+    void smallQueueKept() {
+        JitterBuffer jb = new JitterBuffer();
+        for (int seq = 1; seq <= JitterBuffer.TRIM_AT_LEAST; seq++) {
+            jb.offer(seq, frame(seq), seq * FRAME_NANOS);
+        }
+        assertEquals(1, jb.poll()[0]);
+        assertEquals(0, jb.takeDropped());
+    }
+
+    @Test
     @DisplayName("The target grows with jitter (max 120 ms) and comes back down after 2 s of calm")
     void adaptiveTarget() {
         assertEquals(JitterBuffer.MIN_TARGET, JitterBuffer.targetFor(0.5));

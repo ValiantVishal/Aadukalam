@@ -14,6 +14,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *   <li>A missing frame while playing doesn't restart the buffering: poll() returns null for
  *       that frame and playing goes on. Only after {@link #END_OF_SPURT_FRAMES} empty frames is
  *       the spurt over, and the next one buffers up again.</li>
+ *   <li>The delay can't build up: when more than {@link #trimLimit()} frames wait (a burst of
+ *       late packets), the oldest are dropped down to the target.</li>
  * </ul>
  */
 public final class JitterBuffer {
@@ -23,6 +25,8 @@ public final class JitterBuffer {
     public static final int MAX_TARGET = 6;   // 120 ms
     static final int END_OF_SPURT_FRAMES = 5; // 100 ms without frames: they stopped talking
     static final int SHRINK_AFTER_FRAMES = 100; // 2 s of low jitter before the target comes down
+    static final int TRIM_SLACK = 2;            // frames over the target we let pass
+    static final int TRIM_AT_LEAST = 5;         // never trim below 100 ms of queue
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Deque<byte[]> frames = new ArrayDeque<>();
@@ -30,6 +34,7 @@ public final class JitterBuffer {
     private boolean playing = false;
     private int emptyPolls = 0;
     private int calmPolls = 0;
+    private int dropped = 0; // trimmed since the last takeDropped()
 
     // arrival jitter (RFC 3550 style), from arrival times against the 20 ms frame spacing
     private long lastArrivalNanos;
@@ -68,6 +73,7 @@ public final class JitterBuffer {
                 }
                 playing = true;
             }
+            trim();
             byte[] frame = frames.pollFirst();
             if (frame == null) {
                 if (++emptyPolls >= END_OF_SPURT_FRAMES) {
@@ -115,6 +121,32 @@ public final class JitterBuffer {
         lock.lock();
         try {
             return jitterMs;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // how many frames may wait before the oldest are dropped
+    int trimLimit() {
+        return Math.max(target + TRIM_SLACK, TRIM_AT_LEAST);
+    }
+
+    private void trim() {
+        if (frames.size() > trimLimit()) {
+            while (frames.size() > target) {
+                frames.pollFirst();
+                dropped++;
+            }
+        }
+    }
+
+    // frames dropped by trimming since the last call (for the stats)
+    public int takeDropped() {
+        lock.lock();
+        try {
+            int d = dropped;
+            dropped = 0;
+            return d;
         } finally {
             lock.unlock();
         }
