@@ -130,6 +130,7 @@ public class ClientHandler implements Runnable {
                     if (server != null) {
                         server.connectionClosed(this);
                     }
+                    logger.info("Client {} disconnected", describe());
                 }
             }
         }
@@ -542,7 +543,6 @@ public class ClientHandler implements Runnable {
             } finally {
                 if (nickname != null) {
                     nicknameMap.remove(nicknameKey(nickname), this);
-                    logger.info("Unregistered nickname: {}", nickname);
                 }
                 // called by the sweeper or on shutdown: close now so the reader thread wakes up;
                 // the reader thread itself closes after the queue drains (ClientConnection.finish)

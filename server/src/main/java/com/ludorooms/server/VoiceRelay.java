@@ -105,7 +105,7 @@ public class VoiceRelay implements Runnable {
         do {
             token = tokenSource.getAsInt();
         } while (token == 0 || registeredClients.putIfAbsent(token, info) != null);
-        logger.info("Registered voice for client {} (speaker {})", clientHandler.getNickname(), speakerId);
+        logger.debug("Registered voice for client {} (speaker {})", clientHandler.getNickname(), speakerId);
         return new Registration(token, speakerId);
     }
 
@@ -117,14 +117,14 @@ public class VoiceRelay implements Runnable {
                 old != null && old.getClientHandler() == clientHandler
                         ? old
                         : new VoiceClientInfo(nextSpeakerId.getAndIncrement(), clientHandler));
-        logger.info("Registered voice for client {} (speaker {})", clientHandler.getNickname(), info.getSpeakerId());
+        logger.debug("Registered voice for client {} (speaker {})", clientHandler.getNickname(), info.getSpeakerId());
         return info.getSpeakerId();
     }
 
     public void unregisterClient(int voiceToken) {
         VoiceClientInfo removed = registeredClients.remove(voiceToken);
         if (removed != null && removed.getClientHandler() != null) {
-            logger.info("Unregistered voice for client {} (speaker {})", removed.getClientHandler().getNickname(), removed.getSpeakerId());
+            logger.debug("Unregistered voice for client {} (speaker {})", removed.getClientHandler().getNickname(), removed.getSpeakerId());
         }
     }
 

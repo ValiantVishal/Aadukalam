@@ -115,8 +115,7 @@ public class ChatServer {
             }
             listening.countDown();
 
-            printServerInfo();
-            warnIfDiceFixed();
+            printBanner();
 
             cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients,
                     SWEEP_INTERVAL_SECONDS, SWEEP_INTERVAL_SECONDS, TimeUnit.SECONDS);
@@ -140,11 +139,11 @@ public class ChatServer {
                     if (!running) {
                         break; // closed by stop()
                     }
-                    logger.error("Error accepting client connection: {}", e.getMessage());
+                    logger.warn("Error accepting a client connection", e);
                 }
             }
         } catch (IOException e) {
-            logger.error("Could not bind ServerSocket on port {}: {}", tcpPort, e.getMessage());
+            logger.error("Could not bind TCP port {}", tcpPort, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
@@ -152,19 +151,8 @@ public class ChatServer {
         }
     }
 
-    // a fixed die is a test setting; make it impossible to miss
-    private void warnIfDiceFixed() {
-        int fixed = Dice.configuredFixedValue();
-        if (fixed > 0) {
-            String text = "DEBUG: dice fixed to " + fixed + ", not for real games (game.dice.fixed.value)";
-            logger.warn(text);
-            System.out.println();
-            System.out.println("WARNING: " + text);
-            System.out.println();
-        }
-    }
-
-    private void printServerInfo() {
+    // The startup banner: the only System.out output of the server (everything else is logged).
+    private void printBanner() {
         System.out.println();
         System.out.println("==================================================");
         System.out.println("        Ludo Rooms Server Started!");
@@ -190,6 +178,15 @@ public class ChatServer {
         }
         System.out.println("==================================================");
         System.out.println();
+
+        // a fixed die is a test setting; make it impossible to miss
+        int fixed = Dice.configuredFixedValue();
+        if (fixed > 0) {
+            String text = "DEBUG: dice fixed to " + fixed + ", not for real games (game.dice.fixed.value)";
+            logger.warn(text);
+            System.out.println("WARNING: " + text);
+            System.out.println();
+        }
     }
 
     // LAN IPv4 addresses, printed at startup so people know what to type on the other machines.
@@ -302,7 +299,7 @@ public class ChatServer {
                         handler.disconnect();
                     }
                 } else if (now - handler.getLastActiveTime() > silentMillis) {
-                    logger.warn("Disconnecting client {} due to inactivity timeout (>{}s silent)",
+                    logger.info("Disconnecting client {}: silent for more than {} s",
                             handler.getNickname(), Protocol.CONNECTION_TIMEOUT_SECONDS);
                     handler.disconnect();
                 }

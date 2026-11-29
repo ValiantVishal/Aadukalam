@@ -34,7 +34,7 @@ public final class ConfigLoader {
                 logger.info("Loaded configuration from external file: {}", externalFile.getAbsolutePath());
                 return;
             } catch (Exception e) {
-                logger.warn("Failed to read external config.properties: {}", e.getMessage());
+                logger.warn("Failed to read external config.properties", e);
             }
         }
 
@@ -46,7 +46,7 @@ public final class ConfigLoader {
                 logger.info("No config.properties found on classpath; using default settings");
             }
         } catch (Exception e) {
-            logger.warn("Error loading classpath config.properties: {}", e.getMessage());
+            logger.warn("Failed to read classpath config.properties", e);
         }
     }
 
