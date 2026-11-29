@@ -35,7 +35,7 @@ public class DiceView extends JComponent {
     static final int LAND_AT = (int) (ROLL_MS * 0.86);
     static final int BOUNCE_MS = ROLL_MS - LAND_AT;
     private static final int FIRST_FACE_MS = 45;  // face changes at the start of the tumble...
-    private static final int LAST_FACE_MS = 220;  // ...and just before it lands
+    private static final int LAST_FACE_MS = 320;  // ...and just before it lands: a clear slow-down
     private static final double GLOW_PERIOD = 220.0; // ms per radian of the roll-me glow
 
     private final Consumer<String> send;

@@ -115,7 +115,7 @@ public final class UiTheme {
 
     // game animation (Reduce motion skips these): a die roll from first tumble to landing,
     // one cell of a pawn's walk, and the beat between a capturing pawn landing and the captured one going home
-    public static final int DICE_ROLL_MS = 1000;
+    public static final int DICE_ROLL_MS = 1400;
     public static final int PAWN_HOP_MS = 120;
     public static final int CAPTURE_PAUSE_MS = 250;
 

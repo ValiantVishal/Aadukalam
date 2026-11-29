@@ -157,7 +157,7 @@ Aadukalam/
             ├── GameNotices.java     Server SYSTEM lines and captures → short messages above the board
             ├── BoardArea.java       Lays out the board, the 4 player cards beside their yards, and the die; turn timer tick
             ├── PlayerCard.java      Player card: shape, name, tags, pawns home, place pill, draining turn timer, mute menu
-            ├── DiceView.java        Clickable die with a ~1 s roll animation (UiTheme.DICE_ROLL_MS); glow on your turn
+            ├── DiceView.java        Clickable die with a ~1.4 s roll animation (UiTheme.DICE_ROLL_MS); glow on your turn
             ├── GameBoardPanel.java  Pawns (walk/slide animation, fan-out, click-to-move), turn-yard pulse, event strip
             ├── BoardRenderer.java   Paints the static board (frame, yards, track, home columns, centre, stars)
             ├── BoardToasts.java     Short event messages (queue, fades) painted in a strip; shared by both strips
@@ -407,7 +407,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
   - Header: room code, SPECTATING and TEST DICE pills, round icon buttons for sound, reduce motion, mic (status dot), deafen and leave (confirmation). OFF shows as a slashed glyph.
   - Board: rounded pawns in each player's shape with their number, cell-by-cell walk (`UiTheme.PAWN_HOP_MS` per cell; slide with Reduce motion), captured pawns slide home a short pause (`CAPTURE_PAUSE_MS`) after the capturer lands, slow glow on the current player's yard (repaints only that yard).
   - Player cards beside each yard: shape, name, YOU/HOST/MUTED/LEFT tags, pawns home, a gold place pill once finished, the current player's glow and draining 15 s bar (red in the last 5 s, with a tick sound on your turn). Right-click, M or Shift+F10 on a card mutes that player.
-  - The die sits next to the current player's card; on your turn it glows and you click it (or press R). ~1 s roll animation (`UiTheme.DICE_ROLL_MS`) seen by everyone, the tumble slowing down before it lands; highlights, moves and the next turn wait for it to land. Reduce motion shows the result at once.
+  - The die sits next to the current player's card; on your turn it glows and you click it (or press R). ~1.4 s roll animation (`UiTheme.DICE_ROLL_MS`) seen by everyone, the tumble slowing down clearly before it lands; highlights, moves and the next turn wait for it to land, and the die moves on to the next player only after the pawn (and any captured pawn) has finished moving. Reduce motion shows the result at once.
   - Only the current player can click movable pawns (gold ring); others see a faint hint.
   - Event strip above the board for turns, extra turns, captures, timeouts, three 6s, places, joins/leaves and errors (red). The chat only shows what players type.
   - Taskbar flash + title change when it's your turn and the window is in the background.
