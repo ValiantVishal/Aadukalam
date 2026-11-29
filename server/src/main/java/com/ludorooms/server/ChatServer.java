@@ -72,6 +72,7 @@ public class ChatServer {
         return roomManager;
     }
 
+    // keyed by lowercase nickname (ClientHandler.nicknameKey); values keep the chosen case
     public Map<String, ClientHandler> getNicknameMap() {
         return nicknameMap;
     }

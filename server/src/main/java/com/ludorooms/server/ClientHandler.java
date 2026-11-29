@@ -15,6 +15,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -197,6 +198,12 @@ public class ClientHandler implements Runnable {
     }
 
     // Lines look like COMMAND|arg1|arg2
+    // Rooms, games and kicks compare nicknames ignoring case, so uniqueness must too:
+    // otherwise "Alice" and "alice" could both join and act for each other.
+    static String nicknameKey(String nickname) {
+        return nickname.toLowerCase(Locale.ROOT);
+    }
+
     // package-private so tests can drive a handler without a socket
     void processCommandLine(String line) {
         if (line.isEmpty()) {
@@ -248,14 +255,14 @@ public class ClientHandler implements Runnable {
             return;
         }
 
-        if (nicknameMap.putIfAbsent(targetNick, this) != null) {
+        if (nicknameMap.putIfAbsent(nicknameKey(targetNick), this) != null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Nickname '" + targetNick + "' is already taken.");
             return;
         }
 
         // renaming, free up the old name
         if (nickname != null) {
-            nicknameMap.remove(nickname);
+            nicknameMap.remove(nicknameKey(nickname), this);
         }
 
         this.nickname = targetNick;
@@ -556,7 +563,7 @@ public class ClientHandler implements Runnable {
             unregisterVoice(); // handleLeave may have thrown before getting to it
         } finally {
             if (nickname != null) {
-                nicknameMap.remove(nickname, this);
+                nicknameMap.remove(nicknameKey(nickname), this);
                 logger.info("Unregistered nickname: {}", nickname);
             }
             // called by the sweeper or on shutdown: close now so the reader thread wakes up;
