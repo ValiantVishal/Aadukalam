@@ -161,6 +161,18 @@ public class MainFrame extends JFrame implements UiEventListener {
         });
         replyTimer.setRepeats(false);
 
+        // F3: voice numbers (delay, loss, jitter, buffers) over every screen
+        VoiceStatsOverlay statsOverlay = new VoiceStatsOverlay(this::getVoiceClient);
+        setGlassPane(statsOverlay);
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F3, 0), "voiceStats");
+        getRootPane().getActionMap().put("voiceStats", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                statsOverlay.toggle();
+            }
+        });
+
         showCard(CARD_HOME);
     }
 

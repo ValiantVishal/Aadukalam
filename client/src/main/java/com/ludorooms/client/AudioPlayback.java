@@ -27,15 +27,29 @@ public class AudioPlayback implements Runnable {
 
     private SourceDataLine sourceLine;
     private boolean audioAvailable = false;
+    private final VoiceStats stats;
 
     private static class SpeakerStream {
         int highestSeq = -1;
         final Queue<byte[]> frameQueue = new ConcurrentLinkedQueue<>();
         boolean buffering = true;
         volatile long lastFrameTime = System.currentTimeMillis();
+        // jitter (stats only): arrival time of the last packet, and the smoothed estimate
+        long lastArrivalNanos = 0;
+        int lastArrivalSeq = -1;
+        double jitterMicros = 0;
     }
 
     public AudioPlayback() {
+        this(new VoiceStats());
+    }
+
+    public AudioPlayback(VoiceStats stats) {
+        this.stats = stats;
+        AudioFormat f = AudioCapture.AUDIO_FORMAT;
+        double bytesPerMs = f.getFrameRate() * f.getFrameSize() / 1000.0;
+        stats.lineFormat(AudioCapture.FRAME_SIZE_BYTES / bytesPerMs, bytesPerMs);
+        stats.jitterTarget(JITTER_FRAMES);
         initAudioLine();
     }
 
@@ -52,6 +66,7 @@ public class AudioPlayback implements Runnable {
             sourceLine.open(AudioCapture.AUDIO_FORMAT, AudioCapture.FRAME_SIZE_BYTES * 5);
             sourceLine.start();
             audioAvailable = true;
+            stats.playbackBuffer(sourceLine.getBufferSize()); // what the driver really gave us
             logger.debug("Speaker open: {}", AudioCapture.AUDIO_FORMAT);
         } catch (LineUnavailableException | SecurityException e) {
             logger.warn("Speaker line unavailable: {}", e.getMessage());
@@ -80,8 +95,12 @@ public class AudioPlayback implements Runnable {
         // drop late or duplicate packets (a big backwards jump means the sender restarted, so let it through)
         if (stream.highestSeq != -1 && seq <= stream.highestSeq && (stream.highestSeq - seq < 10000)) {
             logger.debug("Late packet from {}: seq {} <= {}", token, seq, stream.highestSeq);
+            stats.latePacket();
             return;
         }
+        int gap = stream.highestSeq == -1 || seq < stream.highestSeq ? 0 : seq - stream.highestSeq - 1;
+        stats.packetReceived(gap);
+        trackJitter(stream, seq);
         stream.highestSeq = seq;
         stream.lastFrameTime = System.currentTimeMillis();
         stream.frameQueue.offer(pcmFrame);
@@ -89,7 +108,21 @@ public class AudioPlayback implements Runnable {
         // cap at ~200ms, drop the oldest
         while (stream.frameQueue.size() > 10) {
             stream.frameQueue.poll();
+            stats.queueDrop();
         }
+    }
+
+    // RFC 3550 interarrival jitter: how far arrivals stray from one frame apart, smoothed over 16
+    private void trackJitter(SpeakerStream stream, int seq) {
+        long now = System.nanoTime();
+        if (stream.lastArrivalSeq >= 0 && seq > stream.lastArrivalSeq) {
+            double expectedMicros = (seq - stream.lastArrivalSeq) * 20_000.0;
+            double d = Math.abs((now - stream.lastArrivalNanos) / 1000.0 - expectedMicros);
+            stream.jitterMicros += (d - stream.jitterMicros) / 16;
+            stats.jitter(Math.round(stream.jitterMicros));
+        }
+        stream.lastArrivalNanos = now;
+        stream.lastArrivalSeq = seq;
     }
 
     @Override
@@ -135,8 +168,15 @@ public class AudioPlayback implements Runnable {
                     } else {
                         // ran dry, buffer up again
                         stream.buffering = true;
+                        stats.underrun();
                     }
                 }
+                long queued = 0;
+                for (SpeakerStream stream : speakerStreams.values()) {
+                    queued += stream.frameQueue.size();
+                }
+                stats.queued(queued);
+                stats.playbackFill(sourceLine.getBufferSize() - sourceLine.available());
 
                 if (hasAudio) {
                     // clamp to 16-bit

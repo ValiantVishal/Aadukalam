@@ -32,9 +32,15 @@ public class AudioCapture implements Runnable {
 
     private TargetDataLine targetLine;
     private boolean audioAvailable = false;
+    private final VoiceStats stats;
 
     public AudioCapture(Consumer<byte[]> frameConsumer) {
+        this(frameConsumer, new VoiceStats());
+    }
+
+    public AudioCapture(Consumer<byte[]> frameConsumer, VoiceStats stats) {
         this.frameConsumer = frameConsumer;
+        this.stats = stats;
         initAudioLine();
     }
 
@@ -50,6 +56,7 @@ public class AudioCapture implements Runnable {
             targetLine.open(AUDIO_FORMAT, FRAME_SIZE_BYTES * 4);
             targetLine.start();
             audioAvailable = true;
+            stats.captureBuffer(targetLine.getBufferSize()); // what the driver really gave us
             logger.debug("Microphone open: {}", AUDIO_FORMAT);
         } catch (LineUnavailableException | SecurityException e) {
             logger.warn("Microphone line unavailable: {}", e.getMessage());

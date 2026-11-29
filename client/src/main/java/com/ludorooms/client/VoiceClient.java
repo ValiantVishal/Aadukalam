@@ -26,6 +26,7 @@ public class VoiceClient {
     private final boolean muLawEnabled;
     private final AtomicBoolean active = new AtomicBoolean(false);
     private final AtomicInteger seqCounter = new AtomicInteger(1);
+    private final VoiceStats stats = new VoiceStats();
 
     private int voiceToken = 0;
     private int serverUdpPort = 5001;
@@ -142,13 +143,13 @@ public class VoiceClient {
             // hello ([token][seq 0], no audio) lets the relay learn our UDP address
             sendHelloPacket();
 
-            this.audioPlayback = new AudioPlayback();
+            this.audioPlayback = new AudioPlayback(stats);
             this.audioPlayback.setDeafened(deafened);
             this.playbackThread = new Thread(audioPlayback, "client-voice-playback");
             this.playbackThread.setDaemon(true);
             this.playbackThread.start();
 
-            this.audioCapture = new AudioCapture(this::sendAudioFrame);
+            this.audioCapture = new AudioCapture(this::sendAudioFrame, stats);
             this.audioCapture.setTransmitting(transmitting);
             this.captureThread = new Thread(audioCapture, "client-voice-capture");
             this.captureThread.setDaemon(true);
@@ -216,6 +217,7 @@ public class VoiceClient {
 
             DatagramPacket packet = new DatagramPacket(packetData, packetData.length, serverAddress, serverUdpPort);
             udpSocket.send(packet);
+            stats.packetSent();
         } catch (Exception e) {
             logger.debug("Error transmitting voice frame: {}", e.getMessage());
         }
@@ -265,6 +267,11 @@ public class VoiceClient {
                 }
             }
         }
+    }
+
+    // the F3 overlay reads this
+    public VoiceStats getStats() {
+        return stats;
     }
 
     public void setConsoleOutput(boolean consoleOutput) {
