@@ -3,6 +3,7 @@ package com.ludorooms.server;
 import com.ludorooms.server.game.Dice;
 import com.ludorooms.server.game.GameTimers;
 import com.ludorooms.shared.ConfigLoader;
+import com.ludorooms.shared.LanAddresses;
 import com.ludorooms.shared.Protocol;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -202,11 +203,11 @@ public class ChatServer {
         System.out.println("  Server Host: 127.0.0.1 (or localhost)");
         System.out.println();
 
-        Map<String, String> localIps = getLocalIpAddresses();
+        List<LanAddresses.Address> localIps = LanAddresses.find();
         if (!localIps.isEmpty()) {
             System.out.println("Connect from OTHER devices on your local network / Wi-Fi:");
-            for (Map.Entry<String, String> entry : localIps.entrySet()) {
-                System.out.printf("  Server Host: %-16s [%s]%n", entry.getKey(), entry.getValue());
+            for (LanAddresses.Address address : localIps) {
+                System.out.printf("  Server Host: %-16s [%s]%n", address.ip(), address.adapter());
             }
             System.out.println();
             System.out.println("Type one of the IP addresses above on the other device");
@@ -225,34 +226,6 @@ public class ChatServer {
             System.out.println("WARNING: " + text);
             System.out.println();
         }
-    }
-
-    // LAN IPv4 addresses, printed at startup so people know what to type on the other machines.
-    private static Map<String, String> getLocalIpAddresses() {
-        Map<String, String> ipToIface = new LinkedHashMap<>();
-        try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                NetworkInterface iface = interfaces.nextElement();
-                if (!iface.isUp() || iface.isLoopback()) {
-                    continue;
-                }
-                Enumeration<InetAddress> addresses = iface.getInetAddresses();
-                while (addresses.hasMoreElements()) {
-                    InetAddress addr = addresses.nextElement();
-                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && !addr.isLinkLocalAddress()) {
-                        String name = iface.getDisplayName();
-                        if (name == null || name.isBlank()) {
-                            name = iface.getName();
-                        }
-                        ipToIface.put(addr.getHostAddress(), name);
-                    }
-                }
-            }
-        } catch (SocketException e) {
-            logger.debug("Could not list network interfaces: {}", e.getMessage()); // banner only
-        }
-        return ipToIface;
     }
 
     // only called from the accept thread, so the counts can't race with another accept

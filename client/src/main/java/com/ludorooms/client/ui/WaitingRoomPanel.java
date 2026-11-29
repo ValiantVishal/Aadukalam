@@ -1,6 +1,8 @@
 package com.ludorooms.client.ui;
 
 import com.ludorooms.client.VoiceClient;
+import com.ludorooms.server.LanHost;
+import com.ludorooms.shared.LanAddresses;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.game.PlayerColor;
 
@@ -15,15 +17,26 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Room screen before the game: members, voice controls, chat and the host's Start Game button.
+ * The header says where the game runs: while hosting, every LAN address friends can use (best
+ * first), a Copy button, how many players are connected and a firewall hint.
  */
 public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
     private static final int COPIED_FEEDBACK_MS = 1500; // how long "Copied!" stays on the button
+    private static final int HOST_INFO_REFRESH_MS = 1000;
+    static final String FIREWALL_HINT =
+            "If friends can't connect, allow Aadukalam in Windows Firewall (Private networks).";
 
     private final MainFrame mainFrame;
 
-    private final JLabel codeLabel;
-    private final JButton copyCodeButton;
+    private final JLabel addressCaption;
+    private final JLabel addressLabel;
+    private final JLabel addressDetails;
+    private final JLabel firewallHint;
+    private final JButton copyAddressButton;
+    private final Timer hostInfoTimer;
+    private List<LanAddresses.Address> hostAddresses = List.of(); // read when the screen opens
+    private String copyText = "";
     private final JButton leaveButton;
     private final JToggleButton soundToggleButton;
     private final JToggleButton motionToggleButton;
@@ -56,26 +69,36 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         setBackground(UiTheme.BG_MAIN);
         setBorder(new EmptyBorder(16, 16, 16, 16));
 
-        // header: big copyable room code on the left, sound + leave on the right
-        JPanel headerPanel = UiTheme.card(new JPanel(new BorderLayout()), 12, 18);
+        // header: where the game runs (copyable) on the left, sound + leave on the right
+        JPanel headerPanel = UiTheme.card(new JPanel(new BorderLayout(0, 6)), 12, 18);
 
-        JPanel codeBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 14, 0));
-        codeBox.setOpaque(false);
-        JPanel codeText = new JPanel(new BorderLayout());
-        codeText.setOpaque(false);
-        codeText.add(UiTheme.label("ROOM CODE", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED), BorderLayout.NORTH);
-        codeLabel = UiTheme.label("------", UiTheme.FONT_CODE, UiTheme.PRIMARY);
-        codeLabel.setToolTipText("Share this code so friends can join");
-        codeText.add(codeLabel, BorderLayout.CENTER);
-        codeBox.add(codeText);
+        JPanel addressBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 14, 0));
+        addressBox.setOpaque(false);
+        JPanel addressText = new JPanel(new BorderLayout());
+        addressText.setOpaque(false);
+        addressCaption = UiTheme.label("HOSTING ON", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED);
+        addressText.add(addressCaption, BorderLayout.NORTH);
+        addressLabel = UiTheme.label("-", UiTheme.FONT_CODE_INPUT, UiTheme.PRIMARY);
+        addressText.add(addressLabel, BorderLayout.CENTER);
+        addressDetails = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+        addressText.add(addressDetails, BorderLayout.SOUTH);
+        addressBox.add(addressText);
 
-        copyCodeButton = ThemedButtonUI.secondary("Copy Code");
-        copyCodeButton.addActionListener(e -> copyRoomCode());
-        JPanel copyWrap = new JPanel(new GridBagLayout()); // vertically centred next to the code
+        copyAddressButton = ThemedButtonUI.secondary("Copy");
+        copyAddressButton.setToolTipText("Copy the address for friends who join by IP");
+        copyAddressButton.addActionListener(e -> copyAddress());
+        JPanel copyWrap = new JPanel(new GridBagLayout()); // vertically centred next to the address
         copyWrap.setOpaque(false);
-        copyWrap.add(copyCodeButton);
-        codeBox.add(copyWrap);
-        headerPanel.add(codeBox, BorderLayout.WEST);
+        copyWrap.add(copyAddressButton);
+        addressBox.add(copyWrap);
+        headerPanel.add(addressBox, BorderLayout.WEST);
+
+        firewallHint = UiTheme.label(FIREWALL_HINT, UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+        firewallHint.setIcon(Icons.dot(UiTheme.GOLD, 8, true));
+        firewallHint.setIconTextGap(8);
+        headerPanel.add(firewallHint, BorderLayout.SOUTH);
+
+        hostInfoTimer = new Timer(HOST_INFO_REFRESH_MS, e -> refreshHostInfo());
 
         soundToggleButton = ThemedButtonUI.toggle("Sound: ON", ThemedButtonUI.Variant.SECONDARY);
         soundToggleButton.setToolTipText("Game sounds (dice, turns, captures)");
@@ -231,7 +254,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         this.capacity = capacity;
         this.startPending = false;
 
-        codeLabel.setText(roomCode != null ? roomCode : "------");
+        showWhereTheGameRuns();
         memberListModel.clear();
         speakingUsers.clear();
         chatArea.clear();
@@ -251,6 +274,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     // back from a finished match: keep the chat and member list (we kept listening during the game)
     public void onReturned() {
         this.startPending = false;
+        showWhereTheGameRuns();
         updateRoomState();
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
         applyVoiceStatus(mainFrame.getVoiceStatus());
@@ -377,11 +401,53 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         mainFrame.send(Protocol.CMD_START_GAME);
     }
 
-    private void copyRoomCode() {
-        if (roomCode != null && !roomCode.isBlank()) {
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(roomCode), null);
-            copyCodeButton.setText("Copied!");
-            Timer timer = new Timer(COPIED_FEEDBACK_MS, e -> copyCodeButton.setText("Copy Code"));
+    // hosting: our LAN addresses and the player count (kept fresh while this screen shows);
+    // joined: the address we're connected to
+    private void showWhereTheGameRuns() {
+        boolean hosting = mainFrame.isHosting();
+        firewallHint.setVisible(hosting);
+        if (hosting) {
+            addressCaption.setText("HOSTING ON");
+            hostAddresses = LanAddresses.find();
+            refreshHostInfo();
+            hostInfoTimer.start();
+        } else {
+            hostInfoTimer.stop();
+            addressCaption.setText("CONNECTED TO");
+            copyText = mainFrame.getConnectedAddress();
+            addressLabel.setText(copyText);
+            addressDetails.setText(hostName + "'s game");
+        }
+    }
+
+    private void refreshHostInfo() {
+        LanHost host = mainFrame.getLanHost();
+        if (host == null || !isShowing()) {
+            hostInfoTimer.stop();
+            return;
+        }
+        List<LanAddresses.Address> addresses = hostAddresses;
+        String best = addresses.isEmpty() ? "127.0.0.1" : addresses.get(0).ip();
+        copyText = best + ":" + host.tcpPort();
+        addressLabel.setText(copyText);
+        addressLabel.setToolTipText(addresses.isEmpty() ? "No network found: only this PC can join"
+                : "On " + addresses.get(0).adapter());
+        int players = host.connectionCount();
+        StringBuilder details = new StringBuilder(players + (players == 1 ? " player connected" : " players connected"));
+        if (addresses.size() > 1) {
+            details.append("   Also: ");
+            for (int i = 1; i < addresses.size(); i++) {
+                details.append(i > 1 ? ", " : "").append(addresses.get(i).ip());
+            }
+        }
+        addressDetails.setText(details.toString());
+    }
+
+    private void copyAddress() {
+        if (!copyText.isBlank()) {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(copyText), null);
+            copyAddressButton.setText("Copied!");
+            Timer timer = new Timer(COPIED_FEEDBACK_MS, e -> copyAddressButton.setText("Copy"));
             timer.setRepeats(false);
             timer.start();
         }
