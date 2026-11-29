@@ -199,7 +199,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         header.hideTestDice(); // TEST_DICE follows GAME_STARTED when it applies
         lastTurnNick = "";
         gameBoardPanel.clearToasts();
-        header.setHost(mainFrame.getCurrentHost());
 
         gameBoardPanel.setupGame(assignments);
         boardArea.setupPlayers(assignments);
@@ -569,6 +568,5 @@ public class GamePanel extends JPanel implements UiEventListener {
     @Override
     public void onHostChanged(String newHost) {
         boardArea.repaintCards(); // HOST tag moves
-        header.setHost(newHost);
     }
 }

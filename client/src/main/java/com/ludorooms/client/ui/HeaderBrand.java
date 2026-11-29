@@ -7,14 +7,11 @@ import java.awt.*;
 import java.awt.image.BaseMultiResolutionImage;
 
 /**
- * The left of the waiting-room and game headers: the app logo (the .exe's icon), "Aadukalam"
- * and, smaller and grey, which game this is ("Vishal's game").
+ * The left of the waiting-room and game headers: the app logo (the .exe's icon) and "Aadukalam".
  */
 final class HeaderBrand extends JPanel {
 
     static final int LOGO_SIZE = 28;
-
-    private final JLabel gameName;
 
     HeaderBrand() {
         super(new FlowLayout(FlowLayout.LEFT, 0, 0));
@@ -32,18 +29,5 @@ final class HeaderBrand extends JPanel {
         add(logo);
 
         add(UiTheme.label("Aadukalam", UiTheme.FONT_HEADER.deriveFont(18f), UiTheme.TEXT_PRIMARY));
-
-        gameName = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
-        gameName.setBorder(BorderFactory.createEmptyBorder(3, 12, 0, 0)); // sits on the title's baseline
-        add(gameName);
-    }
-
-    // "<host>'s game"; empty while there is no host (between screens)
-    void setHost(String host) {
-        gameName.setText(gameNameFor(host));
-    }
-
-    static String gameNameFor(String host) {
-        return host == null || host.isBlank() ? " " : host + "'s game";
     }
 }
