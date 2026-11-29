@@ -312,10 +312,22 @@ public class ClientHandler implements Runnable {
             return;
         }
 
+        // checked before the lookup, so while blocked even a right code gives nothing away
+        JoinAttemptLimiter limiter = server != null ? server.getJoinLimiter() : null;
+        InetAddress ip = getRemoteAddress();
+        long now = System.currentTimeMillis();
+        if (limiter != null && ip != null && !limiter.allowed(ip, now)) {
+            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Too many wrong room codes, wait a moment and try again.");
+            return;
+        }
+
         String code = parts[1].trim().toUpperCase();
-        Room room = roomManager.getRoom(code);
+        Room room = RoomCodeUtil.isValidRoomCode(code) ? roomManager.getRoom(code) : null;
 
         if (room == null) {
+            if (limiter != null && ip != null) {
+                limiter.recordFailure(ip, now);
+            }
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Room code '" + code + "' does not exist.");
             return;
         }

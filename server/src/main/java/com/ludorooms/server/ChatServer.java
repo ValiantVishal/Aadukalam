@@ -32,6 +32,7 @@ public class ChatServer {
     private final VoiceRelay voiceRelay;
     private final ScheduledExecutorService cleanupExecutor;
     private final ServerLimits limits;
+    private final JoinAttemptLimiter joinLimiter;
     // every open connection, with or without a nickname
     private final Set<ClientHandler> connections = ConcurrentHashMap.newKeySet();
     private volatile boolean running = true;
@@ -54,6 +55,7 @@ public class ChatServer {
         this.tcpPort = tcpPort;
         this.udpPort = udpPort;
         this.limits = limits;
+        this.joinLimiter = new JoinAttemptLimiter(limits.maxJoinFailures(), limits.joinFailureWindowSeconds());
         this.roomManager = new RoomManager();
         this.nicknameMap = new ConcurrentHashMap<>();
         this.voiceRelay = new VoiceRelay(udpPort);
@@ -75,6 +77,10 @@ public class ChatServer {
     // keyed by lowercase nickname (ClientHandler.nicknameKey); values keep the chosen case
     public Map<String, ClientHandler> getNicknameMap() {
         return nicknameMap;
+    }
+
+    JoinAttemptLimiter getJoinLimiter() {
+        return joinLimiter;
     }
 
     public VoiceRelay getVoiceRelay() {
@@ -261,7 +267,13 @@ public class ChatServer {
     // Runs on a ScheduledExecutorService: an exception escaping it would cancel every later
     // sweep without a word, so each client is handled on its own and errors are logged.
     private void dropSilentClients() {
-        sweep(connections, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        sweep(connections, now);
+        try {
+            joinLimiter.prune(now);
+        } catch (RuntimeException e) {
+            logger.error("Pruning wrong-room-code counts failed", e);
+        }
     }
 
     void sweep(Iterable<ClientHandler> clients, long now) {

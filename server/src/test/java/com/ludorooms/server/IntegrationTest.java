@@ -217,6 +217,24 @@ class IntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("TCP Integration: after 5 wrong room codes even the right one is refused for a while")
+    void testWrongRoomCodesAreLimited() throws IOException {
+        try (TestClient host = new TestClient(port); TestClient guesser = new TestClient(port)) {
+            host.nick("host");
+            String code = host.create(4);
+            guesser.nick("guesser");
+            for (int i = 0; i < ServerLimits.DEFAULT_MAX_JOIN_FAILURES; i++) {
+                guesser.send("JOIN|ZZZZZ" + (char) ('A' + i));
+                assertTrue(guesser.readUntil(Protocol.CMD_ERR).contains("does not exist"));
+            }
+            guesser.send("JOIN|" + code);
+            String err = guesser.readUntil(Protocol.CMD_ERR);
+            assertTrue(err.contains("Too many wrong room codes"), err);
+            assertFalse(err.contains(code), "the reply gives nothing away about the real code");
+        }
+    }
+
     private static String readUntil(BufferedReader in, String prefix) throws IOException {
         String line;
         while ((line = in.readLine()) != null) {
