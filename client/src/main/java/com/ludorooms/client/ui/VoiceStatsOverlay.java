@@ -60,7 +60,8 @@ final class VoiceStatsOverlay extends JComponent {
                 String.format("playback queue     %5d frames", s.queuedFrames()),
                 String.format("speaker line fill  %5.0f ms", s.playbackFillMs()),
                 String.format("mic / speaker line %s / %s", ms(s.captureBufferMs()), ms(s.playbackBufferMs())),
-                String.format("underruns          %5.1f /s", s.underrunsPerSecond()),
+                String.format("missing frames     %5.1f /s", s.missingPerSecond()),
+                String.format("line underruns     %5.1f /s", s.underrunsPerSecond()),
                 String.format("queue drops        %5.1f /s", s.queueDropsPerSecond()),
                 String.format("packets sent/recv  %4.0f / %.0f /s", s.sentPerSecond(), s.receivedPerSecond()));
     }

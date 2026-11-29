@@ -22,9 +22,10 @@ public class AudioPlayback implements Runnable {
     private static final Logger logger = LoggerFactory.getLogger(AudioPlayback.class);
 
     private static final int SAMPLES_PER_FRAME = AudioCapture.FRAME_SIZE_BYTES / 2; // 160 samples per 20 ms frame
-    // The speaker line is kept full (write() blocks), so its size is delay: 3 frames = 60 ms.
+    // The speaker line is kept full (write() blocks), so its size is delay: 2 frames = 40 ms.
     // Smaller underruns when the thread is late (GC, a busy PC); bigger only adds delay.
-    static final int SPEAKER_LINE_FRAMES = Integer.getInteger("voice.speaker.frames", 3);
+    // -Dvoice.speaker.frames=3 if a slow PC crackles (the F3 overlay counts line underruns).
+    static final int SPEAKER_LINE_FRAMES = Integer.getInteger("voice.speaker.frames", 2);
     private static final long FORGET_QUIET_SPEAKER_MS = 2000;
 
     private final AtomicBoolean running = new AtomicBoolean(true);
@@ -37,7 +38,7 @@ public class AudioPlayback implements Runnable {
     private final VoiceStats stats;
 
     private static class SpeakerStream {
-        int highestSeq = -1;  // receive thread only
+        int highestSeq = -1;  // receive thread only, for the loss numbers
         final JitterBuffer buffer = new JitterBuffer();
         volatile long lastFrameTime = System.currentTimeMillis();
     }
@@ -94,17 +95,28 @@ public class AudioPlayback implements Runnable {
 
         SpeakerStream stream = speakerStreams.computeIfAbsent(token, k -> new SpeakerStream());
 
-        // drop late or duplicate packets (a big backwards jump means the sender restarted, so let it through)
-        if (stream.highestSeq != -1 && seq <= stream.highestSeq && (stream.highestSeq - seq < 10000)) {
-            logger.debug("Late packet from {}: seq {} <= {}", token, seq, stream.highestSeq);
-            stats.latePacket();
-            return;
+        // a big backwards jump: the sender restarted its numbering
+        if (stream.highestSeq != -1 && stream.highestSeq - seq > JitterBuffer.RESTART_JUMP) {
+            stream.highestSeq = -1;
         }
-        int gap = stream.highestSeq == -1 || seq < stream.highestSeq ? 0 : seq - stream.highestSeq - 1;
-        stats.packetReceived(gap);
-        stream.highestSeq = seq;
+        // frames missing before this one count as lost until they turn up (out of order)
+        int gap = stream.highestSeq == -1 || seq <= stream.highestSeq ? 0 : seq - stream.highestSeq - 1;
         stream.lastFrameTime = System.currentTimeMillis();
-        stream.buffer.offer(seq, pcmFrame, System.nanoTime());
+        // the buffer plays out-of-order frames that are still in time; too late or a duplicate: dropped
+        boolean newest = seq > stream.highestSeq || stream.highestSeq == -1;
+        if (stream.buffer.offer(seq, pcmFrame, System.nanoTime())) {
+            if (newest) {
+                stats.packetReceived(gap);
+            } else {
+                stats.gapFilled();
+            }
+        } else {
+            logger.debug("Too late from {}: seq {}", token, seq);
+            stats.latePacket();
+        }
+        if (newest) {
+            stream.highestSeq = seq;
+        }
         stats.jitter(Math.round(stream.buffer.jitterMs() * 1000));
     }
 
@@ -134,8 +146,10 @@ public class AudioPlayback implements Runnable {
                             short sample = (short) ((frame[pcmIndex] & 0xFF) | (frame[pcmIndex + 1] << 8));
                             sampleSum[i] += sample;
                         }
-                    } else if (stream.buffer.isPlaying()) {
-                        stats.underrun(); // a frame missing in the middle of someone talking
+                    }
+                    // a frame missing in the middle of someone talking (concealed, then silence)
+                    for (int c = stream.buffer.takeConcealed(); c > 0; c--) {
+                        stats.missingFrame();
                     }
                     for (int d = stream.buffer.takeDropped(); d > 0; d--) {
                         stats.queueDrop();

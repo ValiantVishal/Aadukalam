@@ -22,12 +22,13 @@ public final class VoiceStats {
     private final LongAdder received = new LongAdder();
     private final LongAdder expected = new LongAdder();   // received + gaps seen in the sequence numbers
     private final LongAdder late = new LongAdder();       // dropped: older than what was already played
-    private final LongAdder underruns = new LongAdder();  // a playing speaker had no frame in time
+    private final LongAdder underruns = new LongAdder();  // the speaker line ran dry: a click
+    private final LongAdder missing = new LongAdder();    // frames concealed or silent mid-spurt
     private final LongAdder queueDrops = new LongAdder(); // dropped because the queue was full
     private final AtomicLong jitterMicros = new AtomicLong(); // RFC 3550 style, smoothed
     private final AtomicLong queuedFrames = new AtomicLong();  // all speakers, after the last mix
     private final AtomicLong playbackFillBytes = new AtomicLong(); // waiting in the speaker line
-    private final AtomicLongArray lastTick = new AtomicLongArray(5); // counters at the last snapshot
+    private final AtomicLongArray lastTick = new AtomicLongArray(6); // counters at the last snapshot
     private volatile long lastTickNanos = System.nanoTime();
 
     public void lineFormat(double frameMs, double bytesPerMs) {
@@ -51,10 +52,19 @@ public final class VoiceStats {
         sent.increment();
     }
 
-    // one voice packet arrived; gap = frames missing just before it (0 when in order)
+    // a voice packet with the highest number so far arrived; gap = frames skipped before it
     public void packetReceived(int gap) {
         received.increment();
         expected.add(1 + Math.max(0, gap));
+    }
+
+    // an out-of-order packet arrived in time and fills one of those gaps
+    public void gapFilled() {
+        received.increment();
+    }
+
+    public void missingFrame() {
+        missing.increment();
     }
 
     public void latePacket() {
@@ -84,8 +94,8 @@ public final class VoiceStats {
     /** What the overlay shows. Rates are per second since the previous snapshot. */
     public record Snapshot(double estimatedDelayMs, double lossPercent, double jitterMs, double jitterBufferMs,
                            int jitterTargetMs, long queuedFrames, double captureBufferMs, double playbackBufferMs,
-                           double playbackFillMs, double underrunsPerSecond, double queueDropsPerSecond,
-                           double sentPerSecond, double receivedPerSecond) {
+                           double playbackFillMs, double underrunsPerSecond, double missingPerSecond,
+                           double queueDropsPerSecond, double sentPerSecond, double receivedPerSecond) {
     }
 
     public Snapshot snapshot() {
@@ -102,6 +112,8 @@ public final class VoiceStats {
         long de = e - lastTick.getAndSet(2, e);
         long du = u - lastTick.getAndSet(3, u);
         long dd = d - lastTick.getAndSet(4, d);
+        long mi = missing.sum();
+        long dm = mi - lastTick.getAndSet(5, mi);
 
         double loss = de > 0 ? 100.0 * (de - dr) / de : 0;
         double queueMs = queuedFrames.get() * frameMs;
@@ -113,6 +125,6 @@ public final class VoiceStats {
                 (int) Math.round(jitterTargetFrames * frameMs), queuedFrames.get(),
                 captureBufferBytes < 0 ? -1 : captureBufferBytes / bytesPerMs,
                 playbackBufferBytes < 0 ? -1 : playbackBufferBytes / bytesPerMs,
-                fillMs, du / seconds, dd / seconds, ds / seconds, dr / seconds);
+                fillMs, du / seconds, dm / seconds, dd / seconds, ds / seconds, dr / seconds);
     }
 }
