@@ -76,6 +76,40 @@ public final class Icons {
         };
     }
 
+    // avatar: the first letter on the player's shape in their color, or on a grey circle without a seat
+    public static void paintAvatar(Graphics2D g2, float x, float y, int size, String initial, PlayerColor color) {
+        float half = size / 2f;
+        Color letterColor;
+        if (color != null) {
+            g2.setColor(UiTheme.colorOf(color));
+            g2.fill(playerShape(color, x + half, y + half, half - size / 8f));
+            letterColor = UiTheme.TEXT_ON_PLAYER; // dark text: white fails on yellow
+        } else {
+            float inset = size / 8f;
+            g2.setColor(UiTheme.CHAT_AVATAR_NO_COLOR);
+            g2.fill(new Ellipse2D.Float(x + inset, y + inset, size - 2 * inset, size - 2 * inset));
+            letterColor = UiTheme.CHAT_AVATAR_LETTER_ON_GREY;
+        }
+        Font font = size >= 36 ? UiTheme.FONT_BODY_BOLD : UiTheme.FONT_SMALL_BOLD;
+        g2.setFont(font);
+        g2.setColor(letterColor);
+        FontMetrics fm = g2.getFontMetrics();
+        g2.drawString(initial, x + (size - fm.stringWidth(initial)) / 2f, UiTheme.centeredBaseline(fm, y + half));
+    }
+
+    // small chevron pointing down ("New messages" button)
+    public static Icon arrowDown(Color color, int size) {
+        return new PaintedIcon(size, size, (g2, x, y) -> {
+            g2.setColor(color);
+            g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            Path2D.Float path = new Path2D.Float();
+            path.moveTo(x + size * 0.2f, y + size * 0.38f);
+            path.lineTo(x + size * 0.5f, y + size * 0.68f);
+            path.lineTo(x + size * 0.8f, y + size * 0.38f);
+            g2.draw(path);
+        });
+    }
+
     // the player's shape filled with a color (chips, avatars, banners)
     public static Icon playerMark(PlayerColor color, Color fill, int size) {
         return new PaintedIcon(size, size, (g2, x, y) -> {

@@ -14,18 +14,19 @@ import java.util.Random;
 /**
  * The die, shown next to the current player's card. On your turn it's the roll button:
  * hand cursor, a soft pulsing glow (steady outline with Reduce motion on), click or R to roll.
- * A roll plays a ~700 ms animation (shake and fast faces, slowing down, landing with a bounce);
- * GamePanel waits for it to land before showing what happens next. Reduce motion shows the
- * result at once.
+ * A roll plays a {@link UiTheme#DICE_ROLL_MS} animation: fast faces and shake that slow down
+ * smoothly, then the result lands with a small bounce. GamePanel waits for it to land before
+ * showing what happens next. Reduce motion shows the result at once.
  */
 public class DiceView extends JComponent {
 
     public static final int SIZE = 104;           // component size, glow and shake room included
 
-    // roll animation timing (ms)
-    private static final int ROLL_MS = 700;
-    private static final int FAST_UNTIL = 460;    // quick face changes and strong shake
-    private static final int LAND_AT = 600;       // shows the result, then bounces until ROLL_MS
+    // roll animation: tumble until LAND_AT, then the result bounces until DICE_ROLL_MS
+    private static final int ROLL_MS = UiTheme.DICE_ROLL_MS;
+    static final int LAND_AT = (int) (ROLL_MS * 0.86);
+    private static final int FIRST_FACE_MS = 45;  // face changes at the start of the tumble...
+    private static final int LAST_FACE_MS = 220;  // ...and just before it lands
     private static final double GLOW_PERIOD = 220.0; // ms per radian of the roll-me glow
 
     private final MainFrame mainFrame;
@@ -189,8 +190,7 @@ public class DiceView extends JComponent {
             return;
         }
         if (t < LAND_AT) {
-            long faceInterval = t < FAST_UNTIL ? 55 : 110;
-            if (t - lastFaceChange >= faceInterval || face == 0) {
+            if (t - lastFaceChange >= faceInterval(t) || face == 0) {
                 int next;
                 do {
                     next = 1 + random.nextInt(6);
@@ -198,11 +198,10 @@ public class DiceView extends JComponent {
                 face = next;
                 lastFaceChange = t;
             }
-            float strength = t < FAST_UNTIL ? 1f : 0.35f;
-            float fade = 1f - t / (float) LAND_AT;
+            float strength = (float) tumbleStrength(t);
             shakeX = (random.nextFloat() * 2 - 1) * 6f * strength;
             shakeY = (random.nextFloat() * 2 - 1) * 4f * strength;
-            angle = Math.sin(t / 28.0) * 0.45 * fade;
+            angle = Math.sin(t / 28.0) * 0.45 * strength;
             scale = 1f;
         } else {
             // landed: show the result with a small bounce
@@ -214,6 +213,18 @@ public class DiceView extends JComponent {
             shakeY = (float) (-Math.sin(p * Math.PI) * 5);
         }
         repaint();
+    }
+
+    // the tumble slows down smoothly: faces change less and less often...
+    static long faceInterval(long t) {
+        double p = Math.min(1.0, t / (double) LAND_AT);
+        return Math.round(FIRST_FACE_MS + (LAST_FACE_MS - FIRST_FACE_MS) * p * p);
+    }
+
+    // ...and the shake and tilt die away (1 at the start, 0 when it lands)
+    static double tumbleStrength(long t) {
+        double p = Math.min(1.0, t / (double) LAND_AT);
+        return (1 - p) * (1 - p);
     }
 
     @Override
