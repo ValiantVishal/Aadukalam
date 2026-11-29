@@ -122,12 +122,22 @@ public class ClientHandler implements Runnable {
                 processCommandLine(line.trim());
             }
         } catch (IOException e) {
-            logger.debug("Client socket exception for {}: {}", nickname != null ? nickname : socket.getRemoteSocketAddress(), e.getMessage());
+            logger.debug("Client socket exception for {}: {}", describe(), e.getMessage());
+        } catch (RuntimeException e) {
+            logger.error("Unexpected error for {}, closing the connection", describe(), e);
         } finally {
-            disconnect();
-            finishOutput();
-            if (server != null) {
-                server.connectionClosed(this);
+            // each step runs even if the one before it throws: a skipped step leaks a nickname,
+            // an open socket or a connection slot
+            try {
+                disconnect();
+            } finally {
+                try {
+                    finishOutput();
+                } finally {
+                    if (server != null) {
+                        server.connectionClosed(this);
+                    }
+                }
             }
         }
     }
@@ -187,7 +197,8 @@ public class ClientHandler implements Runnable {
     }
 
     // Lines look like COMMAND|arg1|arg2
-    private void processCommandLine(String line) {
+    // package-private so tests can drive a handler without a socket
+    void processCommandLine(String line) {
         if (line.isEmpty()) {
             return;
         }
@@ -329,13 +340,7 @@ public class ClientHandler implements Runnable {
         Room room = currentRoom;
         this.currentRoom = null;
 
-        if (voiceToken != 0) {
-            if (server != null && server.getVoiceRelay() != null) {
-                server.getVoiceRelay().unregisterClient(voiceToken);
-            }
-            voiceToken = 0;
-            speakerId = 0;
-        }
+        unregisterVoice();
 
         ClientHandler newHost = room.removeMember(this);
         logger.info("User {} left room {}", nickname, room.getRoomCode());
@@ -529,19 +534,33 @@ public class ClientHandler implements Runnable {
         }
         running = false;
 
-        if (currentRoom != null) {
-            handleLeave();
+        try {
+            if (currentRoom != null) {
+                handleLeave();
+            }
+        } catch (RuntimeException e) {
+            logger.error("Error while {} was leaving the room", describe(), e);
+            unregisterVoice(); // handleLeave may have thrown before getting to it
+        } finally {
+            if (nickname != null) {
+                nicknameMap.remove(nickname, this);
+                logger.info("Unregistered nickname: {}", nickname);
+            }
+            // called by the sweeper or on shutdown: close now so the reader thread wakes up;
+            // the reader thread itself closes after the queue drains (finishOutput)
+            if (Thread.currentThread() != readerThread) {
+                closeSocket();
+            }
         }
+    }
 
-        if (nickname != null) {
-            nicknameMap.remove(nickname);
-            logger.info("Unregistered nickname: {}", nickname);
-        }
-
-        // called by the sweeper or on shutdown: close now so the reader thread wakes up;
-        // the reader thread itself closes after the queue drains (finishOutput)
-        if (Thread.currentThread() != readerThread) {
-            closeSocket();
+    private void unregisterVoice() {
+        if (voiceToken != 0) {
+            if (server != null && server.getVoiceRelay() != null) {
+                server.getVoiceRelay().unregisterClient(voiceToken);
+            }
+            voiceToken = 0;
+            speakerId = 0;
         }
     }
 }
