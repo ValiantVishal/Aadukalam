@@ -250,21 +250,30 @@ public class ChatServer {
 
     // Clients ping every 10s, so 30s of silence means they're gone. A socket that hasn't
     // sent NICK within the NICK timeout is dropped too, or it could hold a slot forever.
+    // Runs on a ScheduledExecutorService: an exception escaping it would cancel every later
+    // sweep without a word, so each client is handled on its own and errors are logged.
     private void dropSilentClients() {
-        long now = System.currentTimeMillis();
+        sweep(connections, System.currentTimeMillis());
+    }
+
+    void sweep(Iterable<ClientHandler> clients, long now) {
         long silentMillis = Protocol.CONNECTION_TIMEOUT_SECONDS * 1000L;
         long nickMillis = limits.nickTimeoutSeconds() * 1000L;
 
-        for (ClientHandler handler : connections) {
-            if (handler.getNickname() == null) {
-                if (now - handler.getConnectedAt() > nickMillis) {
-                    logger.info("Dropping {}: no NICK within {} s", handler.getRemoteAddress(), limits.nickTimeoutSeconds());
+        for (ClientHandler handler : clients) {
+            try {
+                if (handler.getNickname() == null) {
+                    if (now - handler.getConnectedAt() > nickMillis) {
+                        logger.info("Dropping {}: no NICK within {} s", handler.getRemoteAddress(), limits.nickTimeoutSeconds());
+                        handler.disconnect();
+                    }
+                } else if (now - handler.getLastActiveTime() > silentMillis) {
+                    logger.warn("Disconnecting client {} due to inactivity timeout (>{}s silent)",
+                            handler.getNickname(), Protocol.CONNECTION_TIMEOUT_SECONDS);
                     handler.disconnect();
                 }
-            } else if (now - handler.getLastActiveTime() > silentMillis) {
-                logger.warn("Disconnecting client {} due to inactivity timeout (>{}s silent)",
-                        handler.getNickname(), Protocol.CONNECTION_TIMEOUT_SECONDS);
-                handler.disconnect();
+            } catch (RuntimeException e) {
+                logger.error("Sweep failed for a client, continuing with the rest", e);
             }
         }
     }
