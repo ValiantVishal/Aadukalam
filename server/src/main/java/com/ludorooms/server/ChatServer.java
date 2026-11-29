@@ -11,6 +11,7 @@ import com.ludorooms.shared.RoomSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.*;
@@ -405,12 +406,44 @@ public class ChatServer {
         }
     }
 
+    // the window unless --nogui, or there's no screen to show it on
+    static boolean wantsWindow(String[] args, boolean headless) {
+        if (headless) {
+            return false;
+        }
+        for (String arg : args) {
+            if (arg.equalsIgnoreCase("--nogui") || arg.equalsIgnoreCase("--console")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Dedicated server: a small window (ServerWindow) with a display, otherwise or with --nogui
+    // the console as before. Either way LAN games can find it.
     public static void main(String[] args) {
         int tcpPort = ConfigLoader.getInt("server.tcp.port", DEFAULT_TCP_PORT);
         int udpPort = ConfigLoader.getInt("server.udp.port", DEFAULT_UDP_PORT);
+        if (wantsWindow(args, GraphicsEnvironment.isHeadless())) {
+            ServerWindow.open(tcpPort, udpPort);
+            return;
+        }
         ChatServer server = new ChatServer(tcpPort, udpPort);
+        DiscoveryResponder discovery = new DiscoveryResponder(
+                ConfigLoader.getInt("server.discovery.port", Discovery.PORT), () -> server.discoveryInfo(defaultGameName()));
+        try {
+            discovery.bind();
+            Thread t = new Thread(discovery, "lan-discovery");
+            t.setDaemon(true);
+            t.start();
+        } catch (SocketException e) {
+            logger.warn("LAN discovery is off (UDP port in use): {}", e.getMessage());
+        }
         // here, not in start(): a server started many times (tests) would pile up hooks
-        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "server-shutdown-hook"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            discovery.stop();
+            server.stop();
+        }, "server-shutdown-hook"));
         server.start();
     }
 }
