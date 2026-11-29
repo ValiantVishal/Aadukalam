@@ -61,3 +61,7 @@ CLAUDE.local.md
 
 # local working notes (audit tables, summaries)
 docs/notes/
+
+# packaging output and downloaded build tools (WiX)
+packaging/out/
+packaging/.tools/

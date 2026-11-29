@@ -1,37 +1,26 @@
 package com.ludorooms.client.ui;
 
 import com.ludorooms.client.ClientPrefs;
-import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.RoomCodeUtil;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
 
 /**
- * First screen: server address and nickname.
+ * First screen: your nickname, then "Host a Game" (the server runs in this app and you play
+ * too) or "Join a Game" (find a host on the network).
  */
-public class HomePanel extends JPanel implements UiEventListener {
+public class HomePanel extends JPanel {
+
+    private static final int CARD_WIDTH = 440;
 
     private final MainFrame mainFrame;
-
-    private final JTextField hostField;
-    private final JTextField portField;
     private final JTextField nicknameField;
     private final JLabel errorLabel;
-    private final JButton connectButton;
     private final JLabel statusLabel;
-
-    private static final int REPLY_TIMEOUT_MS = 10000;
-
-    private volatile boolean connecting = false;
-    // what we're connecting with; saved once the server accepts the nickname
-    private String pendingHost;
-    private int pendingPort;
-    private String pendingNickname;
-    // gives up if the server accepts the socket but never answers NICK
-    private final Timer replyTimer;
+    private final JButton hostButton;
+    private final JButton joinButton;
+    private boolean busy = false;
 
     public HomePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
@@ -43,6 +32,7 @@ public class HomePanel extends JPanel implements UiEventListener {
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
         gbc.gridy = 0;
+        gbc.gridwidth = 2;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1;
 
@@ -52,166 +42,124 @@ public class HomePanel extends JPanel implements UiEventListener {
 
         gbc.gridy++;
         gbc.insets = new Insets(0, 0, 4, 0);
-        JLabel titleLabel = UiTheme.label("Ludo Rooms", UiTheme.FONT_TITLE, UiTheme.TEXT_PRIMARY);
+        JLabel titleLabel = UiTheme.label("Aadukalam", UiTheme.FONT_TITLE, UiTheme.TEXT_PRIMARY);
         titleLabel.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(titleLabel, gbc);
 
         gbc.gridy++;
         gbc.insets = new Insets(0, 0, 24, 0);
-        JLabel subtitleLabel = UiTheme.label("Play Ludo with friends, with voice chat", UiTheme.FONT_SUBTITLE, UiTheme.TEXT_MUTED);
+        JLabel subtitleLabel = UiTheme.label("Ludo with friends on the same Wi-Fi, with voice chat",
+                UiTheme.FONT_SUBTITLE, UiTheme.TEXT_MUTED);
         subtitleLabel.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(subtitleLabel, gbc);
 
-        // last successful connection, falling back to config.properties
-        hostField = new JTextField(ClientPrefs.getLastHost(ConfigLoader.getString("server.host", "127.0.0.1")));
-        portField = new JTextField(String.valueOf(ClientPrefs.getLastPort(ConfigLoader.getInt("server.tcp.port", 5000))));
-        nicknameField = new JTextField(ClientPrefs.getLastNickname());
-        addField(card, gbc, "Server address", hostField);
-        addField(card, gbc, "Port", portField);
-        addField(card, gbc, "Nickname (2-16 letters, numbers, _ or -)", nicknameField);
+        gbc.gridy++;
+        gbc.insets = new Insets(0, 0, 6, 0);
+        card.add(UiTheme.label("Your nickname (2-16 letters, numbers, _ or -)", UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED), gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(0, 0, 8, 0);
+        gbc.insets = new Insets(0, 0, 18, 0);
+        nicknameField = new JTextField(ClientPrefs.getLastNickname());
+        UiTheme.styleField(nicknameField);
+        nicknameField.setPreferredSize(new Dimension(CARD_WIDTH, 40));
+        card.add(nicknameField, gbc);
+
+        gbc.gridy++;
+        gbc.gridwidth = 1;
+        gbc.fill = GridBagConstraints.BOTH;
+        gbc.insets = new Insets(0, 0, 0, 8);
+        hostButton = tile(ThemedButtonUI.primary(""), "Host a Game", "Play on this PC, friends join you");
+        hostButton.addActionListener(e -> host());
+        card.add(hostButton, gbc);
+
+        gbc.gridx = 1;
+        gbc.insets = new Insets(0, 8, 0, 0);
+        joinButton = tile(ThemedButtonUI.success(""), "Join a Game", "Find a game on your network");
+        joinButton.addActionListener(e -> join());
+        card.add(joinButton, gbc);
+
+        gbc.gridx = 0;
+        gbc.gridy++;
+        gbc.gridwidth = 2;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.insets = new Insets(14, 0, 0, 0);
         errorLabel = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.DANGER);
         card.add(errorLabel, gbc);
 
         gbc.gridy++;
-        gbc.insets = new Insets(4, 0, 8, 0);
-        connectButton = ThemedButtonUI.primary("Connect to Server");
-        connectButton.setFont(UiTheme.FONT_HEADER);
-        connectButton.setPreferredSize(new Dimension(360, 46));
-        connectButton.addActionListener(e -> attemptConnect());
-        card.add(connectButton, gbc);
-
-        gbc.gridy++;
-        gbc.insets = new Insets(0, 0, 0, 0);
+        gbc.insets = new Insets(4, 0, 0, 0);
         statusLabel = UiTheme.label(" ", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
         statusLabel.setHorizontalAlignment(SwingConstants.CENTER);
         card.add(statusLabel, gbc);
 
-        // Enter in any field connects
-        KeyAdapter enterSubmit = new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_ENTER && !connecting) {
-                    attemptConnect();
-                }
-            }
-        };
-        hostField.addKeyListener(enterSubmit);
-        portField.addKeyListener(enterSubmit);
-        nicknameField.addKeyListener(enterSubmit);
-
         add(card);
-
-        replyTimer = new Timer(REPLY_TIMEOUT_MS, e -> {
-            if (connecting) {
-                mainFrame.disconnect();
-                onConnectionFailed("The server didn't respond. Check the host and port.");
-            }
-        });
-        replyTimer.setRepeats(false);
     }
 
-    // small label above, field below
-    private static void addField(JPanel card, GridBagConstraints gbc, String labelText, JTextField field) {
-        gbc.gridy++;
-        gbc.insets = new Insets(0, 0, 6, 0);
-        card.add(UiTheme.label(labelText, UiTheme.FONT_SMALL_BOLD, UiTheme.TEXT_MUTED), gbc);
-
-        gbc.gridy++;
-        gbc.insets = new Insets(0, 0, 14, 0);
-        UiTheme.styleField(field);
-        field.setPreferredSize(new Dimension(360, 40));
-        card.add(field, gbc);
+    // big two-line button: title and a short description
+    private static JButton tile(JButton button, String title, String description) {
+        button.setText("<html><div style='text-align:center'>"
+                + "<div style='font-size:15pt; font-weight:bold'>" + title + "</div>"
+                + "<div style='font-size:11pt; font-weight:normal; margin-top:6px'>" + description + "</div>"
+                + "</div></html>");
+        button.setForeground(UiTheme.TEXT_ON_FILL); // HTML text uses the foreground color
+        button.setPreferredSize(new Dimension(CARD_WIDTH / 2 - 8, 120));
+        return button;
     }
 
-    // wraps long messages (e.g. connection errors) to the card width
-    private void showError(String message) {
-        errorLabel.setText(UiTheme.wrap(message, 340));
+    public void onEntered() {
+        setBusy(false, " ");
+        SwingUtilities.invokeLater(nicknameField::requestFocusInWindow);
     }
 
-    private void attemptConnect() {
-        showError(" ");
-        String host = hostField.getText().trim();
-        if (host.isEmpty()) {
-            showError("Please enter a valid server host or IP.");
-            return;
-        }
+    public String nickname() {
+        return nicknameField.getText().trim();
+    }
 
-        int port;
-        try {
-            port = Integer.parseInt(portField.getText().trim());
-            if (port < 1 || port > 65535) {
-                throw new NumberFormatException();
-            }
-        } catch (NumberFormatException e) {
-            showError("Port must be a number between 1 and 65535.");
-            return;
-        }
-
-        String nickname = nicknameField.getText().trim();
+    // null and an error shown when the nickname isn't valid
+    private String validNickname() {
+        String nickname = nickname();
         if (!RoomCodeUtil.isValidNickname(nickname)) {
-            showError("Nickname must be 2–16 characters (letters, numbers, _, -).");
+            showError("Nickname must be 2-16 characters (letters, numbers, _, -).");
+            return null;
+        }
+        return nickname;
+    }
+
+    private void host() {
+        String nickname = validNickname();
+        if (nickname == null || busy) {
             return;
         }
-
-        pendingHost = host;
-        pendingPort = port;
-        pendingNickname = nickname;
-        setConnectingState(true);
-        mainFrame.connect(host, port, nickname);
+        showError(" ");
+        setBusy(true, "Starting the game on this PC...");
+        mainFrame.hostGame(nickname, this::onFailed);
     }
 
-    public void setConnectingState(boolean isConnecting) {
-        this.connecting = isConnecting;
-        connectButton.setEnabled(!isConnecting);
-        hostField.setEnabled(!isConnecting);
-        portField.setEnabled(!isConnecting);
-        nicknameField.setEnabled(!isConnecting);
-
-        if (isConnecting) {
-            replyTimer.restart();
-        } else {
-            replyTimer.stop();
+    private void join() {
+        String nickname = validNickname();
+        if (nickname == null || busy) {
+            return;
         }
-
-        if (isConnecting) {
-            connectButton.setText("Connecting...");
-            statusLabel.setText("Connecting and registering nickname with server...");
-        } else {
-            connectButton.setText("Connect to Server");
-            statusLabel.setText(" ");
-        }
+        ClientPrefs.saveLastNickname(nickname);
+        mainFrame.showCard(MainFrame.CARD_JOIN);
     }
 
-    public void onConnectionFailed(String message) {
-        setConnectingState(false);
+    private void onFailed(String message) {
+        setBusy(false, " ");
         showError(message);
+        mainFrame.showCard(MainFrame.CARD_HOME);
     }
 
-    @Override
-    public void onOk(String message) {
-        if (connecting) {
-            ClientPrefs.saveLastConnection(pendingHost, pendingPort, pendingNickname);
-            setConnectingState(false);
-            showError(" ");
-            mainFrame.showCard(MainFrame.CARD_LOBBY);
-        }
+    private void setBusy(boolean busy, String status) {
+        this.busy = busy;
+        hostButton.setEnabled(!busy);
+        joinButton.setEnabled(!busy);
+        nicknameField.setEnabled(!busy);
+        statusLabel.setText(status);
     }
 
-    @Override
-    public void onDisconnected(String reason) {
-        if (connecting) {
-            onConnectionFailed(reason + " The server didn't accept the nickname.");
-        }
-    }
-
-    @Override
-    public void onError(String errorMessage) {
-        if (connecting) {
-            setConnectingState(false);
-            showError(errorMessage);
-        }
+    // wraps long messages (e.g. port errors) to the card width
+    private void showError(String message) {
+        errorLabel.setText(message.isBlank() ? " " : UiTheme.wrap(message, CARD_WIDTH - 20));
     }
 }

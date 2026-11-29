@@ -1,0 +1,84 @@
+# On a version tag (v1.2.0): builds the Windows installer, the portable zip and the server zip,
+# plus a Linux .deb and a macOS .dmg, and attaches them to a GitHub Release with generated notes.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Use the tag as the app version
+        run: .\mvnw.cmd -B -q versions:set "-DnewVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" -DgenerateBackupPoms=false
+      - name: Build installer and zips
+        run: .\packaging\build-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            packaging/out/*.exe
+            packaging/out/*.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Use the tag as the app version
+        run: bash ./mvnw -B -q versions:set -DnewVersion="${GITHUB_REF_NAME#v}" -DgenerateBackupPoms=false
+      - name: Build .deb
+        # the Swing tests already ran on Windows
+        run: bash packaging/build-unix.sh --skip-tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: packaging/out/*.deb
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Use the tag as the app version
+        run: bash ./mvnw -B -q versions:set -DnewVersion="${GITHUB_REF_NAME#v}" -DgenerateBackupPoms=false
+      - name: Build .dmg
+        run: bash packaging/build-unix.sh --skip-tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: packaging/out/*.dmg
+
+  release:
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*

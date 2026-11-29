@@ -1,8 +1,10 @@
 package com.ludorooms.server;
 
 import com.ludorooms.server.game.GameRoom;
+import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.RoomCodeUtil;
+import com.ludorooms.shared.RoomSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -156,6 +158,7 @@ public class ClientHandler implements Runnable {
                 case Protocol.CMD_KICK -> handleKick(parts);
                 case Protocol.CMD_VOICE_REGISTER -> locked(this::handleVoiceRegister);
                 case Protocol.CMD_LIST -> handleList();
+                case Protocol.CMD_ROOMS -> handleRooms();
                 case Protocol.CMD_START_GAME -> locked(this::handleStartGame);
                 case Protocol.CMD_ROLL_DICE -> handleRollDice();
                 case Protocol.CMD_MOVE_PAWN -> handleMovePawn(parts);
@@ -206,6 +209,11 @@ public class ClientHandler implements Runnable {
             return;
         }
 
+        if (parts.length >= 3 && !parts[2].isBlank() && !AppVersion.compatible(parts[2].trim(), AppVersion.current())) {
+            sendError(versionMismatch(AppVersion.current(), parts[2].trim()));
+            return;
+        }
+
         String targetNick = parts[1].trim();
         if (!RoomCodeUtil.isValidNickname(targetNick)) {
             sendError("Nicknames are " + Protocol.NICK_MIN_LENGTH + "-" + Protocol.NICK_MAX_LENGTH
@@ -224,6 +232,11 @@ public class ClientHandler implements Runnable {
         this.nickname = targetNick;
         logger.info("Client registered nickname: {}", nickname);
         sendMessage(Protocol.CMD_OK + Protocol.SEPARATOR + "Welcome " + nickname);
+    }
+
+    static String versionMismatch(String hostVersion, String clientVersion) {
+        return "Version mismatch: host has " + AppVersion.display(hostVersion) + ", you have "
+                + AppVersion.display(clientVersion) + ". Install the same version to play together.";
     }
 
     private void handleCreate(String[] parts) {
@@ -356,6 +369,14 @@ public class ClientHandler implements Runnable {
         }
         String timestamp = LocalTime.now().format(TIME_FORMATTER);
         room.broadcast(Protocol.CMD_CHAT + Protocol.SEPARATOR + nickname + Protocol.SEPARATOR + timestamp + Protocol.SEPARATOR + text);
+    }
+
+    private void handleRooms() {
+        if (nickname == null) {
+            sendError("Must set a nickname first.");
+            return;
+        }
+        sendMessage(Protocol.CMD_ROOMS + Protocol.SEPARATOR + RoomSummary.encodeList(roomManager.summaries()));
     }
 
     private void handleList() {

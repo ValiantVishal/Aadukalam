@@ -4,7 +4,13 @@ import com.ludorooms.client.ClientPrefs;
 import com.ludorooms.client.ServerConnection;
 import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
+import com.ludorooms.server.ChatServer;
+import com.ludorooms.server.LanHost;
+import com.ludorooms.shared.AppIcon;
+import com.ludorooms.shared.AppVersion;
+import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
+import com.ludorooms.shared.RoomSummary;
 import com.ludorooms.shared.game.PlayerColor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,22 +19,27 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Main window. Screens are cards in a CardLayout. Holds the connection, the voice
  * client and the current room state.
+ * <p>
+ * "Host a Game" starts a server inside the app (LanHost), connects to it like any player and
+ * creates the room, so the host is the room host. "Join a Game" connects to a host, asks which
+ * rooms it has (ROOMS) and joins one; on an empty dedicated server it creates the room.
  */
 public class MainFrame extends JFrame implements UiEventListener {
 
     private static final Logger logger = LoggerFactory.getLogger(MainFrame.class);
 
     public static final String CARD_HOME = "HOME";
-    public static final String CARD_LOBBY = "LOBBY";
-    public static final String CARD_CREATE = "CREATE";
     public static final String CARD_JOIN = "JOIN";
     public static final String CARD_WAITING = "WAITING";
     public static final String CARD_GAME = "GAME";
@@ -37,9 +48,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     private final JPanel cardsPanel = new JPanel(cardLayout);
 
     private HomePanel homePanel;
-    private LobbyChoicePanel lobbyChoicePanel;
-    private CreateRoomPanel createRoomPanel;
-    private JoinRoomPanel joinRoomPanel;
+    private JoinGamePanel joinGamePanel;
     private WaitingRoomPanel waitingRoomPanel;
     private GamePanel gamePanel;
 
@@ -58,7 +67,24 @@ public class MainFrame extends JFrame implements UiEventListener {
     private volatile VoiceClient.Status voiceStatus = VoiceClient.Status.OFF;
     private PushToTalk pushToTalk;
 
-    private static final String TITLE = "Ludo Rooms";
+    // Ludo has 4 colors; the room the host opens fits exactly the players
+    private static final int HOSTED_ROOM_CAPACITY = 4;
+    // gives up if the server accepts the socket but never gets us into a room
+    private static final int REPLY_TIMEOUT_MS = 10000;
+
+    // while hosting: the server running inside this app
+    private volatile LanHost lanHost;
+    private String connectedAddress = ""; // host:port we're playing on, for the waiting room
+
+    // between the Host/Join click and ROOM_JOINED
+    private enum Pending { NONE, HOST, JOIN }
+    private Pending pending = Pending.NONE;
+    private Consumer<String> pendingFailure = m -> { };
+    private String pendingJoinHost;
+    private int pendingJoinPort;
+    private Timer replyTimer;
+
+    private static final String TITLE = "Aadukalam";
 
     public MainFrame() {
         super(TITLE);
@@ -73,12 +99,17 @@ public class MainFrame extends JFrame implements UiEventListener {
         }
         UiTheme.installDefaults();
         getContentPane().setBackground(UiTheme.BG_MAIN);
+        setIconImages(AppIcon.images());
 
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
-                if (CARD_GAME.equals(currentCard) && gamePanel.isMatchActive()) {
+                if (isHosting()) {
+                    if (!confirmStopHosting()) {
+                        return;
+                    }
+                } else if (CARD_GAME.equals(currentCard) && gamePanel.isMatchActive()) {
                     if (!ConfirmDialog.ask(MainFrame.this, "Close Ludo Rooms?",
                             "A match is in progress. Closing leaves the match.", "Close", true)) {
                         return;
@@ -108,16 +139,12 @@ public class MainFrame extends JFrame implements UiEventListener {
         setLocationRelativeTo(null);
 
         homePanel = new HomePanel(this);
-        lobbyChoicePanel = new LobbyChoicePanel(this);
-        createRoomPanel = new CreateRoomPanel(this);
-        joinRoomPanel = new JoinRoomPanel(this);
+        joinGamePanel = new JoinGamePanel(this);
         waitingRoomPanel = new WaitingRoomPanel(this);
         gamePanel = new GamePanel(this);
 
         cardsPanel.add(homePanel, CARD_HOME);
-        cardsPanel.add(lobbyChoicePanel, CARD_LOBBY);
-        cardsPanel.add(createRoomPanel, CARD_CREATE);
-        cardsPanel.add(joinRoomPanel, CARD_JOIN);
+        cardsPanel.add(joinGamePanel, CARD_JOIN);
         cardsPanel.add(waitingRoomPanel, CARD_WAITING);
         cardsPanel.add(gamePanel, CARD_GAME);
 
@@ -127,6 +154,13 @@ public class MainFrame extends JFrame implements UiEventListener {
         // anything not built with the ThemedButtonUI factories gets the secondary style
         ThemedButtonUI.installAll(cardsPanel);
 
+        replyTimer = new Timer(REPLY_TIMEOUT_MS, e -> {
+            if (pending != Pending.NONE) {
+                failPending("The host didn't answer. Check the address and that the game is still open.");
+            }
+        });
+        replyTimer.setRepeats(false);
+
         showCard(CARD_HOME);
     }
 
@@ -134,12 +168,13 @@ public class MainFrame extends JFrame implements UiEventListener {
         this.currentCard = cardName;
         cardLayout.show(cardsPanel, cardName);
 
-        if (CARD_LOBBY.equals(cardName)) {
-            lobbyChoicePanel.onEntered(currentNickname);
-        } else if (CARD_CREATE.equals(cardName)) {
-            createRoomPanel.onEntered();
+        if (!CARD_JOIN.equals(cardName)) {
+            joinGamePanel.onLeft();
+        }
+        if (CARD_HOME.equals(cardName)) {
+            homePanel.onEntered();
         } else if (CARD_JOIN.equals(cardName)) {
-            joinRoomPanel.onEntered();
+            joinGamePanel.onEntered();
         } else if (CARD_WAITING.equals(cardName)) {
             waitingRoomPanel.onEntered(currentRoomCode, currentHost, currentCapacity, new ArrayList<>(currentMembers));
         }
@@ -148,7 +183,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     // after a match: show the waiting room again without resetting it
     public void returnToRoom() {
         if (currentRoomCode == null) {
-            showCard(CARD_LOBBY);
+            showCard(CARD_HOME);
             return;
         }
         this.currentCard = CARD_WAITING;
@@ -169,6 +204,97 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     public String getCurrentCard() {
         return currentCard;
+    }
+
+    // Host a Game: start the server here, then join it like everyone else (on a worker thread:
+    // binding can take a moment). onFailure gets a message for people, on the EDT.
+    public void hostGame(String nickname, Consumer<String> onFailure) {
+        ClientPrefs.saveLastNickname(nickname);
+        Thread.ofVirtual().name("lan-host-start").start(() -> {
+            LanHost host;
+            try {
+                host = LanHost.start(ConfigLoader.getInt("server.tcp.port", ChatServer.DEFAULT_TCP_PORT),
+                        ConfigLoader.getInt("server.udp.port", ChatServer.DEFAULT_UDP_PORT), LanHost.DEFAULT_ATTEMPTS);
+            } catch (IOException e) {
+                logger.warn("Could not start hosting: {}", e.getMessage());
+                SwingUtilities.invokeLater(() -> onFailure.accept("Couldn't start the game server: " + e.getMessage()));
+                return;
+            }
+            SwingUtilities.invokeLater(() -> {
+                lanHost = host;
+                beginPending(Pending.HOST, onFailure);
+                connectedAddress = "127.0.0.1:" + host.tcpPort();
+                connect("127.0.0.1", host.tcpPort(), nickname);
+            });
+        });
+    }
+
+    // Join a Game: connect, then ROOMS tells us which room to join (see onOk / onRooms)
+    public void joinGame(String host, int port, String nickname, Consumer<String> onFailure) {
+        ClientPrefs.saveLastNickname(nickname);
+        beginPending(Pending.JOIN, onFailure);
+        pendingJoinHost = host;
+        pendingJoinPort = port;
+        connectedAddress = host + ":" + port;
+        connect(host, port, nickname);
+    }
+
+    private void beginPending(Pending what, Consumer<String> onFailure) {
+        pending = what;
+        pendingFailure = onFailure != null ? onFailure : m -> { };
+        replyTimer.restart();
+    }
+
+    // hosting or joining didn't work: drop the connection (and our server) and say why
+    private void failPending(String message) {
+        if (pending == Pending.NONE) {
+            return;
+        }
+        pending = Pending.NONE;
+        replyTimer.stop();
+        closeConnection();
+        stopHosting();
+        pendingFailure.accept(message);
+    }
+
+    public boolean isHosting() {
+        return lanHost != null;
+    }
+
+    public LanHost getLanHost() {
+        return lanHost;
+    }
+
+    public String getConnectedAddress() {
+        return connectedAddress;
+    }
+
+    private void stopHosting() {
+        LanHost host = lanHost;
+        lanHost = null;
+        if (host != null) {
+            host.stop();
+        }
+    }
+
+    // the host's Leave / close: everyone else loses the game, so ask first
+    private boolean confirmStopHosting() {
+        return ConfirmDialog.ask(this, "Stop hosting?",
+                "Players will be disconnected and the game ends for everyone.", "Stop Hosting", true);
+    }
+
+    // Leave Room (waiting room, game, game-over dialog). The host stops the whole game, after
+    // a confirm; false when they cancelled.
+    public boolean leaveRoom() {
+        if (isHosting()) {
+            if (!confirmStopHosting()) {
+                return false;
+            }
+        } else {
+            send(Protocol.CMD_LEAVE);
+        }
+        disconnect();
+        return true;
     }
 
     public void connect(String host, int port, String nickname) {
@@ -197,20 +323,17 @@ public class MainFrame extends JFrame implements UiEventListener {
 
                 connection = new ServerConnection(host, port);
                 connection.getEventBus().addListener(this);
-                connection.getEventBus().addListener(homePanel);
-                connection.getEventBus().addListener(createRoomPanel);
-                connection.getEventBus().addListener(joinRoomPanel);
                 connection.getEventBus().addListener(waitingRoomPanel);
                 connection.getEventBus().addListener(gamePanel);
 
                 connection.connect();
                 this.currentNickname = nickname;
 
-                connection.send(Protocol.CMD_NICK + Protocol.SEPARATOR + nickname);
+                connection.send(Protocol.CMD_NICK + Protocol.SEPARATOR + nickname + Protocol.SEPARATOR + AppVersion.current());
 
             } catch (Exception e) {
                 logger.error("Failed to connect to {}:{}: {}", host, port, e.getMessage());
-                SwingUtilities.invokeLater(() -> homePanel.onConnectionFailed("Could not connect to server at " + host + ":" + port + " (" + e.getMessage() + ")"));
+                SwingUtilities.invokeLater(() -> failPending("Couldn't connect to " + host + ":" + port + " (" + e.getMessage() + ")."));
             }
         });
     }
@@ -221,7 +344,19 @@ public class MainFrame extends JFrame implements UiEventListener {
         }
     }
 
+    // back to the home screen: closes the connection, and stops our server if we host
     public void disconnect() {
+        pending = Pending.NONE;
+        replyTimer.stop();
+        closeConnection();
+        stopHosting();
+        currentRoomCode = null;
+        currentHost = null;
+        currentMembers.clear();
+        showCard(CARD_HOME);
+    }
+
+    private void closeConnection() {
         if (voiceClient != null) {
             voiceClient.stop();
         }
@@ -232,20 +367,11 @@ public class MainFrame extends JFrame implements UiEventListener {
             connection.close();
             connection = null;
         }
-        currentRoomCode = null;
-        currentHost = null;
-        currentMembers.clear();
-        showCard(CARD_HOME);
     }
 
     public void shutdown() {
-        if (connection != null && connection.isConnected()) {
-            connection.send(Protocol.CMD_QUIT);
-            connection.close();
-        }
-        if (voiceClient != null) {
-            voiceClient.stop();
-        }
+        closeConnection();
+        stopHosting();
         dispose();
         System.exit(0);
     }
@@ -343,9 +469,50 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     @Override
     public void onDisconnected(String reason) {
-        if (!CARD_HOME.equals(currentCard)) {
+        if (pending != Pending.NONE) {
+            failPending(reason);
+        } else if (!CARD_HOME.equals(currentCard) && !CARD_JOIN.equals(currentCard)) {
             ConfirmDialog.inform(this, "Connection lost", reason + " You're back on the home screen.");
             disconnect();
+        }
+    }
+
+    // NICK accepted: the host opens its room, a joiner asks which rooms there are
+    @Override
+    public void onOk(String message) {
+        if (!message.startsWith("Welcome")) {
+            return;
+        }
+        if (pending == Pending.HOST) {
+            send(Protocol.CMD_CREATE + Protocol.SEPARATOR + HOSTED_ROOM_CAPACITY);
+        } else if (pending == Pending.JOIN) {
+            ClientPrefs.saveLastConnection(pendingJoinHost, pendingJoinPort, currentNickname);
+            send(Protocol.CMD_ROOMS);
+        }
+    }
+
+    // a hosted game has one room; a dedicated server nobody has opened a room on yet: open it
+    @Override
+    public void onRooms(List<RoomSummary> rooms) {
+        if (pending != Pending.JOIN) {
+            return;
+        }
+        if (rooms.isEmpty()) {
+            send(Protocol.CMD_CREATE + Protocol.SEPARATOR + HOSTED_ROOM_CAPACITY);
+            return;
+        }
+        Optional<RoomSummary> room = RoomSummary.pickToJoin(rooms);
+        if (room.isPresent()) {
+            send(Protocol.CMD_JOIN + Protocol.SEPARATOR + room.get().code());
+        } else {
+            failPending("That game is full.");
+        }
+    }
+
+    @Override
+    public void onError(String errorMessage) {
+        if (pending != Pending.NONE) {
+            failPending(errorMessage);
         }
     }
 
@@ -357,6 +524,8 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     @Override
     public void onRoomJoined(String roomCode, String hostName, List<String> members, int capacity) {
+        pending = Pending.NONE;
+        replyTimer.stop();
         this.currentRoomCode = roomCode;
         this.currentCapacity = capacity;
         this.currentHost = hostName;
@@ -388,26 +557,14 @@ public class MainFrame extends JFrame implements UiEventListener {
     public void onKicked(String reason) {
         ConfirmDialog.inform(this, "Removed from room", "The host removed you from the room (" + reason + ").");
         setMicOn(false);
-        if (voiceClient != null) {
-            voiceClient.stop();
-        }
-        currentRoomCode = null;
-        currentHost = null;
-        currentMembers.clear();
-        showCard(CARD_LOBBY);
+        disconnect();
     }
 
     @Override
     public void onLeftRoom() {
         setMicOn(false);
-        if (voiceClient != null) {
-            voiceClient.stop();
-        }
-        currentRoomCode = null;
-        currentHost = null;
-        currentMembers.clear();
         if (CARD_WAITING.equals(currentCard) || CARD_GAME.equals(currentCard)) {
-            showCard(CARD_LOBBY);
+            disconnect();
         }
     }
 

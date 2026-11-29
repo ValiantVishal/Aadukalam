@@ -20,12 +20,16 @@ public final class Protocol {
     public static final int DEFAULT_ROOM_CAPACITY = 8;
     public static final int MIN_ROOM_CAPACITY = 2;
     public static final int MAX_ROOM_CAPACITY = 8;
+    public static final int MAX_PLAYERS = 4; // Ludo has 4 colors; members after the 4th watch
 
     // client pings every 10s, server drops anyone silent for 30s
     public static final int HEARTBEAT_INTERVAL_SECONDS = 10;
     public static final int CONNECTION_TIMEOUT_SECONDS = 30;
 
     // client -> server
+    // NICK|nickname|appVersion: a client on another app version (AppVersion) gets
+    // ERR|Version mismatch: host has X, you have Y and stays unregistered. Without a version
+    // (test tools, old clients) the nickname is taken as before.
     public static final String CMD_NICK = "NICK";
     public static final String CMD_CREATE = "CREATE";
     public static final String CMD_JOIN = "JOIN";
@@ -34,6 +38,9 @@ public final class Protocol {
     public static final String CMD_KICK = "KICK";
     public static final String CMD_VOICE_REGISTER = "VOICE_REGISTER";
     public static final String CMD_LIST = "LIST";
+    // ROOMS (after NICK) -> ROOMS|code:host:members:capacity:playing,... (RoomSummary): every open
+    // room, so "Join a Game" can go straight into the host's room without a code
+    public static final String CMD_ROOMS = "ROOMS";
     public static final String CMD_PING = "PING";
     public static final String CMD_QUIT = "QUIT";
 

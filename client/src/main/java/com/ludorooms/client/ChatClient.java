@@ -1,6 +1,7 @@
 package com.ludorooms.client;
 
 import com.ludorooms.client.ui.MainFrame;
+import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.RoomCodeUtil;
@@ -158,7 +159,7 @@ public class ChatClient {
                 }
             });
 
-            connection.send(Protocol.CMD_NICK + Protocol.SEPARATOR + candidate);
+            connection.send(Protocol.CMD_NICK + Protocol.SEPARATOR + candidate + Protocol.SEPARATOR + AppVersion.current());
 
             try {
                 Boolean success = resultFuture.get();

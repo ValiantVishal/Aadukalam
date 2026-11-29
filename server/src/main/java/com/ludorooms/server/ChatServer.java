@@ -2,11 +2,16 @@ package com.ludorooms.server;
 
 import com.ludorooms.server.game.Dice;
 import com.ludorooms.server.game.GameTimers;
+import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.ConfigLoader;
+import com.ludorooms.shared.Discovery;
+import com.ludorooms.shared.LanAddresses;
 import com.ludorooms.shared.Protocol;
+import com.ludorooms.shared.RoomSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.*;
@@ -44,6 +49,12 @@ public class ChatServer {
     private final Set<ClientHandler> connections = ConcurrentHashMap.newKeySet();
     private volatile boolean running = true;
     private volatile ServerSocket serverSocket;
+    private volatile boolean printBanner = true;
+    // LAN discovery: tells this server's answers (one per network adapter) apart from other games
+    private final String serverId = Long.toHexString(new java.security.SecureRandom().nextLong());
+    private static final long BEST_IP_REFRESH_MS = 10_000;
+    private volatile String cachedBestIp = "";
+    private volatile long bestIpCheckedAt = Long.MIN_VALUE / 2;
 
     // how often the sweeper looks for silent clients and sockets that never sent NICK
     public static final int DEFAULT_TCP_PORT = 5000;
@@ -96,20 +107,58 @@ public class ChatServer {
         return voiceRelay;
     }
 
-    public void start() {
+    // Binds the TCP port and starts the voice relay, without accepting yet. Throws when either
+    // port is taken, so a hosting app can say so or try other ports; the server is stopped then.
+    public void bind() throws IOException {
+        lock.lock();
         try {
-            serverSocket = new ServerSocket(tcpPort);
+            if (serverSocket != null) {
+                return;
+            }
+            if (!running) {
+                throw new IOException("The server was stopped.");
+            }
+            try {
+                serverSocket = new ServerSocket(tcpPort);
+            } catch (IOException e) {
+                stop();
+                throw new BindException("TCP port " + tcpPort + " is in use (" + e.getMessage() + ")");
+            }
             logger.info("Ludo Rooms Server listening on TCP port {}", getTcpPort());
 
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
+            voiceThread.setDaemon(true);
             voiceThread.start();
             // know whether voice works before the first client can ask for it
-            if (!voiceRelay.awaitBound(RELAY_BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                logger.warn("Voice relay is still starting after {} s", RELAY_BIND_TIMEOUT_SECONDS);
+            try {
+                if (!voiceRelay.awaitBound(RELAY_BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    logger.warn("Voice relay is still starting after {} s", RELAY_BIND_TIMEOUT_SECONDS);
+                } else if (!voiceRelay.isAvailable()) {
+                    stop();
+                    throw new BindException("UDP port " + voiceRelay.getUdpPort() + " (voice) is in use");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                stop();
+                throw new IOException("Interrupted while starting the voice relay", e);
             }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public boolean isRunning() {
+        return running;
+    }
+
+    public void start() {
+        try {
+            bind();
             listening.countDown();
 
-            printBanner();
+            if (printBanner) {
+                printBanner();
+            }
 
             cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients,
                     SWEEP_INTERVAL_SECONDS, SWEEP_INTERVAL_SECONDS, TimeUnit.SECONDS);
@@ -137,12 +186,17 @@ public class ChatServer {
                 }
             }
         } catch (IOException e) {
-            logger.error("Could not bind TCP port {}", tcpPort, e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            if (running || serverSocket == null) {
+                logger.error("Could not start the server: {}", e.getMessage());
+            }
         } finally {
             stop();
         }
+    }
+
+    // the console banner; off when the server runs inside the app or its window
+    public void setPrintBanner(boolean printBanner) {
+        this.printBanner = printBanner;
     }
 
     // The startup banner: the only System.out output of the server (everything else is logged).
@@ -158,11 +212,11 @@ public class ChatServer {
         System.out.println("  Server Host: 127.0.0.1 (or localhost)");
         System.out.println();
 
-        Map<String, String> localIps = getLocalIpAddresses();
+        List<LanAddresses.Address> localIps = LanAddresses.find();
         if (!localIps.isEmpty()) {
             System.out.println("Connect from OTHER devices on your local network / Wi-Fi:");
-            for (Map.Entry<String, String> entry : localIps.entrySet()) {
-                System.out.printf("  Server Host: %-16s [%s]%n", entry.getKey(), entry.getValue());
+            for (LanAddresses.Address address : localIps) {
+                System.out.printf("  Server Host: %-16s [%s]%n", address.ip(), address.adapter());
             }
             System.out.println();
             System.out.println("Type one of the IP addresses above on the other device");
@@ -181,34 +235,6 @@ public class ChatServer {
             System.out.println("WARNING: " + text);
             System.out.println();
         }
-    }
-
-    // LAN IPv4 addresses, printed at startup so people know what to type on the other machines.
-    private static Map<String, String> getLocalIpAddresses() {
-        Map<String, String> ipToIface = new LinkedHashMap<>();
-        try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                NetworkInterface iface = interfaces.nextElement();
-                if (!iface.isUp() || iface.isLoopback()) {
-                    continue;
-                }
-                Enumeration<InetAddress> addresses = iface.getInetAddresses();
-                while (addresses.hasMoreElements()) {
-                    InetAddress addr = addresses.nextElement();
-                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && !addr.isLinkLocalAddress()) {
-                        String name = iface.getDisplayName();
-                        if (name == null || name.isBlank()) {
-                            name = iface.getName();
-                        }
-                        ipToIface.put(addr.getHostAddress(), name);
-                    }
-                }
-            }
-        } catch (SocketException e) {
-            logger.debug("Could not list network interfaces: {}", e.getMessage()); // banner only
-        }
-        return ipToIface;
     }
 
     // only called from the accept thread, so the counts can't race with another accept
@@ -262,6 +288,40 @@ public class ChatServer {
     // true once the TCP socket is bound and accepting (start() runs on its own thread)
     public boolean awaitListening(long timeout, TimeUnit unit) throws InterruptedException {
         return listening.await(timeout, unit);
+    }
+
+    // what LAN discovery says about this server: the first room's host and players, or
+    // fallbackName while nobody has opened a room yet
+    public Discovery.GameInfo discoveryInfo(String fallbackName) {
+        List<RoomSummary> rooms = roomManager.summaries();
+        String bestIp = bestLanIp();
+        if (rooms.isEmpty()) {
+            return new Discovery.GameInfo(fallbackName, AppVersion.current(), getTcpPort(), 0,
+                    Protocol.MAX_PLAYERS, false, serverId, bestIp);
+        }
+        RoomSummary room = rooms.get(0);
+        return new Discovery.GameInfo(room.host() + "'s game", AppVersion.current(), getTcpPort(),
+                room.members(), room.capacity(), room.playing(), serverId, bestIp);
+    }
+
+    // listing adapters is slow on Windows, so it's looked up at most every few seconds
+    private String bestLanIp() {
+        long now = System.currentTimeMillis();
+        if (now - bestIpCheckedAt > BEST_IP_REFRESH_MS) {
+            List<LanAddresses.Address> addresses = LanAddresses.find();
+            cachedBestIp = addresses.isEmpty() ? "" : addresses.get(0).ip();
+            bestIpCheckedAt = now;
+        }
+        return cachedBestIp;
+    }
+
+    // "Aadukalam on DESKTOP-1234": the name until someone opens a room
+    public static String defaultGameName() {
+        String pc = System.getenv("COMPUTERNAME");
+        if (pc == null || pc.isBlank()) {
+            pc = System.getenv("HOSTNAME");
+        }
+        return "Aadukalam on " + (pc == null || pc.isBlank() ? "this PC" : pc);
     }
 
     public int getConnectionCount() {
@@ -346,12 +406,44 @@ public class ChatServer {
         }
     }
 
+    // the window unless --nogui, or there's no screen to show it on
+    static boolean wantsWindow(String[] args, boolean headless) {
+        if (headless) {
+            return false;
+        }
+        for (String arg : args) {
+            if (arg.equalsIgnoreCase("--nogui") || arg.equalsIgnoreCase("--console")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Dedicated server: a small window (ServerWindow) with a display, otherwise or with --nogui
+    // the console as before. Either way LAN games can find it.
     public static void main(String[] args) {
         int tcpPort = ConfigLoader.getInt("server.tcp.port", DEFAULT_TCP_PORT);
         int udpPort = ConfigLoader.getInt("server.udp.port", DEFAULT_UDP_PORT);
+        if (wantsWindow(args, GraphicsEnvironment.isHeadless())) {
+            ServerWindow.open(tcpPort, udpPort);
+            return;
+        }
         ChatServer server = new ChatServer(tcpPort, udpPort);
+        DiscoveryResponder discovery = new DiscoveryResponder(
+                ConfigLoader.getInt("server.discovery.port", Discovery.PORT), () -> server.discoveryInfo(defaultGameName()));
+        try {
+            discovery.bind();
+            Thread t = new Thread(discovery, "lan-discovery");
+            t.setDaemon(true);
+            t.start();
+        } catch (SocketException e) {
+            logger.warn("LAN discovery is off (UDP port in use): {}", e.getMessage());
+        }
         // here, not in start(): a server started many times (tests) would pile up hooks
-        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "server-shutdown-hook"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            discovery.stop();
+            server.stop();
+        }, "server-shutdown-hook"));
         server.start();
     }
 }
