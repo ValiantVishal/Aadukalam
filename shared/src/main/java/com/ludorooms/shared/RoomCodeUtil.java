@@ -1,6 +1,7 @@
 package com.ludorooms.shared;
 
 import java.security.SecureRandom;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -30,7 +31,7 @@ public final class RoomCodeUtil {
         if (roomCode == null) {
             return false;
         }
-        return ROOM_CODE_PATTERN.matcher(roomCode.toUpperCase()).matches();
+        return ROOM_CODE_PATTERN.matcher(roomCode.toUpperCase(Locale.ROOT)).matches();
     }
 
     // Not checked for uniqueness here, RoomManager retries on a clash.

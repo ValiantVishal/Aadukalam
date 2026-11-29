@@ -5,6 +5,7 @@ import com.ludorooms.shared.RoomCodeUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -38,12 +39,12 @@ public class RoomManager {
         if (code == null) {
             return null;
         }
-        return activeRooms.get(code.toUpperCase());
+        return activeRooms.get(code.toUpperCase(Locale.ROOT));
     }
 
     public void removeRoom(String code) {
         if (code != null) {
-            Room removed = activeRooms.remove(code.toUpperCase());
+            Room removed = activeRooms.remove(code.toUpperCase(Locale.ROOT));
             if (removed != null) {
                 logger.info("Removed empty room {}", code);
             }

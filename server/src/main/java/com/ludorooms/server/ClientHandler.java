@@ -211,7 +211,7 @@ public class ClientHandler implements Runnable {
         }
 
         String[] parts = line.split(Protocol.SEPARATOR_REGEX, -1);
-        String command = parts[0].toUpperCase();
+        String command = parts[0].toUpperCase(Locale.ROOT);
 
         try {
             switch (command) {
@@ -320,7 +320,7 @@ public class ClientHandler implements Runnable {
             return;
         }
 
-        String code = parts[1].trim().toUpperCase();
+        String code = parts[1].trim().toUpperCase(Locale.ROOT);
         Room room = RoomCodeUtil.isValidRoomCode(code) ? roomManager.getRoom(code) : null;
 
         if (room == null) {
