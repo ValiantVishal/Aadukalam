@@ -18,6 +18,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.font.FontRenderContext;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
@@ -41,8 +42,24 @@ public class ChatView extends JComponent implements Scrollable {
 
     // measured the way the text is painted (anti-aliased), so wrapped lines never overflow the bubble
     private static final FontRenderContext FRC = new FontRenderContext(null, true, false);
-    private static final int NAME_GAP = 2;  // name line to message
-    private static final int TIME_GAP = 3;  // bubble to its timestamp
+    private static final int NAME_GAP = 2;          // name line to message
+    private static final int TIME_GAP = 3;          // bubble to its timestamp
+    private static final int TIME_INSET = 4;        // timestamp in from the bubble's edge
+    private static final int TAIL_OVERLAP = 4;      // the tail's base starts this far inside the bubble
+    private static final int SELF_TAIL_Y = 14;      // own bubbles: tail tip below the bubble's top
+    private static final int FOCUS_RING_GAP = 3;    // keyboard focus outline, outside the bubble
+    private static final int SHADOW_ALPHA_FAR = 45; // soft shadow: copy 2 px down...
+    private static final int SHADOW_ALPHA_NEAR = 35; // ...and 1 px down
+    private static final int MIN_TEXT_WIDTH = 20;   // a bubble never gets narrower than this much text
+    private static final int MIN_INNER_WIDTH = 40;
+    private static final int FALLBACK_WIDTH = 300;  // before the component has a size
+    private static final int PAGE_OVERLAP = 40;     // Page Up/Down keep this much of the last page in view
+    private static final int UNIT_SCROLL = 16;
+    private static final int INITIAL_VIEW_HEIGHT = 200;
+    private static final int BUTTON_ICON = 14;      // "New messages" button: arrow size, gap to the text,
+    private static final int BUTTON_ICON_GAP = 6;
+    private static final int BUTTON_BOTTOM = 10;    // distance from the bottom of the list
+    private static final int BUTTON_SIDE_MARGIN = 8;
 
     private final List<Entry> entries = new ArrayList<>();
     private final Timer hoverTimer;
@@ -163,9 +180,9 @@ public class ChatView extends JComponent implements Scrollable {
         scroll.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
 
         newMessagesButton = ThemedButtonUI.primary("New messages");
-        newMessagesButton.setIcon(Icons.arrowDown(UiTheme.TEXT_ON_FILL, 14));
+        newMessagesButton.setIcon(Icons.arrowDown(UiTheme.TEXT_ON_FILL, BUTTON_ICON));
         newMessagesButton.setHorizontalTextPosition(SwingConstants.LEFT);
-        newMessagesButton.setIconTextGap(6);
+        newMessagesButton.setIconTextGap(BUTTON_ICON_GAP);
         newMessagesButton.setFont(UiTheme.FONT_SMALL_BOLD);
         // the keyboard way is End in the list; a focusable button here would steal Space from push-to-talk
         newMessagesButton.setFocusable(false);
@@ -178,8 +195,8 @@ public class ChatView extends JComponent implements Scrollable {
             public void doLayout() {
                 scroll.setBounds(0, 0, getWidth(), getHeight());
                 Dimension b = newMessagesButton.getPreferredSize();
-                int w = Math.min(b.width, getWidth() - 16);
-                newMessagesButton.setBounds((getWidth() - w) / 2, getHeight() - b.height - 10, w, b.height);
+                int w = Math.min(b.width, getWidth() - 2 * BUTTON_SIDE_MARGIN);
+                newMessagesButton.setBounds((getWidth() - w) / 2, getHeight() - b.height - BUTTON_BOTTOM, w, b.height);
             }
 
             @Override
@@ -322,7 +339,7 @@ public class ChatView extends JComponent implements Scrollable {
     private int widthForLayout() {
         Container parent = getParent();
         int w = parent instanceof JViewport ? parent.getWidth() : getWidth();
-        return w > 0 ? w : 300;
+        return w > 0 ? w : FALLBACK_WIDTH;
     }
 
     private void ensureLayout(int width) {
@@ -330,7 +347,7 @@ public class ChatView extends JComponent implements Scrollable {
             return;
         }
         layoutWidth = width;
-        int inner = Math.max(40, width - 2 * UiTheme.CHAT_PAD);
+        int inner = Math.max(MIN_INNER_WIDTH, width - 2 * UiTheme.CHAT_PAD);
         int avatar = avatarSize(inner);
         int maxBubble = (int) (inner * UiTheme.CHAT_BUBBLE_MAX_SHARE);
         int bodyLine = lineHeight(UiTheme.FONT_BODY);
@@ -357,7 +374,7 @@ public class ChatView extends JComponent implements Scrollable {
 
             boolean showName = !e.fromSelf && e.groupStart;
             int indent = e.fromSelf ? 0 : avatar + UiTheme.CHAT_AVATAR_GAP;
-            int bubbleMax = Math.max(2 * UiTheme.CHAT_BUBBLE_PAD_X + 20, Math.min(maxBubble, inner - indent));
+            int bubbleMax = Math.max(2 * UiTheme.CHAT_BUBBLE_PAD_X + MIN_TEXT_WIDTH, Math.min(maxBubble, inner - indent));
             int textMax = bubbleMax - 2 * UiTheme.CHAT_BUBBLE_PAD_X;
             e.lines = wrap(e.text, s -> textWidth(UiTheme.FONT_BODY, s), textMax);
             int content = 0;
@@ -443,18 +460,19 @@ public class ChatView extends JComponent implements Scrollable {
         }
         Shape shape = bubbleShape(e);
         // soft shadow: two faint offset copies
-        g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 45));
-        g2.fill(java.awt.geom.AffineTransform.getTranslateInstance(0, 2).createTransformedShape(shape));
-        g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 35));
-        g2.fill(java.awt.geom.AffineTransform.getTranslateInstance(0, 1).createTransformedShape(shape));
+        g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, SHADOW_ALPHA_FAR));
+        g2.fill(AffineTransform.getTranslateInstance(0, 2).createTransformedShape(shape));
+        g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, SHADOW_ALPHA_NEAR));
+        g2.fill(AffineTransform.getTranslateInstance(0, 1).createTransformedShape(shape));
         g2.setColor(e.fromSelf ? UiTheme.CHAT_BUBBLE_SELF : UiTheme.CHAT_BUBBLE_OTHER);
         g2.fill(shape);
         if (hasFocus) {
             // keyboard focus: an outline, not just a color change
             g2.setColor(UiTheme.PRIMARY);
             g2.setStroke(new BasicStroke(2f));
-            g2.draw(new RoundRectangle2D.Float(b.x - 3, b.y - 3, b.width + 6, b.height + 6,
-                    UiTheme.CHAT_BUBBLE_RADIUS + 6, UiTheme.CHAT_BUBBLE_RADIUS + 6));
+            int ring = FOCUS_RING_GAP;
+            g2.draw(new RoundRectangle2D.Float(b.x - ring, b.y - ring, b.width + 2 * ring, b.height + 2 * ring,
+                    UiTheme.CHAT_BUBBLE_RADIUS + 2 * ring, UiTheme.CHAT_BUBBLE_RADIUS + 2 * ring));
         }
 
         Color textColor = e.fromSelf ? UiTheme.CHAT_TEXT_SELF : UiTheme.CHAT_TEXT_OTHER;
@@ -480,7 +498,7 @@ public class ChatView extends JComponent implements Scrollable {
             g2.setColor(UiTheme.TEXT_MUTED);
             FontMetrics sm = g2.getFontMetrics();
             int w = textWidth(UiTheme.FONT_SMALL, e.timestamp);
-            int tx = e.fromSelf ? b.x + b.width - w - 4 : b.x + 4;
+            int tx = e.fromSelf ? b.x + b.width - w - TIME_INSET : b.x + TIME_INSET;
             g2.drawString(e.timestamp, tx, b.y + b.height + TIME_GAP + sm.getAscent());
         }
     }
@@ -494,17 +512,17 @@ public class ChatView extends JComponent implements Scrollable {
             return body;
         }
         int t = UiTheme.CHAT_TAIL;
-        float tipY = e.avatar != null ? e.avatar.y + e.avatar.height / 2f : b.y + 14;
+        float tipY = e.avatar != null ? e.avatar.y + e.avatar.height / 2f : b.y + SELF_TAIL_Y;
         Path2D.Float tail = new Path2D.Float();
         if (e.fromSelf) {
             float edge = b.x + b.width;
-            tail.moveTo(edge - 4, tipY - t);
+            tail.moveTo(edge - TAIL_OVERLAP, tipY - t);
             tail.lineTo(edge + t, tipY);
-            tail.lineTo(edge - 4, tipY + t);
+            tail.lineTo(edge - TAIL_OVERLAP, tipY + t);
         } else {
-            tail.moveTo(b.x + 4, tipY - t);
+            tail.moveTo(b.x + TAIL_OVERLAP, tipY - t);
             tail.lineTo(b.x - t, tipY);
-            tail.lineTo(b.x + 4, tipY + t);
+            tail.lineTo(b.x + TAIL_OVERLAP, tipY + t);
         }
         tail.closePath();
         Area area = new Area(body);
@@ -595,7 +613,7 @@ public class ChatView extends JComponent implements Scrollable {
         }
         Point p = viewport.getViewPosition();
         int max = Math.max(0, getHeight() - viewport.getHeight());
-        int y = Math.max(0, Math.min(max, p.y + direction * (viewport.getHeight() - 40)));
+        int y = Math.max(0, Math.min(max, p.y + direction * getScrollableBlockIncrement(viewport.getViewRect(), SwingConstants.VERTICAL, direction)));
         viewport.setViewPosition(new Point(p.x, y));
     }
 
@@ -656,17 +674,17 @@ public class ChatView extends JComponent implements Scrollable {
 
     @Override
     public Dimension getPreferredScrollableViewportSize() {
-        return new Dimension(widthForLayout(), 200);
+        return new Dimension(widthForLayout(), INITIAL_VIEW_HEIGHT);
     }
 
     @Override
     public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
-        return 16;
+        return UNIT_SCROLL;
     }
 
     @Override
     public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
-        return Math.max(16, visibleRect.height - 40);
+        return Math.max(UNIT_SCROLL, visibleRect.height - PAGE_OVERLAP);
     }
 
     @Override
