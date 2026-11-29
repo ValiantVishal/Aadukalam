@@ -442,7 +442,8 @@ public class GameRoom {
         }
     }
 
-    // Turn timer ran out: roll for them if needed, then play the first legal move.
+    // Turn timer ran out: the turn is skipped. Nothing is rolled or moved for the player, and an
+    // extra turn they had coming (from a 6) is lost; the next player goes.
     // cancel(false) can't stop a timeout that already started and is waiting for the lock,
     // so a timeout from an earlier turn is ignored here
     void handleTurnTimeout(long serial) {
@@ -454,35 +455,8 @@ public class GameRoom {
 
             Player current = getCurrentPlayer();
             logger.info("Turn timeout for player {} in room {}", current.getNickname(), room.getRoomCode());
-            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Turn timed out for " + current.getNickname() + ".");
-
-            if (!hasRolled) {
-                int roll = dice.roll();
-                lastRoll = roll;
-                hasRolled = true;
-                room.broadcast(Protocol.CMD_DICE_RESULT + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + roll);
-
-                if (roll == Dice.SIX) {
-                    consecutiveSixes++;
-                    if (consecutiveSixes == MAX_SIXES_IN_A_ROW) {
-                        forfeitForThreeSixes(current); // same notice as a manual roll
-                        return;
-                    }
-                } else {
-                    consecutiveSixes = 0;
-                }
-
-                legalMoves = ruleEngine.getLegalMoves(current, roll, players);
-                if (legalMoves.isEmpty()) {
-                    advanceTurn();
-                } else {
-                    doMove(current, legalMoves.get(0));
-                }
-            } else if (!legalMoves.isEmpty()) {
-                doMove(current, legalMoves.get(0));
-            } else {
-                advanceTurn();
-            }
+            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Time's up for " + current.getNickname() + ", turn skipped.");
+            advanceTurn(); // also resets the 6s in a row
         } finally {
             lock.unlock();
         }

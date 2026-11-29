@@ -123,21 +123,61 @@ public class GameRoomTest {
     }
 
     @Test
-    public void testTimeoutThirdSixAnnouncesForfeit() {
-        gameRoom.getDice().setFixedRoll(6);
+    public void testTimeoutBeforeRollingSkipsTheTurn() {
+        gameRoom.getDice().setFixedRoll(6); // a roll would bring a pawn out: none must happen
         gameRoom.startMatch();
-        // two 6s by hand (each 6 gives an extra turn), then the timer rolls the third
-        gameRoom.handleRoll(aliceHandler);
-        gameRoom.handleMove(aliceHandler, "RED-0");
-        gameRoom.handleRoll(aliceHandler);
-        gameRoom.handleMove(aliceHandler, "RED-0");
-        sentToAlice.clear();
+        sentToBob.clear();
 
         // what the turn timer runs when it fires (called directly: no waiting for the clock)
         gameRoom.onTurnTimer(gameRoom.getTurnSerial());
 
-        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_SYSTEM) && m.contains("Three consecutive 6s")));
         assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertNoRollOrMove(sentToBob);
+        assertTrue(sentToBob.contains(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Time's up for alice, turn skipped."), "got " + sentToBob);
+        assertTrue(gameRoom.getPlayers().get(0).getPawns().stream().allMatch(Pawn::isInYard));
+    }
+
+    @Test
+    public void testTimeoutAfterRollingSkipsTheMoveAndTheExtraTurn() {
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.startMatch();
+        gameRoom.handleRoll(aliceHandler); // a 6: four pawns could come out, alice doesn't pick
+        sentToBob.clear();
+
+        gameRoom.onTurnTimer(gameRoom.getTurnSerial());
+
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname(), "the 6's extra turn is lost");
+        assertNoRollOrMove(sentToBob);
+        assertTrue(gameRoom.getPlayers().get(0).getPawns().stream().allMatch(Pawn::isInYard));
+        // a late MOVE_PAWN from alice is refused
+        sentToAlice.clear();
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_ERR)));
+    }
+
+    @Test
+    public void testTimeoutClearsTheSixesInARow() {
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.startMatch();
+        // two 6s by hand, each with its extra turn, then alice runs out of time
+        gameRoom.handleRoll(aliceHandler);
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        gameRoom.handleRoll(aliceHandler);
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        gameRoom.onTurnTimer(gameRoom.getTurnSerial());
+        gameRoom.onTurnTimer(gameRoom.getTurnSerial()); // bob too
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+        sentToAlice.clear();
+
+        gameRoom.handleRoll(aliceHandler); // a fresh first 6, not a third
+
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.contains("Three consecutive 6s")), "got " + sentToAlice);
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+    }
+
+    private static void assertNoRollOrMove(List<String> sent) {
+        assertFalse(sent.stream().anyMatch(m -> m.startsWith(Protocol.CMD_DICE_RESULT)
+                || m.startsWith(Protocol.CMD_PAWN_MOVED)), "a timeout never rolls or moves, got " + sent);
     }
 
     @Test

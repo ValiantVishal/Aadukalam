@@ -13,7 +13,8 @@ final class GameNotices {
 
     // the server's SYSTEM wording (ClientHandler / GameRoom)
     private static final String EXTRA_TURN = " earned an extra turn!";
-    private static final String TIMED_OUT = "Turn timed out for ";
+    private static final String TIMED_OUT = "Time's up for ";
+    private static final String SKIPPED = ", turn skipped.";
     private static final String FORFEITED = "Turn forfeited for ";
     private static final String JOINED = " joined the room.";
     private static final String LEFT_ROOM = " left the room.";
@@ -50,8 +51,10 @@ final class GameNotices {
             String who = message.substring(0, message.length() - EXTRA_TURN.length());
             board.showToast(isMe.test(who) ? "Extra turn!" : who + " gets an extra turn", UiTheme.SUCCESS, false);
         } else if (message.startsWith(TIMED_OUT)) {
-            String who = stripDot(message.substring(TIMED_OUT.length()));
-            board.showToast(isMe.test(who) ? "Your turn timed out" : "Time's up for " + who, UiTheme.GOLD, false);
+            String who = message.substring(TIMED_OUT.length());
+            who = who.endsWith(SKIPPED) ? who.substring(0, who.length() - SKIPPED.length()) : stripDot(who);
+            board.showToast(isMe.test(who) ? "Time's up, your turn is skipped" : "Time's up for " + who + ", turn skipped",
+                    UiTheme.GOLD, false);
         } else if (message.contains(FORFEITED)) {
             String who = stripDot(message.substring(message.indexOf(FORFEITED) + FORFEITED.length()));
             board.showToast(isMe.test(who) ? "Three 6s: you lose the turn" : "Three 6s: " + who + " loses the turn", UiTheme.GOLD, false);

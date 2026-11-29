@@ -39,7 +39,7 @@ class TurnTimerFailureTest {
             @Override
             public void sendMessage(String msg) {
                 // blow up in the middle of handleTurnTimeout, once
-                if (msg.contains("timed out") && failOnce.getAndSet(false)) {
+                if (msg.contains("Time's up") && failOnce.getAndSet(false)) {
                     throw new IllegalStateException("simulated failure");
                 }
             }
