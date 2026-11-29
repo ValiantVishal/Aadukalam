@@ -20,6 +20,26 @@ class ChatViewTest {
         return view;
     }
 
+    // once a player has a seat, all their avatars take it, older messages too; grey again after
+    @Test
+    void recolorKeepsAPlayersAvatarsTheSame() {
+        ChatView view = view();
+        view.appendChat("Mathi", "10:00:00", "hi before the game", false);
+        view.appendNotice("Mathi joined the room.");
+        view.appendChat("Vishal", "10:00:05", "hello", true);
+        view.appendChat("Mathi", "10:01:30", "in the game", false, PlayerColor.YELLOW);
+
+        view.recolor(nick -> nick.equals("Mathi") ? PlayerColor.YELLOW : nick.equals("Vishal") ? PlayerColor.RED : null);
+        List<ChatView.Entry> entries = view.entries();
+        assertEquals(PlayerColor.YELLOW, entries.get(0).color, "the older message too");
+        assertNull(entries.get(1).color, "notices have no avatar");
+        assertEquals(PlayerColor.RED, entries.get(2).color);
+        assertEquals(PlayerColor.YELLOW, entries.get(3).color);
+
+        view.recolor(nick -> null); // back in the waiting room
+        assertTrue(view.entries().stream().allMatch(e -> e.color == null));
+    }
+
     @Test
     void wrapKeepsEveryLineInsideTheWidthAndBreaksLongWords() {
         String longWord = "a".repeat(80);

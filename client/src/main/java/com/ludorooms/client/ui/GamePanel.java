@@ -203,6 +203,8 @@ public class GamePanel extends JPanel implements UiEventListener {
 
         gameBoardPanel.setupGame(assignments);
         boardArea.setupPlayers(assignments);
+        // messages from before the match (waiting room) get the players' seats too
+        chatArea.recolor(this::colorOf);
 
         boolean spectating = isSpectating();
         header.setSpectating(spectating);
@@ -218,6 +220,11 @@ public class GamePanel extends JPanel implements UiEventListener {
     // player until their move (and any capture going home) has finished, then the next turn shows
     private void afterDice(Runnable action) {
         afterAnimations.run(action);
+    }
+
+    // back in the waiting room after a match: no seats, so every chat avatar is grey again
+    public void onReturnedToRoom() {
+        chatArea.recolor(nick -> null);
     }
 
     public boolean isMatchActive() {
@@ -541,7 +548,11 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     // seat color in the current match, or null for spectators (grey avatar in the chat)
+    // the player's seat while a match runs; null (grey) otherwise and for spectators
     private PlayerColor colorOf(String nickname) {
+        if (!matchActive) {
+            return null;
+        }
         for (Map.Entry<String, PlayerColor> entry : playerColors.entrySet()) {
             if (entry.getKey().equalsIgnoreCase(nickname)) {
                 return entry.getValue();

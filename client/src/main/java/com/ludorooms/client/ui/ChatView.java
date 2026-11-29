@@ -25,6 +25,7 @@ import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.ToIntFunction;
 
@@ -146,6 +147,24 @@ public class ChatView extends JComponent implements Scrollable {
         Entry message = Entry.message(sender, timestamp, text, fromSelf, color, now);
         message.groupStart = startsGroup(previous, message);
         add(message, fromSelf);
+    }
+
+    // Gives every message the sender's current seat (null = grey), older ones included, so one
+    // player's avatar looks the same all the way up the chat. Only the avatars change: no relayout.
+    public void recolor(Function<String, PlayerColor> colorOf) {
+        boolean changed = false;
+        for (Entry e : entries) {
+            if (!e.notice) {
+                PlayerColor color = colorOf.apply(e.sender);
+                if (color != e.color) {
+                    e.color = color;
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            repaint();
+        }
     }
 
     // one small grey line, e.g. "sol joined the room."
@@ -740,7 +759,7 @@ public class ChatView extends JComponent implements Scrollable {
         final String timestamp;
         final String text;
         final boolean fromSelf;
-        final PlayerColor color;
+        PlayerColor color;       // the sender's seat, null = grey; recolor() keeps it current
         final long receivedAt;
         boolean groupStart = true;
 

@@ -188,6 +188,7 @@ public class MainFrame extends JFrame implements UiEventListener {
         }
         this.currentCard = CARD_WAITING;
         cardLayout.show(cardsPanel, CARD_WAITING);
+        gamePanel.onReturnedToRoom();
         waitingRoomPanel.onReturned();
     }
 
