@@ -113,6 +113,12 @@ public final class UiTheme {
     public static final int CHAT_HOVER_DELAY_MS = 300;       // timestamp appears after hovering this long
     public static final int CHAT_NEAR_BOTTOM = 24;           // px from the end that still counts as "at the newest"
 
+    // game animation (Reduce motion skips these): a die roll from first tumble to landing,
+    // one cell of a pawn's walk, and the beat between a capturing pawn landing and the captured one going home
+    public static final int DICE_ROLL_MS = 1000;
+    public static final int PAWN_HOP_MS = 120;
+    public static final int CAPTURE_PAUSE_MS = 250;
+
     public static Color colorOf(PlayerColor color) {
         return switch (color) {
             case RED -> PLAYER_RED;

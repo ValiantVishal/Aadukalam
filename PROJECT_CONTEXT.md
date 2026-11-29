@@ -13,7 +13,7 @@
 > clickable die, icon header, chat-only sidebar), diagonal seats for 2 players, rankings (`PLAYER_FINISHED`),
 > 15 s turns, the own-token sharing rule, the `TEST_DICE` badge, and a cleanup pass (dead code removed, large
 > panels split). Line numbers were removed where they had gone stale.
-> Tests: **108, all passing** (8 shared, 91 server, 9 client).
+> Tests: **111, all passing** (8 shared, 91 server, 12 client).
 >
 > **Updated 2026-11-29 after `fix/server`** (server and shared only; no rule, UI or client change).
 > Fixed: the lock-ordering deadlock (per-client outbound queue), join/start ordering, voice hijacking (S1),
@@ -157,12 +157,12 @@ Aadukalam/
             ├── GameNotices.java     Server SYSTEM lines and captures → short messages above the board
             ├── BoardArea.java       Lays out the board, the 4 player cards beside their yards, and the die; turn timer tick
             ├── PlayerCard.java      Player card: shape, name, tags, pawns home, place pill, draining turn timer, mute menu
-            ├── DiceView.java        Clickable die with ~700 ms roll animation; glow on your turn
+            ├── DiceView.java        Clickable die with a ~1 s roll animation (UiTheme.DICE_ROLL_MS); glow on your turn
             ├── GameBoardPanel.java  Pawns (walk/slide animation, fan-out, click-to-move), turn-yard pulse, event strip
             ├── BoardRenderer.java   Paints the static board (frame, yards, track, home columns, centre, stars)
             ├── BoardToasts.java     Short event messages (queue, fades) painted in a strip; shared by both strips
             └── GameOverDialog.java  Ranking 1st → 4th, "(left)" at the bottom → Back to Room (rematch) / Leave Room
-    └── src/test/java/.../CommandParserTest.java, ui/ChatViewTest.java
+    └── src/test/java/.../CommandParserTest.java, ui/ChatViewTest.java, ui/AnimationTimingTest.java
 ```
 
 ### 3.2 How the parts connect
@@ -274,7 +274,7 @@ Client → relay: `[int32 voiceToken][int32 seq][payload]`. Relay → listeners:
 **E. Play Ludo**
 1. Host → `START_GAME`. The server seats the first 4 members by join order with `PlayerColor.seatsFor`: 2 players RED and YELLOW (diagonal), 3 players RED, GREEN, YELLOW, 4 players all. It broadcasts `GAME_STARTED` (then `TEST_DICE` if the dice are fixed) and `TURN_CHANGED`. Turns go clockwise RED → GREEN → YELLOW → BLUE, skipping unused colors.
 2. All clients switch to the Game screen. Each player's card sits beside their yard; the die sits next to the current player's card.
-3. On your turn, click the die (or press R) → `ROLL_DICE`. The server broadcasts `DICE_RESULT` and then `VALID_MOVES`. Every client plays the ~700 ms roll animation and shows what follows only after the die lands.
+3. On your turn, click the die (or press R) → `ROLL_DICE`. The server broadcasts `DICE_RESULT` and then `VALID_MOVES`. Every client plays the ~1 s roll animation and shows what follows only after the die lands.
 4. If there are no legal moves, the turn passes automatically. Otherwise, click a highlighted pawn (or press 1–4) → `MOVE_PAWN|RED-0`. The server broadcasts `PAWN_MOVED` and any `PAWN_CAPTURED`.
 5. Rolling a 6, capturing, or finishing a pawn gives an extra turn. Three 6s in a row forfeit the turn. A pawn may not land on its own color's pawn except on a start or star square.
 6. Each turn has a 15 s timer (`game.turn.timeout.seconds`). When it runs out, the server auto-rolls and auto-moves the first legal pawn.
@@ -405,9 +405,9 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 - Waiting room: big copyable room code, member rows with avatars in the color and shape they would play (`PlayerColor.seatsFor`), YOU/HOST/MUTED tags, speaking ring, kick (themed confirm), local mute, voice card with real status, Sound and Reduce motion toggles, chat as speech bubbles (grey avatars until there are seats; joins/leaves as small grey lines, other notices in a message strip), Start Game (double-click safe) or a waiting note for non-hosts, warning when > 4 members.
 - Game screen:
   - Header: room code, SPECTATING and TEST DICE pills, round icon buttons for sound, reduce motion, mic (status dot), deafen and leave (confirmation). OFF shows as a slashed glyph.
-  - Board: rounded pawns in each player's shape with their number, cell-by-cell walk (slide with Reduce motion), captured pawns slide home after the capturer lands, slow glow on the current player's yard (repaints only that yard).
+  - Board: rounded pawns in each player's shape with their number, cell-by-cell walk (`UiTheme.PAWN_HOP_MS` per cell; slide with Reduce motion), captured pawns slide home a short pause (`CAPTURE_PAUSE_MS`) after the capturer lands, slow glow on the current player's yard (repaints only that yard).
   - Player cards beside each yard: shape, name, YOU/HOST/MUTED/LEFT tags, pawns home, a gold place pill once finished, the current player's glow and draining 15 s bar (red in the last 5 s, with a tick sound on your turn). Right-click, M or Shift+F10 on a card mutes that player.
-  - The die sits next to the current player's card; on your turn it glows and you click it (or press R). ~700 ms roll animation seen by everyone; highlights, moves and the next turn wait for it to land. Reduce motion shows the result at once.
+  - The die sits next to the current player's card; on your turn it glows and you click it (or press R). ~1 s roll animation (`UiTheme.DICE_ROLL_MS`) seen by everyone, the tumble slowing down before it lands; highlights, moves and the next turn wait for it to land. Reduce motion shows the result at once.
   - Only the current player can click movable pawns (gold ring); others see a faint hint.
   - Event strip above the board for turns, extra turns, captures, timeouts, three 6s, places, joins/leaves and errors (red). The chat only shows what players type.
   - Taskbar flash + title change when it's your turn and the window is in the background.
@@ -421,7 +421,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: CLI
 - Full chat, room and voice command set (see 3.5 G), with help text.
 
-### Tests (all passing, 108 total)
+### Tests (all passing, 111 total)
 | Module | Test class | Covers |
 |---|---|---|
 | shared | `MuLawCodecTest` (2) | Round-trip accuracy, buffer sizes |
@@ -449,6 +449,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | server | `TestDiceTest` (4) | Shipped config has random dice; TEST_DICE sent only when the dice are fixed |
 | client | `CommandParserTest` (3) | Chat, room and voice command parsing |
 | client | `ChatViewTest` (6) | Bubble wrapping, grouping within a minute, left/right layout, 75% width in the narrow sidebar, no overlaps, chat color contrast |
+| client | `AnimationTimingTest` (3) | Dice and hop timings ~40% slower, the tumble slows down smoothly, one hop takes `PAWN_HOP_MS` |
 
 ### Rule audit
 | Rule | Where | Test |
