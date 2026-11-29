@@ -91,10 +91,10 @@ You need JDK 21 or newer. Maven is optional because the repo includes the wrappe
 ```
 
 This runs the tests and builds two runnable jars, named after the version in `pom.xml`
-(1.0.2 here; the number changes with each release):
+(1.0.3 here; the number changes with each release):
 
-- `client/target/client-1.0.2.jar`: the app (it contains the server for Host a Game)
-- `server/target/server-1.0.2.jar`: the standalone server
+- `client/target/client-1.0.3.jar`: the app (it contains the server for Host a Game)
+- `server/target/server-1.0.3.jar`: the standalone server
 
 Add `-DskipTests` if you just want the jars. A running server locks its jar, so stop it
 before `clean`.
@@ -107,10 +107,10 @@ GitHub Actions runs the tests on every push and builds a release (Windows, plus 
 ## Running from the jars
 
 ```bash
-java -jar client/target/client-1.0.2.jar          # the app: Host or Join
-java -jar client/target/client-1.0.2.jar --cli    # terminal client
-java -jar server/target/server-1.0.2.jar          # dedicated server, with its window
-java -jar server/target/server-1.0.2.jar --nogui  # dedicated server, console only
+java -jar client/target/client-1.0.3.jar          # the app: Host or Join
+java -jar client/target/client-1.0.3.jar --cli    # terminal client
+java -jar server/target/server-1.0.3.jar          # dedicated server, with its window
+java -jar server/target/server-1.0.3.jar --nogui  # dedicated server, console only
 ```
 
 To test on one machine, start the app twice: Host in one, Join in the other.
@@ -179,6 +179,8 @@ Anything that doesn't start with `/` is sent as chat.
 
 The protocol is one text line per message, with fields separated by `|`, for
 example `CHAT|alice|12:00:00|hi`. All the commands are in `shared/.../Protocol.java`.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the parts fit together, the
+threading rules and the game model.
 
 ## Known limitations
 
