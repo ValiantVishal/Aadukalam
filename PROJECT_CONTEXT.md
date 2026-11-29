@@ -14,6 +14,14 @@
 > 15 s turns, the own-token sharing rule, the `TEST_DICE` badge, and a cleanup pass (dead code removed, large
 > panels split). Line numbers were removed where they had gone stale.
 > Tests: **63, all passing** (9 shared, 51 server, 3 client).
+>
+> **Updated 2026-11-29 after `fix/server`** (server and shared only; no rule, UI or client change).
+> Fixed: the lock-ordering deadlock (per-client outbound queue), join/start ordering, voice hijacking (S1),
+> unbounded line reads (S3), unlimited/never-timed-out sockets (S4), voice token collisions (S5), NICK in a room (B9),
+> case-insensitive nickname clashes, room-code guessing, kick without the target's lock, null races, silent
+> failures (sweeper, turn timer, voice relay, disconnect), threads that were never stopped, virtual-thread pinning.
+> Cleanup: socket IO split into `ClientConnection`, dead code removed, named constants, consistent logging,
+> every socket test on free ports with no sleeps. Tests: **102, all passing** (8 shared, 91 server, 3 client).
 
 ---
 
@@ -90,19 +98,27 @@ Aadukalam/
 │
 ├── server/                      TCP chat/game server + UDP voice relay
 │   └── src/main/java/com/ludorooms/server/
-│       ├── ChatServer.java      Entry point (main). Accept loop, one virtual thread per client, inactivity sweeper
-│       ├── ClientHandler.java   Per-connection command dispatcher (NICK, CREATE, JOIN, CHAT, KICK, game cmds…)
-│       ├── Room.java            Room model: members (join order), host, host migration, broadcast, active game
-│       ├── RoomManager.java     ConcurrentHashMap registry of rooms; unique code generation
-│       ├── RateLimiter.java     Sliding-window chat limiter (5 msgs / 10 s)
-│       ├── VoiceRelay.java      UDP loop: token check, address learning, forward audio to room members
+│       ├── ChatServer.java      Entry point (main). Accept loop with connection caps, one virtual thread per client,
+│       │                        sweeper (silent clients, no-NICK sockets), game-timer scheduler, shutdown
+│       ├── ClientHandler.java   One client session: nickname/room/voice state and the command handlers
+│       ├── ClientConnection.java Socket side of a client: bounded reads, outbound queue + its writer thread
+│       ├── BoundedLineReader.java UTF-8 line reader that never holds more than 512 bytes of a line
+│       ├── ServerLimits.java    Connection, wrong-room-code and chat limits (config keys, defaults)
+│       ├── JoinAttemptLimiter.java Wrong room codes per IP (sliding window)
+│       ├── Room.java            Room model: members (join order), host, host migration, ordered join/start, broadcast
+│       ├── RoomManager.java     ConcurrentHashMap registry of rooms; codes claimed atomically
+│       ├── RateLimiter.java     Sliding-window chat limiter (5 msgs / 10 s by default, config)
+│       ├── VoiceRelay.java      UDP loop: token check, address learning from the TCP host only, unique tokens,
+│       │                        forwards audio with the sender's public speaker id
 │       └── game/
 │           ├── GameRoom.java    One Ludo match: seats, turns, dice, legal moves, 15 s turn timer, rankings, leavers
+│           ├── GameTimers.java  The one scheduler thread that runs every game's turn timer
 │           ├── RuleEngine.java  Pure Ludo rules (yard exit on 6, exact finish, captures, safe cells, own-token blocking, extra turns)
 │           ├── Player.java      Nickname + color + 4 pawns
 │           ├── Pawn.java        Pawn id "COLOR-i" + steps (0 yard, 1–51 track, 52–57 home column, 58 finished)
 │           └── Dice.java        SecureRandom d6 with a test hook and the game.dice.fixed.value debug setting
-│   └── src/test/java/...        IntegrationTest, RoomManagerTest, RateLimiterTest, VoiceRelayTest, game/*Test (rules, seats, rankings, test dice)
+│   └── src/test/java/...        Socket tests on free ports (TestServer/TestClient helpers), race/stress tests,
+│                                unit tests, game/*Test (rules, seats, rankings, test dice, timer failure)
 │
 └── client/                      Desktop client (Swing GUI by default, CLI with --cli)
     └── src/main/java/com/ludorooms/client/
@@ -164,7 +180,7 @@ Aadukalam/
 ```
 
 - **Control, chat and game traffic** uses TCP. The protocol is text-based: one line per message, fields separated by `|`, and lines limited to 512 bytes.
-- **Voice** uses UDP. The client gets a numeric `voiceToken` over TCP (`VOICE_READY`), then sends an 8-byte "hello" packet so the relay learns its UDP address. After that it sends audio frames. The relay forwards each frame to every other voice-registered member of the same room.
+- **Voice** uses UDP. The client gets a secret numeric `voiceToken` over TCP (`VOICE_READY`, only to that client), then sends an 8-byte "hello" packet so the relay learns its UDP address (accepted only from the IP of the client's TCP connection). After that it sends audio frames. The relay forwards each frame to every other voice-registered member of the same room, with the token replaced by the sender's public speaker id.
 - **There is no database.** The server keeps everything in memory: `ChatServer.nicknameMap`, `RoomManager.activeRooms`, `Room.members`, `Room.activeGame` and `VoiceRelay.registeredClients`.
 - The **server is authoritative** for all game logic. Clients only send `ROLL_DICE` and `MOVE_PAWN|<pawnId>` and then render whatever the server broadcasts.
 
@@ -172,12 +188,12 @@ Aadukalam/
 
 | Model | Key fields | Relationships |
 |---|---|---|
-| `ClientHandler` | `nickname`, `currentRoom`, `voiceToken`, `lastActiveTime`, socket I/O | Registered in `ChatServer.nicknameMap` (nickname → handler). Belongs to at most 1 `Room`. |
+| `ClientHandler` | `nickname`, `currentRoom`, `voiceToken` (secret), `speakerId` (public), `lastActiveTime`, a `ClientConnection` | Registered in `ChatServer.nicknameMap` (lowercase nickname → handler) and `ChatServer.connections`. Belongs to at most 1 `Room`. |
 | `Room` | `roomCode` (6 chars), `maxMembers` (2–8), `host`, `members` (CopyOnWriteArrayList in join order), `activeGame` | Has 1..8 `ClientHandler`s. Has 0..1 `GameRoom`. Stored in `RoomManager.activeRooms` (code → room). |
 | `GameRoom` | `players` (seat order), `finishOrder`, `currentTurnIndex`, `consecutiveSixes`, `lastRoll`, legal moves, turn timer | Belongs to 1 `Room`. Has 2–4 `Player`s: the first 4 members, seated by `PlayerColor.seatsFor`. |
 | `Player` | `nickname`, `color` | Has exactly 4 `Pawn`s. |
 | `Pawn` | `id` (`RED-0`…`BLUE-3`), `color`, `index`, `steps` | `steps`: 0 = yard, 1–51 = shared track, 52–57 = home column, 58 = finished. |
-| `VoiceRelay.VoiceClientInfo` | `voiceToken`, `clientHandler`, learned `udpAddress` | Map key is `voiceToken`. Points to a `ClientHandler`. |
+| `VoiceRelay.VoiceClientInfo` | `speakerId`, `clientHandler`, learned `udpAddress` | Map key is the secret `voiceToken`. Points to a `ClientHandler`. |
 
 Board math lives in `BoardGeometry`. A pawn's absolute track cell is `(color.startOffset + steps − 1) % 52`. The safe cells are `{0, 8, 13, 21, 26, 34, 39, 47}` (the four start squares and the four stars).
 
@@ -189,14 +205,14 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 
 | Command | Args | Purpose | Preconditions (server-checked) |
 |---|---|---|---|
-| `NICK` | `<nickname>` | Register a guest nickname (`^[a-zA-Z0-9_-]{2,16}$`, unique) | none |
+| `NICK` | `<nickname>` | Register a guest nickname (`^[a-zA-Z0-9_-]{2,16}$`, unique ignoring case) | not in a room |
 | `CREATE` | `[maxMembers]` | Create a room (clamped to 2–8, default 8) and auto-join it | nickname set, not in a room |
-| `JOIN` | `<roomCode>` | Join a room by code (case-insensitive) | nickname set, not in a room, room exists and is not full |
+| `JOIN` | `<roomCode>` | Join a room by code (case-insensitive) | nickname set, not in a room, room exists and is not full; after 5 wrong codes in 30 s from one IP every JOIN is refused until the window passes |
 | `LEAVE` | — | Leave the current room (host migrates, empty room deleted) | in a room |
 | `CHAT` | `<text>` | Room chat. Sanitized and truncated to 200 chars, server adds a timestamp | in a room, rate limit 5 per 10 s |
 | `KICK` | `<nickname>` | Remove a member | sender is host, target is in the room and is not self |
 | `LIST` | — | Get the member list | in a room |
-| `VOICE_REGISTER` | — | Get a voice token and the UDP port | in a room |
+| `VOICE_REGISTER` | — | Get a voice token and the UDP port | in a room, voice relay running |
 | `START_GAME` | — | Start a Ludo match | host, ≥ 2 members, **no game in progress** (a finished game is stopped and replaced) |
 | `ROLL_DICE` | — | Roll for the current turn | game active, your turn, not rolled yet |
 | `MOVE_PAWN` | `<pawnId>` | Move one of the legal pawns | your turn, already rolled, pawn is in the legal list |
@@ -217,8 +233,8 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 | `SYSTEM` | `text` | Informational message |
 | `CHAT` | `nick|HH:mm:ss|text` | Chat message |
 | `MEMBERS` | `m1,m2,…` | Reply to `LIST` |
-| `VOICE_READY` | `token|udpPort` | Voice credentials |
-| `VOICE_USERS` | `token:nick,…` | Voice token-to-nickname map for the room (**this exposes every member's token**; see §7) |
+| `VOICE_READY` | `token|udpPort` | Voice credentials. The token is secret: only this client gets it. |
+| `VOICE_USERS` | `speakerId:nick,…` | Public speaker-id-to-nickname map for the room (no tokens) |
 | `GAME_STARTED` | `nick:COLOR,…` | Match started with color assignments |
 | `TURN_CHANGED` | `nick|millisLeft` | New turn plus the time left. The client turns it into a deadline on its own clock (clock skew safe). |
 | `DICE_RESULT` | `nick|value` | Dice roll |
@@ -232,7 +248,7 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 | `PONG` | — | Heartbeat reply |
 
 **UDP voice packet** (`VoiceRelay`, `VoiceClient`):
-`[int32 voiceToken][int32 seq][payload]`. The payload is 320 bytes of 16-bit PCM, or 160 bytes of µ-law. `seq == 0` with total length 8 means a "hello" (address registration) packet.
+Client → relay: `[int32 voiceToken][int32 seq][payload]`. Relay → listeners: `[int32 speakerId][int32 seq][payload]` (the relay swaps the secret token for the public speaker id). The payload is 320 bytes of 16-bit PCM, or 160 bytes of µ-law; bigger packets are dropped. `seq == 0` with total length 8 means a "hello" (address registration) packet.
 
 ### 3.5 Main user flows
 
@@ -298,13 +314,18 @@ Keys the code **actually reads**:
 | `server.host` | `127.0.0.1` | Client default host field |
 | `server.tcp.port` | `5000` | Server bind port, client default |
 | `server.udp.port` | `5001` | Voice relay bind port |
+| `server.max.connections` | `64` | Total open connections; more are refused with `ERR` |
+| `server.max.connections.per.ip` | `8` | Per-IP cap; **loopback (127.0.0.1 / ::1) is exempt** for local testing |
+| `server.nick.timeout.seconds` | `10` | A socket that hasn't sent `NICK` by then is closed |
+| `server.join.max.failures` / `server.join.failure.window.seconds` | `5` / `30` | Wrong room codes per IP before `JOIN` is refused for the rest of the window |
+| `server.chat.max.messages` / `server.chat.window.seconds` | `5` / `10` | Chat rate limit per client |
 | `audio.sample.rate` / `audio.sample.size.bits` / `audio.channels` / `audio.signed` / `audio.big.endian` | 8000 / 16 / 1 / true / false | Audio format |
 | `audio.frame.bytes` | `320` | 20 ms frame size |
 | `audio.mulaw.enabled` | `false` | Sender-side µ-law compression |
 | `game.turn.timeout.seconds` | `15` | Turn timer (`GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS`) |
 | `game.dice.fixed.value` | `0` (off) | **Debug:** forces every dice roll. A `-D` system property overrides the file. When set, the server prints a WARNING at startup and every client shows a "TEST DICE" badge. |
 
-Room capacity, code length, chat length, the chat rate limit and the line length are constants in `Protocol` and `RateLimiter`, not config keys.
+Room capacity, code length, chat length and the line length are constants in `Protocol`, not config keys.
 
 ### Build and test
 ```bash
@@ -328,7 +349,7 @@ java -jar client/target/client-1.0.0-SNAPSHOT.jar --cli    # terminal client (ch
 ```
 For a quick local test, start one server and two clients, both pointed at `127.0.0.1:5000`.
 
-The tests use fixed ports **5556 (TCP)**, **5557 (UDP)** and **5001 (UDP, IntegrationTest's relay)**. If a real server is already running locally, `IntegrationTest`'s voice relay cannot bind 5001. That only logs an error and does not fail the test.
+The tests bind **free ports** (port 0, `TestServer`), so they run next to a real server on 5000/5001 and next to each other.
 
 ---
 
@@ -362,6 +383,14 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
   - 15 s turn timeout with auto-roll and auto-move.
   - **Rankings:** a player with all 4 pawns home gets the next place (`PLAYER_FINISHED`), gets no extra turn, and is skipped from then on. When one player is still playing, they get the last place and `GAME_OVER` is sent (with 2 players, at the first finish). If leavers bring the active count to one, the same happens.
 - `Dice` test hook (`setFixedRoll`) and the `game.dice.fixed.value` debug setting, with a startup WARNING and `TEST_DICE` to clients when it is on.
+- **Hardening (`fix/server`):**
+  - Per-client outbound queue with its own writer thread: `sendMessage` never blocks and takes no lock (no deadlock; a stalled client can't freeze a room; a client 1024 messages behind is dropped).
+  - Lock order is always handler → room → game; `ReentrantLock` everywhere (no virtual-thread pinning on Java 21). Kick changes the target under the target's own lock.
+  - Join and START_GAME are ordered under the room lock: a joiner always gets `ROOM_JOINED` first, then either `GAME_STARTED` or `GAME_STATE`, never both.
+  - Bounded line reader (512 bytes); connection caps (total and per IP, loopback exempt); sockets without `NICK` closed after 10 s; wrong room codes limited per IP.
+  - Voice: secret tokens stay with their owner, public speaker ids everywhere else; UDP addresses learned only from the TCP host; unique tokens; the relay survives bad packets and send errors and says when it is down.
+  - Failures don't go silent: sweeper, turn timer and disconnect catch and log; a failing turn timeout passes the turn.
+  - One shared game-timer thread; `stop()` ends games and closes every connection; the shutdown hook is added in `main` only.
 
 ### Client: networking and voice
 - `ServerConnection`: a reader thread, a 10 s ping, and parsing of every server command into `UiEventBus` events. The terminal client also gets a console line per event (`setConsoleOutput`).
@@ -392,23 +421,32 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: CLI
 - Full chat, room and voice command set (see 3.5 G), with help text.
 
-### Tests (all passing, 63 total)
+### Tests (all passing, 102 total)
 | Module | Test class | Covers |
 |---|---|---|
 | shared | `MuLawCodecTest` (2) | Round-trip accuracy, buffer sizes |
-| shared | `ProtocolTest` (3) | Sanitization, truncation, line length |
+| shared | `ProtocolTest` (2) | Sanitization, truncation |
 | shared | `RoomCodeUtilTest` (3) | Code format and uniqueness, nickname rules |
-| server | `RoomManagerTest` (4) | Create, capacity, host transfer, empty-room removal |
+| shared | `PlayerColorTest` (1) | `seatsFor` |
+| server | `IntegrationTest` (9) | Real TCP: create, chat + kick, START_GAME rejected while running (racy start, sockets closed together), GAME_STATE on mid-game join, over-long line, NICK in a room, wrong-code limit, host migration + empty room deleted, VOICE_READY port / no token leak |
+| server | `DisconnectStressTest` (1) | 4 players of a running game disconnect at once, 50 times; then a new client can create a room |
+| server | `JoinOrderTest` (1) | JOIN racing START_GAME, 40 rounds: ROOM_JOINED first, one way into the game |
+| server | `KickTest` (2), `KickRaceTest` (1) | Kick vs the target's own LEAVE; commands racing a kick never cause an internal error |
+| server | `ConnectionLimitsTest` (3) | Refusal rules (loopback exempt), total cap over TCP, NICK timeout |
+| server | `ShutdownTest` (2) | Games share one timer thread; `stop()` closes no-NICK sockets and ends games |
+| server | `VoiceRelayTest` (9) | Speaker ids on forwarded audio, hello from another host ignored, packet errors, oversized packets, bind failure, re-register keeps the address, VOICE_USERS without tokens, unique tokens, same-host check |
+| server | `BoundedLineReaderTest` (4) | LF/CRLF, 512-byte limit in bytes, a 50 MB line skipped without keeping it |
+| server | `ClientHandlerOutboxTest` (1), `ClientHandlerFailureTest` (2), `SweeperTest` (1) | Non-blocking send, cleanup when leaving throws, sweeper survives a failing client |
+| server | `NicknameTest` (1), `LocaleTest` (1), `JoinAttemptLimiterTest` (2), `NoMonitorLocksTest` (1) | Case-insensitive nicknames, Turkish locale, wrong-code window, no `synchronized` methods |
+| server | `RoomManagerTest` (6) | Create, capacity, host transfer, empty-room removal, creator inside before the room is findable, 2000 concurrent creates |
 | server | `RateLimiterTest` (1) | 6th message blocked |
-| server | `IntegrationTest` (4) | Real TCP: NICK → CREATE (+ capacity in ROOM_JOINED); chat and kick; START_GAME rejected while running; GAME_STATE on mid-game join |
-| server | `VoiceRelayTest` (1) | Real UDP: hello, then forward to a peer |
 | server | `RuleEngineTest` (6) | Yard exit, exact finish, safe cell, capture, no moves, win |
 | server | `GameRoomTest` (8) | Start, auto-pass on no move, three-sixes forfeit, TURN_CHANGED millis, GAME_STATE snapshot, three-6s on timeout announced, 15 s default, stale timeout ignored |
+| server | `TurnTimerFailureTest` (2) | A failing timeout passes the turn; a stale failing timeout does nothing |
 | server | `GameSeatingTest` (4) | Seats for 2/3/4 players, clockwise turns, 5th member watches |
 | server | `GameRankingTest` (6) | Places, finished players skipped, last player ranked, leavers, places in GAME_STATE |
 | server | `RuleAuditTest` (13) | One test per rule below that had no test |
 | server | `TestDiceTest` (4) | Shipped config has random dice; TEST_DICE sent only when the dice are fixed |
-| shared | `PlayerColorTest` (1) | `seatsFor` |
 | client | `CommandParserTest` (3) | Chat, room and voice command parsing |
 
 ### Rule audit
@@ -454,10 +492,9 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 
 ### Missing tests
 - No tests for:
-  - `ClientHandler` command flows beyond create/chat/kick: leave, host migration over the wire, `START_GAME` permissions, join-full or invalid code.
+  - `START_GAME` by a non-host and joining a full room over the wire (leave, host migration, wrong codes and kick races are covered now).
   - `ServerConnection` message parsing.
   - `VoiceClient`, `AudioPlayback` mixing and jitter, or any Swing UI.
-- `IntegrationTest` uses `Thread.sleep(200)` and fixed ports, so it can be flaky on slow or busy machines.
 
 ---
 
@@ -466,11 +503,11 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Security
 | # | Issue | Where | Impact |
 |---|---|---|---|
-| S1 | **Voice tokens are broadcast to every room member, and a "hello" packet re-learns the sender address with no other proof.** Any member can send `[victimToken][0]` from their own socket. The relay then forwards the victim's incoming audio to the attacker, and the attacker can speak as the victim. | `Room.getVoiceUsersMapString` (`Room.java`), `VoiceRelay.java` | Voice hijacking and impersonation inside a room |
-| S2 | **No encryption or authentication.** TCP and UDP are plaintext, there are no passwords, and anyone who can reach port 5000 can connect. The room code is the only access control (32^6 ≈ 1 billion codes, with no limit on join attempts). | whole design | Fine on a LAN or Tailscale. Unsafe if exposed directly to the internet. |
-| S3 | **Unbounded line read.** `BufferedReader.readLine()` reads the whole line into memory *before* the 512-byte check runs. | `ClientHandler.java` | Memory denial of service from a single client |
-| S4 | **Unregistered sockets are never timed out.** The inactivity sweeper only checks clients in `nicknameMap`, so a client that never sends `NICK` holds a socket forever. There is also no connection limit. | `ChatServer.java` | Resource exhaustion |
-| S5 | Voice tokens are random but not checked for collisions (`10000000 + nextInt(89999999)`). Collisions are unlikely but possible. | `ClientHandler.java` | Mixed-up voice routing (rare) |
+| S1 | **Fixed on `fix/server`** (public speaker ids; tokens only to their owner; hello accepted only from the TCP host). *Original:* **Voice tokens are broadcast to every room member, and a "hello" packet re-learns the sender address with no other proof.** Any member can send `[victimToken][0]` from their own socket. The relay then forwards the victim's incoming audio to the attacker, and the attacker can speak as the victim. | `Room.getVoiceUsersMapString` (`Room.java`), `VoiceRelay.java` | Voice hijacking and impersonation inside a room |
+| S2 | **No encryption or authentication.** TCP and UDP are plaintext, there are no passwords, and anyone who can reach port 5000 can connect. The room code is the only access control (32^6 ≈ 1 billion codes; wrong codes are now limited per IP). | whole design | Fine on a LAN or Tailscale. Unsafe if exposed directly to the internet. |
+| S3 | **Fixed** (`BoundedLineReader`). *Original:* **Unbounded line read.** `BufferedReader.readLine()` reads the whole line into memory *before* the 512-byte check runs. | `ClientHandler.java` | Memory denial of service from a single client |
+| S4 | **Fixed** (10 s NICK timeout, `server.max.connections`, per-IP cap with loopback exempt). *Original:* **Unregistered sockets are never timed out.** The inactivity sweeper only checks clients in `nicknameMap`, so a client that never sends `NICK` holds a socket forever. There is also no connection limit. | `ChatServer.java` | Resource exhaustion |
+| S5 | **Fixed** (the relay hands out tokens with `putIfAbsent`). *Original:* Voice tokens are random but not checked for collisions (`10000000 + nextInt(89999999)`). Collisions are unlikely but possible. | `ClientHandler.java` | Mixed-up voice routing (rare) |
 | S6 | `game.dice.fixed.value` lets whoever runs the server fix every roll. This is only a risk if someone else hosts. | `Dice.java` | Cheating by the server host |
 
 There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
@@ -486,19 +523,19 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 | B6 | **CLI chat drops text after a `|`.** The CLI sends raw text, and the server only reads `parts[1]`. The GUI is not affected because it sanitizes first. | `CommandParser.java`, `ClientHandler.java` |
 | B7 | **Fixed.** *Original:* log spam while deafened (a line per dropped packet). | `AudioPlayback.java` |
 | B8 | **Fixed** (X = Back to Room). *Original:* Closing `GameOverDialog` with the window "X" skips the callback. The user stays on a dead game screen without having sent `LEAVE`. | `GameOverDialog.java` |
-| B9 | Changing nickname (`NICK`) while in a room or game is allowed. The game identifies players by nickname string, so turn checks would break. The GUI never does this, but the protocol permits it. | `ClientHandler.java` |
+| B9 | **Fixed** (`NICK` refused while in a room). *Original:* Changing nickname (`NICK`) while in a room or game is allowed. The game identifies players by nickname string, so turn checks would break. The GUI never does this, but the protocol permits it. | `ClientHandler.java` |
+| B11 | **Fixed:** nicknames were unique only case-sensitively, while games and kicks compare ignoring case (`Alice` could act for `alice`). | `ClientHandler` |
+| B12 | **Fixed:** a joiner racing START_GAME could get `GAME_STARTED` and then `GAME_STATE`, or game messages before `ROOM_JOINED`. | `Room.join`, `Room.startGame` |
+| B13 | **Fixed:** silent failures. One exception stopped the sweeper for good, froze a match (turn timer), ended voice for every room (relay) or leaked a nickname and socket (disconnect). Also null races on `currentRoom` during a kick. | `ChatServer`, `GameRoom`, `VoiceRelay`, `ClientHandler` |
 | B10 | **Fixed** (`TURN_CHANGED` carries millis left). *Original:* The turn countdown uses the **server's** epoch time compared with the **client's** clock, so clock skew between machines shows the wrong remaining time. | `GameRoom.java` (and the old `TurnIndicatorPanel`, since removed) |
 
-### Concurrency risks
-- **Deadlock (lock-ordering) — confirmed in testing on `feature/frontend`, not fixed there.**
-  - Seen twice in thread dumps: (1) two players of a running game disconnecting at the same moment; (2) the host's `START_GAME` broadcasting while another client's `JOIN` is still broadcasting `MEMBER_JOINED`/`SYSTEM` (host clicks Start just as someone joins). Either way the server hangs.
-  - The integration tests currently avoid it on purpose: they wait for the joiner's `ROOM_JOINED` before `START_GAME`, and make players leave one at a time before closing sockets.
-  - `ClientHandler` methods are `synchronized` on the handler, and `sendMessage` is also `synchronized` on the *receiving* handler.
-  - `handleLeave`/`disconnect` hold handler A's lock, then `Room` (synchronized), then `GameRoom` (synchronized), and then broadcast, which needs handler B's lock.
-  - If B is doing the same thing toward A at the same moment (two players leaving at once, or a kick racing a leave), the two threads can deadlock.
-  - Files: `ClientHandler.java`, `Room.java`.
-- **Thread pinning on Java 21.** On Java 21, `synchronized` blocks pin virtual threads to carrier threads. JDK 24+ fixed this. It hurts scalability, not correctness.
-- `handleKick` changes the *target's* `voiceToken` and `currentRoom` fields from the host's thread without holding the target's lock.
+### Concurrency (fixed on `fix/server`)
+- **Deadlock (lock-ordering): fixed.** It was seen in thread dumps (two players disconnecting at once; START_GAME racing a JOIN) and reproduced by `DisconnectStressTest`, which hung the old code. Cause: `sendMessage` was `synchronized` on the *receiving* handler and was called while holding another handler's lock, the room's and the game's.
+  - Now each client has an outbound queue drained by its own writer thread (`ClientConnection`); `sendMessage` never blocks and takes no lock.
+  - Lock order is always handler → room → game. The game never takes the room lock; a kick takes only the target's lock (`onKicked`).
+  - The integration tests are back to the racy timing (sockets closed together, START_GAME without waiting for the joiner).
+- **Thread pinning on Java 21: fixed.** `ReentrantLock` instead of `synchronized` (guarded by `NoMonitorLocksTest`). JDK 24+ doesn't pin either way.
+- **Kick without the target's lock: fixed** (`ClientHandler.onKicked`).
 
 ### Performance and quality concerns
 - In `VoiceRelay`, each forwarded packet does an O(members × registeredClients) search. This is fine at the current scale.
@@ -510,13 +547,13 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 ## 8. NEXT STEPS (prioritized)
 
 ### Next task (after the frontend work)
-0. **Fix the lock-ordering deadlock on a separate `fix/deadlock` branch** (see §7 Concurrency). Stop calling `sendMessage` on other clients while holding locks (per-client outbound queue with its own writer, or collect messages and broadcast after releasing locks). **When it's fixed, put the integration tests back to the racy timing:** the "START_GAME is rejected while a game is running" test should close both sockets at the same time again, and both game tests should send `START_GAME` without waiting for the joiner's `ROOM_JOINED`. *Reason: the server can hang in normal play.*
+0. ~~Fix the lock-ordering deadlock~~ — **done on `fix/server`** (see §7 Concurrency). *Original:* **Fix the lock-ordering deadlock on a separate `fix/deadlock` branch** (see §7 Concurrency). Stop calling `sendMessage` on other clients while holding locks (per-client outbound queue with its own writer, or collect messages and broadcast after releasing locks). **When it's fixed, put the integration tests back to the racy timing:** the "START_GAME is rejected while a game is running" test should close both sockets at the same time again, and both game tests should send `START_GAME` without waiting for the joiner's `ROOM_JOINED`. *Reason: the server can hang in normal play.*
 
 ### High
-1. **Fix voice hijacking (S1).** Stop sending secret tokens in `VOICE_USERS`: send a separate public speaker id, or send nicknames only and add the sender's nickname or id when forwarding. Only accept an address change on hello when it comes from the same IP as the client's TCP connection, or require a per-client secret. *Reason: this is a real security hole between room members.*
+1. ~~Fix voice hijacking (S1)~~ — done. *Original:* **Fix voice hijacking (S1).** Stop sending secret tokens in `VOICE_USERS`: send a separate public speaker id, or send nicknames only and add the sender's nickname or id when forwarding. Only accept an address change on hello when it comes from the same IP as the client's TCP connection, or require a per-client secret. *Reason: this is a real security hole between room members.*
 2. **Guard `START_GAME` and clean up game timers (B1, B2).** Reject starting while a game is active. Call `game.stop()` on game over and before replacing a game. Consider one shared scheduler for all games. *Reason: stale timers can corrupt the next match, and each game leaks a thread.*
 3. ~~Remove the lock-ordering deadlock risk~~ — moved up to **Next task** (step 0).
-4. **Harden input handling (S3, S4).** Read lines with a bounded reader that fails beyond 512 bytes. Time out sockets that have not sent `NICK` within N seconds. Cap the total number of connections. *Reason: one client can currently crash or exhaust the server.*
+4. ~~Harden input handling (S3, S4)~~ — done. *Original:* **Harden input handling (S3, S4).** Read lines with a bounded reader that fails beyond 512 bytes. Time out sockets that have not sent `NICK` within N seconds. Cap the total number of connections. *Reason: one client can currently crash or exhaust the server.*
 5. **Send `VALID_MOVES` only to the current player** (B3). The client already ignores it unless it's your turn; the server change is optional now (spectators use it as a hint).
 
 ### Medium
@@ -531,8 +568,8 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 15. **Add CLI game commands** (`/start`, `/roll`, `/move <id>`) or clearly document that the CLI is chat-only. Sanitize CLI chat on the client side (B6). *Reason: CLI users see game events but cannot play.*
 16. ~~Send the remaining turn time in milliseconds (B10)~~ — done. *Reason: clock skew currently breaks the countdown.*
 17. **Open the mic only while transmitting.** Use nanoTime-based pacing for playback. *Reason: privacy, because the OS mic indicator stays on, and smoother audio.*
-18. **Use a `ReentrantLock` instead of `synchronized`** if staying on Java 21 (virtual-thread pinning). *Reason: scalability.*
-19. If internet play without a VPN is ever a goal, add **TLS for TCP**, an optional room password, and rate-limiting on `JOIN`. *Reason: S2.*
+18. ~~Use a `ReentrantLock` instead of `synchronized`~~ — done.
+19. If internet play without a VPN is ever a goal, add **TLS for TCP** and an optional room password (rate-limiting on `JOIN` is done). *Reason: S2.*
 
 ---
 
@@ -546,7 +583,7 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
   - Lines are parsed with `split(Protocol.SEPARATOR_REGEX, -1)` and defensive `parts.length` checks.
   - To add a command, update **all four places**:
     1. `Protocol` constant.
-    2. `ClientHandler.processCommandLine` switch (server) and/or the `GameRoom` broadcast.
+    2. `ClientHandler.processCommandLine` switch (server; wrap it in `locked(...)` if it changes the client's nickname/room/voice state) and/or the `GameRoom` broadcast.
     3. `ServerConnection.processIncomingMessage` (client).
     4. A new default method in `UiEventListener` plus the panels that need it.
 - **Naming and style:**
@@ -556,7 +593,7 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
   - Loggers are declared as `private static final Logger logger = LoggerFactory.getLogger(X.class)`.
   - Utility classes are `final` with a private constructor.
 - **Threading:**
-  - Server: one virtual thread per client, and handlers use `synchronized`.
+  - Server: one virtual thread per client (plus a writer thread per client in `ClientConnection`). Locks are `ReentrantLock`, never `synchronized`, always taken in the order handler → room → game. **`sendMessage` only queues**: it's safe under any lock, so never add blocking I/O there. A thread changes another client's state only through that client's own lock (see `onKicked`).
   - Client: network and audio run on daemon platform threads. **All Swing updates must go through `UiEventBus.post(...)`**, which hops onto the EDT. Never touch Swing components from the reader or audio threads.
 - **UI:**
   - Each screen is a `JPanel` registered in `MainFrame` with a `CARD_*` constant and shown with `showCard` (or `returnToRoom()` to go back to the waiting room without resetting it).
@@ -574,6 +611,7 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 - **Tests:**
   - JUnit 5, with `@DisplayName` on most tests.
   - Server tests subclass `ClientHandler` anonymously (`new ClientHandler(new Socket(), null, null, null) { … }`) to capture `sendMessage` output without real sockets.
+  - Socket tests use `TestServer` (TCP and UDP port 0) and `TestClient` (`readUntil`, `nick`, `create`, `join`, 5 s read timeout). Wait for a specific message or use `TestClient.await` (2 ms polling with a deadline); no `Thread.sleep`.
   - Use `Dice.setFixedRoll` for deterministic game tests.
 
 ### Important decisions and things to be careful about
