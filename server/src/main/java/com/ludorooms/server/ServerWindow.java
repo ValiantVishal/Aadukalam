@@ -1,5 +1,6 @@
 package com.ludorooms.server;
 
+import com.ludorooms.shared.AppIcon;
 import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.LanAddresses;
 
@@ -93,6 +94,7 @@ public final class ServerWindow {
         content.add(bottom, BorderLayout.SOUTH);
 
         frame.setContentPane(content);
+        frame.setIconImages(AppIcon.images());
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         frame.addWindowListener(new WindowAdapter() {
             @Override

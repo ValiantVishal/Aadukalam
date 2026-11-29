@@ -6,6 +6,7 @@ import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.server.ChatServer;
 import com.ludorooms.server.LanHost;
+import com.ludorooms.shared.AppIcon;
 import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
@@ -98,6 +99,7 @@ public class MainFrame extends JFrame implements UiEventListener {
         }
         UiTheme.installDefaults();
         getContentPane().setBackground(UiTheme.BG_MAIN);
+        setIconImages(AppIcon.images());
 
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
