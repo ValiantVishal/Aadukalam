@@ -10,8 +10,13 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Plays incoming voice. Each speaker gets a small jitter buffer and every 20ms we
- * take one frame from each speaker and sum them (clamped to 16-bit).
+ * Plays incoming voice. Each speaker gets a small jitter buffer; every frame we take one frame
+ * from each speaker and sum them (clamped to 16-bit).
+ * <p>
+ * The speaker sets the pace: a frame (silence when nobody talks) is written every round, and
+ * write() blocks until the line has room for it, so we play exactly as fast as the sound card
+ * does. No sleep: Thread.sleep(20) overshoots on Windows, the loop fell behind the 50 frames a
+ * second coming in, and the queue filled up (delay) until frames were dropped (breaks).
  */
 public class AudioPlayback implements Runnable {
 
@@ -136,15 +141,11 @@ public class AudioPlayback implements Runnable {
 
         while (running.get()) {
             try {
-                long frameStartTime = System.currentTimeMillis();
-
+                Arrays.fill(sampleSum, 0);
                 if (deafened.get()) {
-                    speakerStreams.clear();
-                    Thread.sleep(20);
-                    continue;
+                    speakerStreams.clear(); // keep writing silence: the line keeps the pace
                 }
 
-                Arrays.fill(sampleSum, 0);
                 boolean hasAudio = false;
 
                 for (SpeakerStream stream : speakerStreams.values()) {
@@ -178,30 +179,22 @@ public class AudioPlayback implements Runnable {
                 stats.queued(queued);
                 stats.playbackFill(sourceLine.getBufferSize() - sourceLine.available());
 
-                if (hasAudio) {
-                    // clamp to 16-bit
-                    for (int i = 0; i < SAMPLES_PER_FRAME; i++) {
-                        int mixed = Math.max(-32768, Math.min(32767, sampleSum[i]));
-                        int pcmIndex = i * 2;
-                        mixedBuffer[pcmIndex] = (byte) (mixed & 0xFF);
-                        mixedBuffer[pcmIndex + 1] = (byte) ((mixed >> 8) & 0xFF);
-                    }
-                    sourceLine.write(mixedBuffer, 0, AudioCapture.FRAME_SIZE_BYTES);
-                } else {
+                // clamp to 16-bit (all zeros = silence when nobody talks)
+                for (int i = 0; i < SAMPLES_PER_FRAME; i++) {
+                    int mixed = Math.max(-32768, Math.min(32767, sampleSum[i]));
+                    int pcmIndex = i * 2;
+                    mixedBuffer[pcmIndex] = (byte) (mixed & 0xFF);
+                    mixedBuffer[pcmIndex + 1] = (byte) ((mixed >> 8) & 0xFF);
+                }
+                // blocks until the speaker has room: this is the 20 ms clock
+                sourceLine.write(mixedBuffer, 0, AudioCapture.FRAME_SIZE_BYTES);
+
+                if (!hasAudio) {
                     // forget speakers that have been quiet for 2s
                     long now = System.currentTimeMillis();
-                    speakerStreams.entrySet().removeIf(e -> e.getValue().frameQueue.isEmpty() 
+                    speakerStreams.entrySet().removeIf(e -> e.getValue().frameQueue.isEmpty()
                             && (now - e.getValue().lastFrameTime > 2000));
                 }
-
-                // one frame every 20ms
-                long elapsed = System.currentTimeMillis() - frameStartTime;
-                long sleepTime = 20 - elapsed;
-                if (sleepTime > 0) {
-                    Thread.sleep(sleepTime);
-                }
-            } catch (InterruptedException e) {
-                break;
             } catch (Exception e) {
                 if (running.get()) {
                     logger.debug("Error during audio playback: {}", e.getMessage());
