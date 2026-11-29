@@ -1,6 +1,7 @@
 package com.ludorooms.server;
 
 import com.ludorooms.server.game.Dice;
+import com.ludorooms.server.game.GameTimers;
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
 import org.slf4j.Logger;
@@ -31,6 +32,8 @@ public class ChatServer {
     private final Map<String, ClientHandler> nicknameMap;
     private final VoiceRelay voiceRelay;
     private final ScheduledExecutorService cleanupExecutor;
+    // one turn-timer thread for every game on this server
+    private final ScheduledExecutorService gameTimers = GameTimers.create("game-timers");
     private final ServerLimits limits;
     private final JoinAttemptLimiter joinLimiter;
     // every open connection, with or without a nickname
@@ -56,7 +59,7 @@ public class ChatServer {
         this.udpPort = udpPort;
         this.limits = limits;
         this.joinLimiter = new JoinAttemptLimiter(limits.maxJoinFailures(), limits.joinFailureWindowSeconds());
-        this.roomManager = new RoomManager();
+        this.roomManager = new RoomManager(gameTimers);
         this.nicknameMap = new ConcurrentHashMap<>();
         this.voiceRelay = new VoiceRelay(udpPort);
         this.cleanupExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -105,8 +108,6 @@ public class ChatServer {
 
             cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients,
                     SWEEP_INTERVAL_SECONDS, SWEEP_INTERVAL_SECONDS, TimeUnit.SECONDS);
-
-            Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "server-shutdown-hook"));
 
             while (running) {
                 try {
@@ -306,6 +307,8 @@ public class ChatServer {
         logger.info("Stopping Ludo Rooms Server...");
 
         cleanupExecutor.shutdownNow();
+        roomManager.stopAllGames();
+        gameTimers.shutdownNow();
         voiceRelay.stop();
 
         try {
@@ -316,8 +319,13 @@ public class ChatServer {
             logger.debug("Error closing server socket: {}", e.getMessage());
         }
 
-        for (ClientHandler handler : nicknameMap.values()) {
-            handler.disconnect();
+        // every connection, also those that never sent NICK
+        for (ClientHandler handler : connections) {
+            try {
+                handler.disconnect();
+            } catch (RuntimeException e) {
+                logger.error("Error closing a connection during shutdown", e);
+            }
         }
         nicknameMap.clear();
         logger.info("Server stopped.");
@@ -327,6 +335,8 @@ public class ChatServer {
         int tcpPort = ConfigLoader.getInt("server.tcp.port", 5000);
         int udpPort = ConfigLoader.getInt("server.udp.port", 5001);
         ChatServer server = new ChatServer(tcpPort, udpPort);
+        // here, not in start(): a server started many times (tests) would pile up hooks
+        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "server-shutdown-hook"));
         server.start();
     }
 }

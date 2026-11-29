@@ -29,11 +29,8 @@ public class GameRoom {
     private final RuleEngine ruleEngine = new RuleEngine();
     private final Dice dice = new Dice();
 
-    private final ScheduledExecutorService timerExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "game-timer-thread");
-        t.setDaemon(true);
-        return t;
-    });
+    // shared with every other game on this server (GameTimers); never shut down from here
+    private final ScheduledExecutorService timerExecutor;
 
     private int currentTurnIndex = 0;
     private int consecutiveSixes = 0;
@@ -49,7 +46,12 @@ public class GameRoom {
     private final int turnTimeoutSeconds;
 
     public GameRoom(Room room) {
+        this(room, room.getGameTimers());
+    }
+
+    public GameRoom(Room room, ScheduledExecutorService timerExecutor) {
         this.room = room;
+        this.timerExecutor = timerExecutor;
         this.turnTimeoutSeconds = ConfigLoader.getInt("game.turn.timeout.seconds", DEFAULT_TURN_TIMEOUT_SECONDS);
     }
 
@@ -448,11 +450,11 @@ public class GameRoom {
         }
     }
 
-    public void stop() {
+    // ends the match and cancels its timer; the shared scheduler keeps running for other games
+    public synchronized void stop() {
         gameOver = true;
         if (turnTimer != null) {
             turnTimer.cancel(false);
         }
-        timerExecutor.shutdownNow();
     }
 }

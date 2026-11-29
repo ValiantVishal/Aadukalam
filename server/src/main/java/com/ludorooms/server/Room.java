@@ -1,11 +1,13 @@
 package com.ludorooms.server;
 
 import com.ludorooms.server.game.GameRoom;
+import com.ludorooms.server.game.GameTimers;
 import com.ludorooms.shared.Protocol;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Collectors;
 
 /**
@@ -19,11 +21,22 @@ public class Room {
     // join order matters: members.get(0) becomes host when the host leaves
     private final List<ClientHandler> members = new CopyOnWriteArrayList<>();
     private volatile GameRoom activeGame;
+    private final ScheduledExecutorService gameTimers;
 
     public Room(String roomCode, int maxMembers, ClientHandler host) {
+        this(roomCode, maxMembers, host, GameTimers.fallback());
+    }
+
+    public Room(String roomCode, int maxMembers, ClientHandler host, ScheduledExecutorService gameTimers) {
         this.roomCode = roomCode;
         this.maxMembers = maxMembers;
         this.host = host;
+        this.gameTimers = gameTimers;
+    }
+
+    // the server's shared turn-timer scheduler, handed to each game in this room
+    public ScheduledExecutorService getGameTimers() {
+        return gameTimers;
     }
 
     public GameRoom getActiveGame() {

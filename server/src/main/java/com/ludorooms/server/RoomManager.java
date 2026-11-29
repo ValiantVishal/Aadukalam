@@ -1,5 +1,7 @@
 package com.ludorooms.server;
 
+import com.ludorooms.server.game.GameRoom;
+import com.ludorooms.server.game.GameTimers;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.RoomCodeUtil;
 import org.slf4j.Logger;
@@ -8,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * All open rooms by code. Creates rooms with unique codes and deletes them once empty.
@@ -16,6 +19,16 @@ public class RoomManager {
 
     private static final Logger logger = LoggerFactory.getLogger(RoomManager.class);
     private final Map<String, Room> activeRooms = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService gameTimers;
+
+    public RoomManager() {
+        this(GameTimers.fallback());
+    }
+
+    // gameTimers: the server's one turn-timer scheduler, shared by every room's games
+    public RoomManager(ScheduledExecutorService gameTimers) {
+        this.gameTimers = gameTimers;
+    }
 
     // Capacity gets clamped to 2..8. The host is already a member when the room becomes
     // findable, so a joiner can't slip in first. putIfAbsent claims the code in one step:
@@ -26,7 +39,7 @@ public class RoomManager {
 
         Room room;
         do {
-            room = new Room(RoomCodeUtil.generateRoomCode(), capacity, host);
+            room = new Room(RoomCodeUtil.generateRoomCode(), capacity, host, gameTimers);
             room.addMember(host);
         } while (activeRooms.putIfAbsent(room.getRoomCode(), room) != null);
 
@@ -47,6 +60,16 @@ public class RoomManager {
             Room removed = activeRooms.remove(code.toUpperCase(Locale.ROOT));
             if (removed != null) {
                 logger.info("Removed empty room {}", code);
+            }
+        }
+    }
+
+    // server shutdown: end every running match so no timer fires into a closing server
+    public void stopAllGames() {
+        for (Room room : activeRooms.values()) {
+            GameRoom game = room.getActiveGame();
+            if (game != null) {
+                game.stop();
             }
         }
     }
