@@ -194,6 +194,12 @@ threading rules and the game model.
 - Voice is 16 kHz mono PCM (about 270 kbit/s per talking player; `audio.mulaw.enabled=true`
   halves it). Press **F3** in the app to see live voice numbers: delay, loss, jitter, buffers.
 
+## Team
+
+- Vishal ([@ValiantVishal](https://github.com/ValiantVishal))
+- Madhuvanthi S ([@madhu-vanthi-2517](https://github.com/madhu-vanthi-2517))
+- Mathivathana S ([@mathi-vathana-06](https://github.com/mathi-vathana-06))
+
 ## License
 
 © 2026 Aadukalam team. AGPL-3.0, see [LICENSE](LICENSE).
