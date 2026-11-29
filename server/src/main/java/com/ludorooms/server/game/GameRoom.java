@@ -122,31 +122,27 @@ public class GameRoom {
     }
 
     private void startTurn() {
-        lock.lock();
-        try {
-            if (gameOver || players.isEmpty()) {
-                return;
-            }
-
-            hasRolled = false;
-            lastRoll = 0;
-            legalMoves.clear();
-
-            Player current = players.get(currentTurnIndex);
-            long turnMillis = turnTimeoutSeconds * 1000L;
-            turnDeadline = System.currentTimeMillis() + turnMillis;
-
-            // send time left, not a deadline: client and server clocks may not agree
-            room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnMillis);
-
-            if (turnTimer != null) {
-                turnTimer.cancel(false);
-            }
-            long serial = ++turnSerial;
-            turnTimer = timerExecutor.schedule(() -> onTurnTimer(serial), turnTimeoutSeconds, TimeUnit.SECONDS);
-        } finally {
-            lock.unlock();
+        assert lock.isHeldByCurrentThread();
+        if (gameOver || players.isEmpty()) {
+            return;
         }
+
+        hasRolled = false;
+        lastRoll = 0;
+        legalMoves.clear();
+
+        Player current = players.get(currentTurnIndex);
+        long turnMillis = turnTimeoutSeconds * 1000L;
+        turnDeadline = System.currentTimeMillis() + turnMillis;
+
+        // send time left, not a deadline: client and server clocks may not agree
+        room.broadcast(Protocol.CMD_TURN_CHANGED + Protocol.SEPARATOR + current.getNickname() + Protocol.SEPARATOR + turnMillis);
+
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
+        }
+        long serial = ++turnSerial;
+        turnTimer = timerExecutor.schedule(() -> onTurnTimer(serial), turnTimeoutSeconds, TimeUnit.SECONDS);
     }
 
     // everything a late joiner needs to draw the board and the turn
@@ -337,64 +333,56 @@ public class GameRoom {
     }
 
     private void doMove(Player player, Pawn pawn) {
-        lock.lock();
-        try {
-            if (turnTimer != null) {
-                turnTimer.cancel(false);
-            }
+        assert lock.isHeldByCurrentThread();
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
+        }
 
-            RuleEngine.MoveResult result = ruleEngine.applyMove(player, pawn, lastRoll, players);
+        RuleEngine.MoveResult result = ruleEngine.applyMove(player, pawn, lastRoll, players);
 
-            room.broadcast(Protocol.CMD_PAWN_MOVED + Protocol.SEPARATOR + pawn.getId() + Protocol.SEPARATOR + result.getNewSteps());
+        room.broadcast(Protocol.CMD_PAWN_MOVED + Protocol.SEPARATOR + pawn.getId() + Protocol.SEPARATOR + result.getNewSteps());
 
-            for (Pawn captured : result.getCapturedPawns()) {
-                room.broadcast(Protocol.CMD_PAWN_CAPTURED + Protocol.SEPARATOR + captured.getId() + Protocol.SEPARATOR + pawn.getId());
-                room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " captured " + captured.getColor().getDisplayName() + "'s pawn (" + captured.getId() + ")!");
-            }
+        for (Pawn captured : result.getCapturedPawns()) {
+            room.broadcast(Protocol.CMD_PAWN_CAPTURED + Protocol.SEPARATOR + captured.getId() + Protocol.SEPARATOR + pawn.getId());
+            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " captured " + captured.getColor().getDisplayName() + "'s pawn (" + captured.getId() + ")!");
+        }
 
-            // all 4 home: they get a place and sit out from now on; the game goes on until one is left
-            if (result.isGameWon() && isActive(player)) {
-                recordFinish(player);
-                if (activeCount() <= 1) {
-                    endWithRanking();
-                } else {
-                    advanceTurn(); // no extra turn once you're finished
-                }
-                return;
-            }
-
-            if (result.isExtraTurn()) {
-                if (lastRoll != Dice.SIX) {
-                    consecutiveSixes = 0; // extra turn came from a capture/finish, not a 6
-                }
-                room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " earned an extra turn!");
-                startTurn(); // same player goes again
+        // all 4 home: they get a place and sit out from now on; the game goes on until one is left
+        if (result.isGameWon() && isActive(player)) {
+            recordFinish(player);
+            if (activeCount() <= 1) {
+                endWithRanking();
             } else {
-                advanceTurn();
+                advanceTurn(); // no extra turn once you're finished
             }
-        } finally {
-            lock.unlock();
+            return;
+        }
+
+        if (result.isExtraTurn()) {
+            if (lastRoll != Dice.SIX) {
+                consecutiveSixes = 0; // extra turn came from a capture/finish, not a 6
+            }
+            room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + player.getNickname() + " earned an extra turn!");
+            startTurn(); // same player goes again
+        } else {
+            advanceTurn();
         }
     }
 
     private void advanceTurn() {
-        lock.lock();
-        try {
-            if (turnTimer != null) {
-                turnTimer.cancel(false);
-            }
-            consecutiveSixes = 0;
-            // next player clockwise, skipping anyone who has already finished
-            for (int i = 0; i < players.size(); i++) {
-                currentTurnIndex = (currentTurnIndex + 1) % players.size();
-                if (isActive(players.get(currentTurnIndex))) {
-                    break;
-                }
-            }
-            startTurn();
-        } finally {
-            lock.unlock();
+        assert lock.isHeldByCurrentThread();
+        if (turnTimer != null) {
+            turnTimer.cancel(false);
         }
+        consecutiveSixes = 0;
+        // next player clockwise, skipping anyone who has already finished
+        for (int i = 0; i < players.size(); i++) {
+            currentTurnIndex = (currentTurnIndex + 1) % players.size();
+            if (isActive(players.get(currentTurnIndex))) {
+                break;
+            }
+        }
+        startTurn();
     }
 
     // Three consecutive 6s forfeits the turn
@@ -419,7 +407,8 @@ public class GameRoom {
         }
     }
 
-    // only if that turn is still the current one; the failure may have come after the turn moved on
+    // Only if that turn is still the current one; the failure may have come after the turn moved on.
+    // Called from the timer thread without the lock held, so it takes it itself.
     private void passTurnAfterError(long serial) {
         lock.lock();
         try {
