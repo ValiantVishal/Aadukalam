@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LanHostTest {
 
     private static final Set<String> SERVER_THREADS = Set.of(
-            "lan-host-accept", "voice-relay-thread", "server-cleanup-task", "game-timers");
+            "lan-host-accept", "voice-relay-thread", "server-cleanup-task", "game-timers", "lan-discovery");
 
     private static long serverThreads() {
         return Thread.getAllStackTraces().keySet().stream()
@@ -40,7 +40,7 @@ class LanHostTest {
     @DisplayName("Hosting accepts players, and stop frees both ports and ends its threads")
     void stopFreesPortsAndThreads() throws IOException {
         long before = serverThreads();
-        LanHost host = LanHost.start(0, 0, 1);
+        LanHost host = LanHost.start(0, 0, 0, 1);
         int tcp = host.tcpPort();
         int udp = host.udpPort();
         assertTrue(tcp > 0 && udp > 0);
@@ -66,7 +66,7 @@ class LanHostTest {
     void busyPortUsesTheNextPair() throws IOException {
         try (ServerSocket taken = new ServerSocket(0)) {
             int port = taken.getLocalPort();
-            LanHost host = LanHost.start(port, port + 1, 3);
+            LanHost host = LanHost.start(port, port + 1, 0, 3);
             try {
                 assertNotEquals(port, host.tcpPort());
                 assertEquals(0, (host.tcpPort() - port) % LanHost.PORT_STEP);
@@ -83,7 +83,7 @@ class LanHostTest {
         long before = serverThreads();
         try (ServerSocket taken = new ServerSocket(0)) {
             int port = taken.getLocalPort();
-            BindException e = assertThrows(BindException.class, () -> LanHost.start(port, port + 1, 1));
+            BindException e = assertThrows(BindException.class, () -> LanHost.start(port, port + 1, 0, 1));
             assertTrue(e.getMessage().contains("in use"), e.getMessage());
         }
         TestClient.await(() -> serverThreads() <= before, Duration.ofSeconds(3), "no server thread left running");

@@ -441,6 +441,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             }
         }
         addressDetails.setText(details.toString());
+        firewallHint.setText(host.discoveryProblem() != null ? host.discoveryProblem() : FIREWALL_HINT);
     }
 
     private void copyAddress() {

@@ -165,6 +165,9 @@ public class MainFrame extends JFrame implements UiEventListener {
         this.currentCard = cardName;
         cardLayout.show(cardsPanel, cardName);
 
+        if (!CARD_JOIN.equals(cardName)) {
+            joinGamePanel.onLeft();
+        }
         if (CARD_HOME.equals(cardName)) {
             homePanel.onEntered();
         } else if (CARD_JOIN.equals(cardName)) {

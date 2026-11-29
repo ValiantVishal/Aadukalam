@@ -20,6 +20,7 @@ public final class Protocol {
     public static final int DEFAULT_ROOM_CAPACITY = 8;
     public static final int MIN_ROOM_CAPACITY = 2;
     public static final int MAX_ROOM_CAPACITY = 8;
+    public static final int MAX_PLAYERS = 4; // Ludo has 4 colors; members after the 4th watch
 
     // client pings every 10s, server drops anyone silent for 30s
     public static final int HEARTBEAT_INTERVAL_SECONDS = 10;

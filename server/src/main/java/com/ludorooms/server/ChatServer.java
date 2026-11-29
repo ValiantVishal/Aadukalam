@@ -2,9 +2,12 @@ package com.ludorooms.server;
 
 import com.ludorooms.server.game.Dice;
 import com.ludorooms.server.game.GameTimers;
+import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.ConfigLoader;
+import com.ludorooms.shared.Discovery;
 import com.ludorooms.shared.LanAddresses;
 import com.ludorooms.shared.Protocol;
+import com.ludorooms.shared.RoomSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,6 +49,11 @@ public class ChatServer {
     private volatile boolean running = true;
     private volatile ServerSocket serverSocket;
     private volatile boolean printBanner = true;
+    // LAN discovery: tells this server's answers (one per network adapter) apart from other games
+    private final String serverId = Long.toHexString(new java.security.SecureRandom().nextLong());
+    private static final long BEST_IP_REFRESH_MS = 10_000;
+    private volatile String cachedBestIp = "";
+    private volatile long bestIpCheckedAt = Long.MIN_VALUE / 2;
 
     // how often the sweeper looks for silent clients and sockets that never sent NICK
     public static final int DEFAULT_TCP_PORT = 5000;
@@ -279,6 +287,40 @@ public class ChatServer {
     // true once the TCP socket is bound and accepting (start() runs on its own thread)
     public boolean awaitListening(long timeout, TimeUnit unit) throws InterruptedException {
         return listening.await(timeout, unit);
+    }
+
+    // what LAN discovery says about this server: the first room's host and players, or
+    // fallbackName while nobody has opened a room yet
+    public Discovery.GameInfo discoveryInfo(String fallbackName) {
+        List<RoomSummary> rooms = roomManager.summaries();
+        String bestIp = bestLanIp();
+        if (rooms.isEmpty()) {
+            return new Discovery.GameInfo(fallbackName, AppVersion.current(), getTcpPort(), 0,
+                    Protocol.MAX_PLAYERS, false, serverId, bestIp);
+        }
+        RoomSummary room = rooms.get(0);
+        return new Discovery.GameInfo(room.host() + "'s game", AppVersion.current(), getTcpPort(),
+                room.members(), room.capacity(), room.playing(), serverId, bestIp);
+    }
+
+    // listing adapters is slow on Windows, so it's looked up at most every few seconds
+    private String bestLanIp() {
+        long now = System.currentTimeMillis();
+        if (now - bestIpCheckedAt > BEST_IP_REFRESH_MS) {
+            List<LanAddresses.Address> addresses = LanAddresses.find();
+            cachedBestIp = addresses.isEmpty() ? "" : addresses.get(0).ip();
+            bestIpCheckedAt = now;
+        }
+        return cachedBestIp;
+    }
+
+    // "Aadukalam on DESKTOP-1234": the name until someone opens a room
+    public static String defaultGameName() {
+        String pc = System.getenv("COMPUTERNAME");
+        if (pc == null || pc.isBlank()) {
+            pc = System.getenv("HOSTNAME");
+        }
+        return "Aadukalam on " + (pc == null || pc.isBlank() ? "this PC" : pc);
     }
 
     public int getConnectionCount() {
