@@ -126,7 +126,7 @@ public class GameRoom {
             turnTimer.cancel(false);
         }
         long serial = ++turnSerial;
-        turnTimer = timerExecutor.schedule(() -> handleTurnTimeout(serial), turnTimeoutSeconds, TimeUnit.SECONDS);
+        turnTimer = timerExecutor.schedule(() -> onTurnTimer(serial), turnTimeoutSeconds, TimeUnit.SECONDS);
     }
 
     // everything a late joiner needs to draw the board and the turn
@@ -341,6 +341,29 @@ public class GameRoom {
     private void forfeitForThreeSixes(Player current) {
         room.broadcast(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Three consecutive 6s rolled! Turn forfeited for " + current.getNickname() + ".");
         room.broadcast(Protocol.CMD_VALID_MOVES + Protocol.SEPARATOR);
+        advanceTurn();
+    }
+
+    // What the timer runs. An exception from a scheduled task is kept in its future, where
+    // nobody looks: no log line, no next timer, and the match would hang on this turn.
+    void onTurnTimer(long serial) {
+        try {
+            handleTurnTimeout(serial);
+        } catch (RuntimeException e) {
+            logger.error("Turn timeout failed in room {}, passing the turn on", room.getRoomCode(), e);
+            try {
+                passTurnAfterError(serial);
+            } catch (RuntimeException again) {
+                logger.error("Could not pass the turn in room {}", room.getRoomCode(), again);
+            }
+        }
+    }
+
+    // only if that turn is still the current one; the failure may have come after the turn moved on
+    private synchronized void passTurnAfterError(long serial) {
+        if (gameOver || players.isEmpty() || serial != turnSerial) {
+            return;
+        }
         advanceTurn();
     }
 
