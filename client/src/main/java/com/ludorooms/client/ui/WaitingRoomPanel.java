@@ -363,7 +363,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             return;
         }
         if (ConfirmDialog.ask(this, "Kick " + selected + "?",
-                selected + " will be removed from the room. They can rejoin with the code.", "Kick", true)) {
+                selected + " will be removed from the room. They can join again.", "Kick", true)) {
             mainFrame.send(Protocol.CMD_KICK + Protocol.SEPARATOR + selected);
         }
     }
@@ -388,11 +388,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
     private void leaveRoom() {
-        mainFrame.send(Protocol.CMD_LEAVE);
-        if (mainFrame.getVoiceClient() != null) {
-            mainFrame.getVoiceClient().stop();
-        }
-        mainFrame.showCard(MainFrame.CARD_LOBBY);
+        mainFrame.leaveRoom();
     }
 
     public void appendChatMessage(String sender, String timestamp, String text) {

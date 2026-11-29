@@ -52,6 +52,10 @@ public final class ClientPrefs {
         return PREFS.get(KEY_NICKNAME, "");
     }
 
+    public static void saveLastNickname(String nickname) {
+        PREFS.put(KEY_NICKNAME, nickname);
+    }
+
     public static void saveLastConnection(String host, int port, String nickname) {
         PREFS.put(KEY_HOST, host);
         PREFS.putInt(KEY_PORT, port);

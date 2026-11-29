@@ -4,9 +4,13 @@ import com.ludorooms.server.game.GameRoom;
 import com.ludorooms.server.game.GameTimers;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.RoomCodeUtil;
+import com.ludorooms.shared.RoomSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -72,6 +76,22 @@ public class RoomManager {
                 game.stop();
             }
         }
+    }
+
+    // what ROOMS lists, oldest code first so every client sees the same order
+    public List<RoomSummary> summaries() {
+        List<RoomSummary> list = new ArrayList<>();
+        for (Room room : activeRooms.values()) {
+            GameRoom game = room.getActiveGame();
+            ClientHandler host = room.getHost();
+            if (host == null || host.getNickname() == null) {
+                continue;
+            }
+            list.add(new RoomSummary(room.getRoomCode(), host.getNickname(), room.getMembers().size(),
+                    room.getMaxMembers(), game != null && !game.isGameOver()));
+        }
+        list.sort(Comparator.comparing(RoomSummary::code));
+        return list;
     }
 
     public int getActiveRoomCount() {

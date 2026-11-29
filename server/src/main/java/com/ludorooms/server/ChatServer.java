@@ -44,6 +44,7 @@ public class ChatServer {
     private final Set<ClientHandler> connections = ConcurrentHashMap.newKeySet();
     private volatile boolean running = true;
     private volatile ServerSocket serverSocket;
+    private volatile boolean printBanner = true;
 
     // how often the sweeper looks for silent clients and sockets that never sent NICK
     public static final int DEFAULT_TCP_PORT = 5000;
@@ -96,20 +97,58 @@ public class ChatServer {
         return voiceRelay;
     }
 
-    public void start() {
+    // Binds the TCP port and starts the voice relay, without accepting yet. Throws when either
+    // port is taken, so a hosting app can say so or try other ports; the server is stopped then.
+    public void bind() throws IOException {
+        lock.lock();
         try {
-            serverSocket = new ServerSocket(tcpPort);
+            if (serverSocket != null) {
+                return;
+            }
+            if (!running) {
+                throw new IOException("The server was stopped.");
+            }
+            try {
+                serverSocket = new ServerSocket(tcpPort);
+            } catch (IOException e) {
+                stop();
+                throw new BindException("TCP port " + tcpPort + " is in use (" + e.getMessage() + ")");
+            }
             logger.info("Ludo Rooms Server listening on TCP port {}", getTcpPort());
 
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
+            voiceThread.setDaemon(true);
             voiceThread.start();
             // know whether voice works before the first client can ask for it
-            if (!voiceRelay.awaitBound(RELAY_BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                logger.warn("Voice relay is still starting after {} s", RELAY_BIND_TIMEOUT_SECONDS);
+            try {
+                if (!voiceRelay.awaitBound(RELAY_BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    logger.warn("Voice relay is still starting after {} s", RELAY_BIND_TIMEOUT_SECONDS);
+                } else if (!voiceRelay.isAvailable()) {
+                    stop();
+                    throw new BindException("UDP port " + voiceRelay.getUdpPort() + " (voice) is in use");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                stop();
+                throw new IOException("Interrupted while starting the voice relay", e);
             }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public boolean isRunning() {
+        return running;
+    }
+
+    public void start() {
+        try {
+            bind();
             listening.countDown();
 
-            printBanner();
+            if (printBanner) {
+                printBanner();
+            }
 
             cleanupExecutor.scheduleAtFixedRate(this::dropSilentClients,
                     SWEEP_INTERVAL_SECONDS, SWEEP_INTERVAL_SECONDS, TimeUnit.SECONDS);
@@ -137,12 +176,17 @@ public class ChatServer {
                 }
             }
         } catch (IOException e) {
-            logger.error("Could not bind TCP port {}", tcpPort, e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            if (running || serverSocket == null) {
+                logger.error("Could not start the server: {}", e.getMessage());
+            }
         } finally {
             stop();
         }
+    }
+
+    // the console banner; off when the server runs inside the app or its window
+    public void setPrintBanner(boolean printBanner) {
+        this.printBanner = printBanner;
     }
 
     // The startup banner: the only System.out output of the server (everything else is logged).

@@ -34,6 +34,9 @@ public final class Protocol {
     public static final String CMD_KICK = "KICK";
     public static final String CMD_VOICE_REGISTER = "VOICE_REGISTER";
     public static final String CMD_LIST = "LIST";
+    // ROOMS (after NICK) -> ROOMS|code:host:members:capacity:playing,... (RoomSummary): every open
+    // room, so "Join a Game" can go straight into the host's room without a code
+    public static final String CMD_ROOMS = "ROOMS";
     public static final String CMD_PING = "PING";
     public static final String CMD_QUIT = "QUIT";
 

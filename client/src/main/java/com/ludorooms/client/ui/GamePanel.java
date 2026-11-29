@@ -267,12 +267,14 @@ public class GamePanel extends JPanel implements UiEventListener {
         mainFrame.send(Protocol.CMD_MOVE_PAWN + Protocol.SEPARATOR + pawnId);
     }
 
+    // the host gets MainFrame's "Stop hosting?" instead: leaving ends the game for everyone
     private void leaveGame() {
-        if (ConfirmDialog.ask(this, "Leave the match?",
+        if (!mainFrame.isHosting() && !ConfirmDialog.ask(this, "Leave the match?",
                 "You'll leave the room too. The others keep playing without you.", "Leave", true)) {
+            return;
+        }
+        if (mainFrame.leaveRoom()) {
             boardArea.stopTimer();
-            mainFrame.send(Protocol.CMD_LEAVE);
-            mainFrame.showCard(MainFrame.CARD_LOBBY);
         }
     }
 
@@ -444,8 +446,9 @@ public class GamePanel extends JPanel implements UiEventListener {
                 },
                 () -> {
                     gameOverDialog = null;
-                    mainFrame.send(Protocol.CMD_LEAVE);
-                    mainFrame.showCard(MainFrame.CARD_LOBBY);
+                    if (!mainFrame.leaveRoom()) {
+                        mainFrame.returnToRoom(); // the host chose to keep hosting
+                    }
                 }
         );
         gameOverDialog = dialog;

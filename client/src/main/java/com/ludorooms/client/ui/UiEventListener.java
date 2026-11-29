@@ -1,6 +1,7 @@
 package com.ludorooms.client.ui;
 
 import com.ludorooms.client.VoiceClient;
+import com.ludorooms.shared.RoomSummary;
 import com.ludorooms.shared.game.PlayerColor;
 
 import java.util.List;
@@ -18,6 +19,9 @@ public interface UiEventListener {
     default void onError(String errorMessage) {}
 
     default void onRoomCreated(String roomCode, int capacity) {}
+
+    // ROOMS reply: the open rooms on the server we just connected to
+    default void onRooms(List<RoomSummary> rooms) {}
 
     default void onRoomJoined(String roomCode, String hostName, List<String> members, int capacity) {}
 

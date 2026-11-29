@@ -3,6 +3,7 @@ package com.ludorooms.client;
 import com.ludorooms.client.ui.UiEventBus;
 import com.ludorooms.client.ui.UiEventListener;
 import com.ludorooms.shared.Protocol;
+import com.ludorooms.shared.RoomSummary;
 import com.ludorooms.shared.game.PlayerColor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -204,6 +205,12 @@ public class ServerConnection {
                 eventBus.post(l -> l.onHostChanged(newHost));
             }
             case Protocol.CMD_MEMBERS -> console("[Room] Members: " + (parts.length > 1 ? parts[1] : ""));
+            case Protocol.CMD_ROOMS -> {
+                // ROOMS|code:host:members:capacity:playing,...
+                List<RoomSummary> rooms = RoomSummary.decodeList(field(parts, 1, ""));
+                console("[Server] Rooms: " + rooms.size());
+                eventBus.post(l -> l.onRooms(rooms));
+            }
             case Protocol.CMD_CHAT -> {
                 // CHAT|<nickname>|<timestamp>|<text>
                 String sender = parts.length > 1 ? parts[1] : "Unknown";
