@@ -22,26 +22,32 @@
 > failures (sweeper, turn timer, voice relay, disconnect), threads that were never stopped, virtual-thread pinning.
 > Cleanup: socket IO split into `ClientConnection`, dead code removed, named constants, consistent logging,
 > every socket test on free ports with no sleeps. Tests: **102, all passing** (8 shared, 91 server, 3 client).
+>
+> **Updated 2026-11-29 after `feature/lan-party`.** No cloud hosting: one app where a player clicks **Host a Game**
+> (the server runs inside the app, `LanHost`) or **Join a Game** (LAN discovery on UDP 5002, or a typed IP).
+> New: `ROOMS` command, app version check on `NICK`, host info in the waiting room, a dedicated-server window,
+> jpackage builds with a jlink runtime (installer, portable zip, server zip), GitHub Actions CI and releases.
+> The Lobby / Create Room / Join Room screens were removed. Tests: **160, all passing** (20 shared, 110 server, 30 client).
 
 ---
 
 ## 1. PROJECT OVERVIEW
 
 ### Name
-**Ludo Rooms**. The Maven artifact is `com.ludorooms:ludo-rooms-parent`. The repository folder is called `Aadukalam`, which is Tamil for "playground" or "arena". That meaning is not stated anywhere in the repo.
+**Aadukalam** (the app, window and installer name; Tamil for "playground" or "arena"), also called **Ludo Rooms** in the code. The Maven artifact is `com.ludorooms:ludo-rooms-parent`.
 
 ### Summary
-Ludo Rooms is a desktop app, written in plain Java 21, for playing **Ludo with friends in private rooms while talking over live voice chat**. One computer runs a small server. Each player runs a client, picks a nickname (no account needed), and then creates a room or joins one with a 6-character code. Inside a room, players can text chat, talk over push-to-talk voice (UDP), and the host can start a Ludo match for 2–4 players. The server enforces all game rules. The client draws the board with Java Swing. A terminal (CLI) client also exists, but it only covers chat and voice, not the game.
+Aadukalam is a desktop app, written in plain Java 21, for a **LAN party: Ludo with friends on the same Wi-Fi while talking over live voice chat**. Everyone installs the same download (no Java needed). One player clicks **Host a Game**: the server starts inside their app and they play too. The others click **Join a Game** and pick the host's game from a list found on the network (or type the host's IP). Inside the room, players can text chat, talk over push-to-talk voice (UDP), and the host can start a Ludo match for 2–4 players. The server enforces all game rules. The client draws the board with Java Swing. A standalone server (with a small window, or `--nogui`) and a terminal (CLI) client also exist; the CLI only covers chat and voice, not the game.
 
 ### Goal / audience
 - **Problem it solves:** playing Ludo together with built-in voice, on a LAN or over a VPN such as Tailscale, with no accounts, no database and no third-party services.
 - **Who it's for:** small groups of friends, and the author as a learning project. The README says it is a "hands-on learning project for Java socket programming, virtual threads, and UDP voice streaming".
 
 ### Current status
-**Working MVP. It runs locally or on a LAN and is not deployed.**
-- The server, the Swing GUI client, room management, chat, voice relay and the full Ludo match flow are implemented. The project builds and all tests pass.
-- There is no hosting, Docker, CI or release process. Distribution means copying the shaded JARs by hand.
-- The README covers the GUI, the rules, building and running, and the known limitations.
+**Working LAN party app. Not hosted anywhere on purpose.**
+- Host/Join from one app, LAN discovery, the server, the Swing GUI, chat, voice relay and the full Ludo match flow are implemented. The project builds and all tests pass.
+- `packaging/build-windows.ps1` builds a Windows installer and a portable zip (plus a server zip), each with its own small jlink runtime. GitHub Actions tests every push and builds releases (Windows, Linux .deb, macOS .dmg) for `v*` tags.
+- The README starts with a LAN Party Quick Start (download, Host, Join, firewall, SmartScreen, VPN, hotspot, privacy).
 
 ---
 
@@ -53,18 +59,19 @@ Ludo Rooms is a desktop app, written in plain Java 21, for playing **Ludo with f
 | Build | Apache Maven (multi-module) | Maven 3.9.9 via wrapper 3.3.4 | Parent POM plus `shared`, `server` and `client` modules. |
 | Compiler plugin | maven-compiler-plugin | 3.13.0 | `release 21`. |
 | Tests runner | maven-surefire-plugin | 3.2.5 | Runs the JUnit 5 tests. |
-| Packaging | maven-shade-plugin | 3.5.3 | Builds runnable "uber" JARs for the server and the client. |
+| Packaging | maven-shade-plugin | 3.5.3 | Builds runnable "uber" JARs for the server and the client (the client jar includes the server, for Host a Game). |
+| Installers | jpackage + jlink + jdeps (JDK) | JDK 21+ | `packaging/`: Windows .exe (WiX 3) and portable zip, server zip; Linux .deb / macOS .dmg in CI. Runtime = only `java.base`, `java.desktop`, `java.prefs`, stripped and compressed. |
 | | maven-jar-plugin | 3.4.1 | Declared in pluginManagement. |
 | Logging | SLF4J API + slf4j-simple | 2.0.12 | `shared` uses only the API. `server` and `client` include `slf4j-simple`. |
 | Testing | JUnit Jupiter | 5.10.2 | Unit tests and socket-level integration tests. |
 | GUI | Java Swing / AWT (JDK built-in) | JDK | `client/ui/*`: CardLayout screens, Graphics2D board rendering. |
 | Audio | `javax.sound.sampled` (JDK built-in) | JDK | Microphone capture (`TargetDataLine`) and speaker playback (`SourceDataLine`). |
-| Networking | `java.net` sockets (JDK built-in) | JDK | TCP text protocol on port 5000 and UDP voice relay on port 5001. |
+| Networking | `java.net` sockets (JDK built-in) | JDK | TCP text protocol on port 5000, UDP voice relay on port 5001, UDP LAN discovery on port 5002. |
 | Audio codec | Custom ITU-T G.711 µ-law | in-repo (`MuLawCodec`) | Optional. Halves voice bandwidth when `audio.mulaw.enabled=true`. |
 | Database | **None** | — | All state lives in server memory and is lost when the server restarts. |
 | Auth | **None** (guest nicknames only) | — | Nicknames are unique per server connection. |
-| Hosting / deploy | **None** | — | Run the JARs by hand. The README suggests Tailscale for internet play. |
-| Containers / CI | **None** | — | No Dockerfile, compose file or CI config. |
+| Hosting / deploy | **None, by design** | — | A player hosts from the app on their PC. Over the internet: Tailscale / Radmin VPN with a typed IP. |
+| CI | GitHub Actions | — | `ci.yml`: `mvnw -B test` on every push/PR (Windows runner). `release.yml`: builds and attaches the downloads on `v*` tags. No Docker. |
 | License | GNU AGPL v3 | — | `LICENSE`. |
 
 The project deliberately uses no frameworks: there is no Spring, Netty, web server or JavaFX. The README calls it "built purely in Java 21 without any external frameworks".
@@ -84,12 +91,19 @@ Aadukalam/
 ├── mvnw, mvnw.cmd               Maven wrapper (downloads Maven 3.9.9)
 ├── mvn.cmd, mvn.ps1             Helper: use system mvn → ~/.maven/apache-maven-3.9.9 → wrapper
 ├── .mvn/wrapper/                Wrapper properties
-├── docs/screenshots/            PNGs used by the README
+├── docs/screenshots/            PNGs used by the README (docs/notes/ is git-ignored)
+├── packaging/                   build-windows.ps1, build-unix.sh, icons/ (IconGen.java + PNGs + .ico), jpackage/
+├── .github/workflows/           ci.yml (tests), release.yml (downloads on v* tags)
 │
 ├── shared/                      Code used by both server and client
 │   └── src/main/java/com/ludorooms/shared/
 │       ├── Protocol.java        Wire command constants (CMD_*), limits, sanitizeText(), line-length check
 │       ├── RoomCodeUtil.java    Nickname/room-code validation, SecureRandom room-code generation
+│       ├── RoomSummary.java     One room in a ROOMS reply (code:host:members:capacity:playing) + which room a joiner picks
+│       ├── Discovery.java       LAN discovery packets (query / reply with name, version, port, players, serverId, bestIp)
+│       ├── LanAddresses.java    This PC's LAN IPv4 addresses, best first, virtual/VPN adapters skipped; isPrivate()
+│       ├── AppVersion.java      App version from version.properties (Maven-filtered); compatible(), display()
+│       ├── AppIcon.java         Window icons from resources/com/ludorooms/shared/icons
 │       ├── ConfigLoader.java    Loads config.properties (working dir → classpath → defaults; -D overrides for some getters)
 │       ├── MuLawCodec.java      G.711 µ-law encode/decode
 │       └── game/
@@ -98,8 +112,13 @@ Aadukalam/
 │
 ├── server/                      TCP chat/game server + UDP voice relay
 │   └── src/main/java/com/ludorooms/server/
-│       ├── ChatServer.java      Entry point (main). Accept loop with connection caps, one virtual thread per client,
-│       │                        sweeper (silent clients, no-NICK sockets), game-timer scheduler, shutdown
+│       ├── ChatServer.java      Entry point (main: ServerWindow, or console with --nogui). bind() (clear error when a
+│       │                        port is taken), accept loop with connection caps, one virtual thread per client,
+│       │                        sweeper (silent clients, no-NICK sockets), game-timer scheduler, discoveryInfo(), shutdown
+│       ├── LanHost.java         The server inside the app (Host a Game): next free port pair, discovery, clean stop()
+│       ├── DiscoveryResponder.java Answers LAN discovery on UDP 5002 (private sources only, rate-limited)
+│       ├── ServerWindow.java    Dedicated server window: LAN addresses, ports, players, log tail, Stop
+│       ├── LogTail.java         Last log lines for the window (tees System.out/err)
 │       ├── ClientHandler.java   One client session: nickname/room/voice state and the command handlers
 │       ├── ClientConnection.java Socket side of a client: bounded reads, outbound queue + its writer thread
 │       ├── BoundedLineReader.java UTF-8 line reader that never holds more than 512 bytes of a line
@@ -129,10 +148,13 @@ Aadukalam/
         ├── AudioCapture.java    Mic → 20 ms PCM frames (push-to-talk gate)
         ├── AudioPlayback.java   Per-speaker jitter buffer, mixing with clipping, speaker output
         ├── ClientPrefs.java     java.util.prefs: last host/port/nickname, sound on/off, reduce motion
+        ├── DiscoveryBrowser.java Join a Game: broadcasts a discovery query every 2 s on every adapter, collects replies
+        ├── GameList.java        Games heard from, one per server, dropped after 6 s of silence; version compatibility
         ├── SoundEffects.java    Generated tone game sounds (no audio files), own output line
         └── ui/
-            ├── MainFrame.java       JFrame + CardLayout; owns ServerConnection & VoiceClient; room state,
-            │                        shared mic/deafen/voice-status/sound/motion state, returnToRoom (rematch)
+            ├── MainFrame.java       JFrame + CardLayout; owns ServerConnection, VoiceClient and the LanHost while hosting;
+            │                        hostGame / joinGame (NICK → CREATE or ROOMS → JOIN), leaveRoom (host: confirm + stop),
+            │                        room state, shared mic/deafen/voice-status/sound/motion state, returnToRoom (rematch)
             ├── UiEventBus.java      Posts network events onto the Swing EDT
             ├── UiEventListener.java Event interface (default no-op methods), incl. local UI events
             ├── UiTheme.java         Dark theme: every color/font, timings, contrast notes, card/field/scroll/paint helpers
@@ -145,14 +167,13 @@ Aadukalam/
             ├── ChatInputRow.java    Chat input + Send, Enter/Esc focus keys (waiting room and game)
             ├── ConfirmDialog.java   Dark Yes/No and OK dialogs (replaces JOptionPane)
             ├── PushToTalk.java      Hold-Space key dispatcher (ignored while typing)
-            ├── HomePanel.java       Screen 1: host/port/nickname → connect (5 s connect + 10 s reply timeouts)
-            ├── LobbyChoicePanel.java Screen 2: Create / Join tiles, Disconnect link
-            ├── CreateRoomPanel.java Screen 3: 2/3/4 segmented choice → CREATE
-            ├── JoinRoomPanel.java   Screen 4: 6-char code → JOIN
-            ├── WaitingRoomPanel.java Screen 5: big room code, members, kick, mute, voice, chat, Start Game
+            ├── HomePanel.java       Screen 1: nickname, Host a Game / Join a Game tiles
+            ├── JoinGamePanel.java   Screen 2: games found on the network (Join buttons, other versions greyed) + manual IP
+            ├── WaitingRoomPanel.java Screen 3: Hosting on IP:port (+ other LAN IPs, Copy, players connected, firewall
+            │                        hint) or Connected to; members, kick, mute, voice, chat, Start Game
             ├── MemberCellRenderer.java Member row: avatar in the seat color/shape, name, YOU/HOST/MUTED tags
             ├── ToastStrip.java      Event-message strip for the waiting room
-            ├── GamePanel.java       Screen 6: wires board, cards, die, header and chat; game events; shortcuts
+            ├── GamePanel.java       Screen 4: wires board, cards, die, header and chat; game events; shortcuts
             ├── GameHeader.java      Game header: room code, SPECTATING / TEST DICE pills, sound/motion/mic/deafen/leave buttons
             ├── GameNotices.java     Server SYSTEM lines and captures → short messages above the board
             ├── BoardArea.java       Lays out the board, the 4 player cards beside their yards, and the die; turn timer tick
@@ -162,7 +183,8 @@ Aadukalam/
             ├── BoardRenderer.java   Paints the static board (frame, yards, track, home columns, centre, stars)
             ├── BoardToasts.java     Short event messages (queue, fades) painted in a strip; shared by both strips
             └── GameOverDialog.java  Ranking 1st → 4th, "(left)" at the bottom → Back to Room (rematch) / Leave Room
-    └── src/test/java/.../CommandParserTest.java, ui/ChatViewTest.java, ui/AnimationTimingTest.java
+    └── src/test/java/...        CommandParserTest, GameListTest, DiscoveryBrowserTest, ui/ (ChatView, DiceView,
+                                 AnimationGate, AnimationTiming)
 ```
 
 ### 3.2 How the parts connect
@@ -179,6 +201,8 @@ Aadukalam/
  └──────────────────────────────────────────────────────────────┘          └──────────────────────────────────────┘
 ```
 
+- **Hosting:** with Host a Game the whole server (`ChatServer`, `VoiceRelay`, `DiscoveryResponder`) runs on background threads inside the host's app (`LanHost`); the host connects to `127.0.0.1` like any player. A dedicated server is the same code started from the server jar.
+- **Finding games:** Join a Game broadcasts `AADUKALAM_DISCOVER|1` on UDP 5002 every 2 s; each server answers the sender with its name, version, TCP port, players and state (`Discovery`). Broadcasts don't cross routers or VPNs, so a typed IP is always offered too.
 - **Control, chat and game traffic** uses TCP. The protocol is text-based: one line per message, fields separated by `|`, and lines limited to 512 bytes.
 - **Voice** uses UDP. The client gets a secret numeric `voiceToken` over TCP (`VOICE_READY`, only to that client), then sends an 8-byte "hello" packet so the relay learns its UDP address (accepted only from the IP of the client's TCP connection). After that it sends audio frames. The relay forwards each frame to every other voice-registered member of the same room, with the token replaced by the sender's public speaker id.
 - **There is no database.** The server keeps everything in memory: `ChatServer.nicknameMap`, `RoomManager.activeRooms`, `Room.members`, `Room.activeGame` and `VoiceRelay.registeredClients`.
@@ -205,7 +229,8 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 
 | Command | Args | Purpose | Preconditions (server-checked) |
 |---|---|---|---|
-| `NICK` | `<nickname>` | Register a guest nickname (`^[a-zA-Z0-9_-]{2,16}$`, unique ignoring case) | not in a room |
+| `NICK` | `<nickname>[|appVersion]` | Register a guest nickname (`^[a-zA-Z0-9_-]{2,16}$`, unique ignoring case). A different app version gets `ERR|Version mismatch: host has X, you have Y...`; no version is accepted (tools, tests). | not in a room |
+| `ROOMS` | — | List the open rooms (`ROOMS` reply); Join a Game uses it to go straight into the host's room | nickname set |
 | `CREATE` | `[maxMembers]` | Create a room (clamped to 2–8, default 8) and auto-join it | nickname set, not in a room |
 | `JOIN` | `<roomCode>` | Join a room by code (case-insensitive) | nickname set, not in a room, room exists and is not full; after 5 wrong codes in 30 s from one IP every JOIN is refused until the window passes |
 | `LEAVE` | — | Leave the current room (host migrates, empty room deleted) | in a room |
@@ -233,6 +258,7 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 | `SYSTEM` | `text` | Informational message |
 | `CHAT` | `nick|HH:mm:ss|text` | Chat message |
 | `MEMBERS` | `m1,m2,…` | Reply to `LIST` |
+| `ROOMS` | `code:host:members:capacity:playing,…` (may be empty) | Reply to `ROOMS` (`RoomSummary`) |
 | `VOICE_READY` | `token|udpPort` | Voice credentials. The token is secret: only this client gets it. |
 | `VOICE_USERS` | `speakerId:nick,…` | Public speaker-id-to-nickname map for the room (no tokens) |
 | `GAME_STARTED` | `nick:COLOR,…` | Match started with color assignments |
@@ -247,25 +273,24 @@ There are no HTTP endpoints. The API is the line protocol defined in `shared/Pro
 | `GAME_STATE` | `nick:COLOR,…|pawnId:steps,…|turnNick|millisLeft|lastRoll|nick:place,…` | Sent only to someone who joins **during** a match: full snapshot; they watch as a spectator. `lastRoll` 0 = not rolled yet. The last field lists places decided so far. |
 | `PONG` | — | Heartbeat reply |
 
+**UDP discovery** (`Discovery`, port 5002): query `AADUKALAM_DISCOVER|1`; reply `AADUKALAM_GAME|1|name|version|tcpPort|players|capacity|inProgress|serverId|bestIp`. Malformed or oversized packets (> 512 bytes) are ignored; servers answer only private/link-local/loopback sources, at most 4 replies per address and 50 in total per second.
+
 **UDP voice packet** (`VoiceRelay`, `VoiceClient`):
 Client → relay: `[int32 voiceToken][int32 seq][payload]`. Relay → listeners: `[int32 speakerId][int32 seq][payload]` (the relay swaps the secret token for the public speaker id). The payload is 320 bytes of 16-bit PCM, or 160 bytes of µ-law; bigger packets are dropped. `seq == 0` with total length 8 means a "hello" (address registration) packet.
 
 ### 3.5 Main user flows
 
-**A. Connect (GUI)**
-1. Launch the client JAR. `ChatClient.main` opens `MainFrame` unless `--cli` is passed or the environment is headless.
-2. On the Home screen, enter host, port and nickname. The client validates them locally.
-3. `MainFrame.connect` opens the TCP connection on a virtual thread, creates a `VoiceClient`, and sends `NICK|name`.
-4. On `OK`, the client shows the Lobby screen. On `ERR`, it shows the error inline.
+**A. Host a Game (GUI)**
+1. Launch the app (`ChatClient.main` opens `MainFrame` unless `--cli` is passed or the environment is headless). Home: type a nickname, click **Host a Game**.
+2. `MainFrame.hostGame` starts `LanHost` on a worker thread: TCP 5000 / UDP 5001, or the next free pair (5010/5011, ...), plus discovery on UDP 5002. If nothing is free, Home shows the error.
+3. The app connects to `127.0.0.1:<port>`, sends `NICK|name|version`, and on `OK` sends `CREATE|4`. `ROOM_CREATED` + `ROOM_JOINED` open the Waiting Room, which shows "Hosting on <best LAN IP>:<port>", the other LAN IPs, Copy, the players connected and the firewall hint. The client auto-sends `VOICE_REGISTER`; `VOICE_READY` starts `VoiceClient` (UDP hello, mic and speaker lines, receiver thread).
 
-**B. Create room**
-1. Lobby → Create, choose a capacity of 2–4 (the GUI limit) → `CREATE|n`.
-2. The server replies `ROOM_CREATED` and then `ROOM_JOINED`. The client shows the Waiting Room and auto-sends `VOICE_REGISTER`.
-3. `VOICE_READY` triggers `VoiceClient.start`: UDP hello, mic and speaker lines open, receiver thread starts.
+**B. Join a Game (GUI)**
+1. Home: nickname, **Join a Game**. `JoinGamePanel` starts `DiscoveryBrowser` (query every 2 s) and lists the games found; games on another version are greyed out. Below: host IP + port typed by hand (saved in `ClientPrefs`).
+2. Join → `MainFrame.joinGame`: connect, `NICK|name|version`, then `ROOMS`. The client joins the room `RoomSummary.pickToJoin` gives (`JOIN|code`), or `CREATE|4` on a dedicated server without rooms (that player becomes the room host), or shows "That game is full."
+3. Existing members get `MEMBER_JOINED` and a `SYSTEM` message. The joiner gets `ROOM_JOINED` and the same voice setup as above. Any error (version mismatch, refused, no answer in 10 s) is shown on the Join screen.
 
-**C. Join room**
-1. Lobby → Join, enter the 6-char code (auto-uppercased) → `JOIN|CODE`.
-2. Existing members get `MEMBER_JOINED` and a `SYSTEM` message. The joiner gets `ROOM_JOINED` and the same voice setup as above.
+**C. Joining a running match**
 3. If a match is running, the joiner also gets `GAME_STATE` (and `TEST_DICE` if the dice are fixed) and goes straight to the board as a **spectator** (SPECTATING pill; the die can't be clicked). Members 5–8 at match start are spectators too.
 
 **D. In the waiting room**
@@ -281,8 +306,9 @@ Client → relay: `[int32 voiceToken][int32 seq][payload]`. Relay → listeners:
 7. A player with all 4 pawns home gets the next place (`PLAYER_FINISHED`) and is skipped from then on. When one player is left (or leavers leave one), they get the last place and the server sends `GAME_OVER`. The dialog shows the ranking and offers **Back to Room** (default, also the window X: everyone stays in the room and the host can start a **rematch**) or **Leave Room** (sends `LEAVE`).
 
 **F. Leave / kick / disconnect**
-- `LEAVE`: the server unregisters voice, removes the member (and migrates the host if needed), deletes the room if it is empty, and otherwise broadcasts `MEMBER_LEFT` / `HOST_CHANGED` / `VOICE_USERS`.
-- Closing the window sends `QUIT`. A server-side sweeper disconnects registered clients that have been silent for more than 30 s.
+- A joiner's Leave sends `LEAVE` and goes back to Home: the server unregisters voice, removes the member (and migrates the host if needed), deletes the room if it is empty, and otherwise broadcasts `MEMBER_LEFT` / `HOST_CHANGED` / `VOICE_USERS`.
+- The host's Leave (waiting room, game, game-over dialog) or closing the window asks "Stop hosting? Players will be disconnected" first, then stops `LanHost`: every connection closes, the ports are freed, the threads end. The others see "Connection lost" and go back to Home.
+- Kicked players go back to Home. Closing the window sends `QUIT`. A server-side sweeper disconnects registered clients that have been silent for more than 30 s.
 
 **G. CLI client (`--cli`)**
 - Prompts for host, port and nickname, then accepts `/create`, `/join`, `/leave`, `/members`, `/kick`, `/talk`, `/stop`, `/mic on|off`, `/mute`, `/unmute`, `/deafen`, `/help`, `/quit`. Any other text is sent as chat. **The CLI has no game commands.**
@@ -295,7 +321,7 @@ Client → relay: `[int32 voiceToken][int32 seq][payload]`. Relay → listeners:
 - **JDK 21 or newer.** Virtual threads require it.
 - Maven is optional. The wrapper (`mvnw` / `mvnw.cmd`) downloads Maven 3.9.9. `mvn.cmd` and `mvn.ps1` prefer an installed `mvn`, then fall back to `%USERPROFILE%\.maven\apache-maven-3.9.9`, then to the wrapper.
 - A microphone and speakers for voice. Headphones are recommended because there is no echo cancellation.
-- Firewall: allow **TCP 5000** and **UDP 5001** inbound on the server machine.
+- Firewall: the host's PC must accept **TCP 5000**, **UDP 5001** and **UDP 5002** (discovery). The packaged app gets this from the Windows prompt "Allow Aadukalam on Private networks"; the waiting room repeats the hint.
 
 ### Configuration
 There is no `.env` or `.env.example`. Configuration lives in `config.properties`. **No secrets are needed.**
@@ -314,6 +340,7 @@ Keys the code **actually reads**:
 | `server.host` | `127.0.0.1` | Client default host field |
 | `server.tcp.port` | `5000` | Server bind port, client default |
 | `server.udp.port` | `5001` | Voice relay bind port |
+| `server.discovery.port` | `5002` | LAN discovery: where servers answer and Join a Game asks |
 | `server.max.connections` | `64` | Total open connections; more are refused with `ERR` |
 | `server.max.connections.per.ip` | `8` | Per-IP cap; **loopback (127.0.0.1 / ::1) is exempt** for local testing |
 | `server.nick.timeout.seconds` | `10` | A socket that hasn't sent `NICK` by then is closed |
@@ -339,15 +366,19 @@ chmod +x mvnw && ./mvnw clean package
 ```
 Build outputs:
 - `server/target/server-1.0.0-SNAPSHOT.jar` (main class `com.ludorooms.server.ChatServer`)
-- `client/target/client-1.0.0-SNAPSHOT.jar` (main class `com.ludorooms.client.ChatClient`)
+- `client/target/client-1.0.0-SNAPSHOT.jar` (main class `com.ludorooms.client.ChatClient`; contains the server)
+
+Downloads without Java: `.\packaginguild-windows.ps1 [-SkipTests] [-SkipInstaller] [-SkipServer]` → `packaging/out/`
+(installer ≈ 33 MB, portable zip ≈ 31 MB, server zip ≈ 33 MB). See `packaging/README.md`.
 
 ### Run
 ```bash
-java -jar server/target/server-1.0.0-SNAPSHOT.jar          # prints LAN IPs to share
-java -jar client/target/client-1.0.0-SNAPSHOT.jar          # Swing GUI
+java -jar client/target/client-1.0.0-SNAPSHOT.jar          # the app: Host a Game / Join a Game
 java -jar client/target/client-1.0.0-SNAPSHOT.jar --cli    # terminal client (chat + voice only)
+java -jar server/target/server-1.0.0-SNAPSHOT.jar          # dedicated server with its window
+java -jar server/target/server-1.0.0-SNAPSHOT.jar --nogui  # dedicated server in the console
 ```
-For a quick local test, start one server and two clients, both pointed at `127.0.0.1:5000`.
+For a quick local test, start the app twice: Host in one, Join in the other (the list finds it, or type `127.0.0.1`).
 
 The tests bind **free ports** (port 0, `TestServer`), so they run next to a real server on 5000/5001 and next to each other.
 
@@ -366,7 +397,12 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 
 ### Server
 - TCP accept loop with **one virtual thread per client**, plus a shutdown hook.
-- Prints LAN IPv4 addresses on startup.
+- **Runs inside the app** for Host a Game (`LanHost`): next free port pair when 5000/5001 are taken, clean stop (connections closed, ports freed, threads ended).
+- **LAN discovery** answers on UDP 5002 (private sources only, rate-limited, malformed packets ignored); one game per server even when it answers through several adapters (`serverId`, `bestIp`).
+- **Version check**: `NICK|name|version` with another app version is refused with both versions in the message.
+- `ROOMS` lists the open rooms so joiners don't need a code.
+- **Dedicated server window** (`ServerWindow`): LAN addresses, ports, connected players, log tail, Stop; `--nogui` keeps the console banner.
+- Prints LAN IPv4 addresses on startup (console), best first, virtual/VPN adapters left out (`LanAddresses`).
 - Unique nicknames.
 - Room create/join/leave with capacity limits, host migration to the longest-present member, and automatic deletion of empty rooms.
 - Host-only kick.
@@ -400,9 +436,11 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 - Automatic µ-law decode when the payload is 160 bytes.
 
 ### Client: Swing GUI (default)
-- Home → Lobby → Create/Join → Waiting Room → Game screens, using CardLayout. Cross-platform look and feel with a **dark theme**; all colors, fonts and animation timings in `UiTheme`, text contrast checked against WCAG AA. No emoji anywhere (Java on Windows draws them as boxes); icons are painted (`Icons`, `IconButton`).
-- Home: remembers last host/port/nickname (`ClientPrefs`), 5 s connect timeout, 10 s nickname-reply timeout, errors inline.
-- Waiting room: big copyable room code, member rows with avatars in the color and shape they would play (`PlayerColor.seatsFor`), YOU/HOST/MUTED tags, speaking ring, kick (themed confirm), local mute, voice card with real status, Sound and Reduce motion toggles, chat as speech bubbles (grey avatars until there are seats; joins/leaves as small grey lines, other notices in a message strip), Start Game (double-click safe) or a waiting note for non-hosts, warning when > 4 members.
+- Home → (Join a Game) → Waiting Room → Game screens, using CardLayout. Cross-platform look and feel with a **dark theme**; all colors, fonts and animation timings in `UiTheme`, text contrast checked against WCAG AA. No emoji anywhere (Java on Windows draws them as boxes); icons are painted (`Icons`, `IconButton`).
+- Home: nickname (remembered) and two tiles, Host a Game / Join a Game; errors inline (e.g. no free port).
+- Join a Game: the games found on the network (name, address, version, players, waiting/playing; other versions greyed out), refreshed every 0.5 s, and the manual IP + port (remembered). 5 s connect timeout, 10 s reply timeout.
+- Window and taskbar icon (`AppIcon`), window title "Aadukalam".
+- Waiting room: "Hosting on IP:port" with the other LAN IPs, Copy, players connected and the firewall hint (or "Connected to" for joiners), member rows with avatars in the color and shape they would play (`PlayerColor.seatsFor`), YOU/HOST/MUTED tags, speaking ring, kick (themed confirm), local mute, voice card with real status, Sound and Reduce motion toggles, chat as speech bubbles (grey avatars until there are seats; joins/leaves as small grey lines, other notices in a message strip), Start Game (double-click safe) or a waiting note for non-hosts, warning when > 4 members.
 - Game screen:
   - Header: room code, SPECTATING and TEST DICE pills, round icon buttons for sound, reduce motion, mic (status dot), deafen and leave (confirmation). OFF shows as a slashed glyph.
   - Board: rounded pawns in each player's shape with their number, cell-by-cell walk (`UiTheme.PAWN_HOP_MS` per cell; slide with Reduce motion), captured pawns slide home a short pause (`CAPTURE_PAUSE_MS`) after the capturer lands, slow glow on the current player's yard (repaints only that yard).
@@ -421,9 +459,15 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: CLI
 - Full chat, room and voice command set (see 3.5 G), with help text.
 
-### Tests (all passing, 131 total)
+### Tests (all passing, 160 total)
 | Module | Test class | Covers |
 |---|---|---|
+| shared | `RoomSummaryTest` (2), `DiscoveryTest` (4) | ROOMS list and discovery packets round-trip; malformed, foreign or oversized packets ignored; which room a joiner picks |
+| shared | `LanAddressesTest` (4), `AppVersionTest` (2) | Virtual/VPN adapters skipped, best address first, private sources; version from the build, compatibility |
+| server | `LanHostTest` (3) | Stop frees both ports and ends the threads; busy port → next pair; all busy → clear error |
+| server | `RoomsCommandTest` (2), `VersionCheckTest` (2) | ROOMS lists the host's room / empty / needs NICK; another version refused, same or no version accepted |
+| server | `DiscoveryResponderTest` (3), `ServerWindowTest` (2) | Answers queries, ignores junk, rate limits; window vs --nogui, log tail |
+| client | `GameListTest` (4), `DiscoveryBrowserTest` (1) | Games drop off after the timeout, one entry per server at its best address, other versions marked; the browser finds a real responder |
 | shared | `MuLawCodecTest` (2) | Round-trip accuracy, buffer sizes |
 | shared | `ProtocolTest` (2) | Sanitization, truncation |
 | shared | `RoomCodeUtilTest` (3) | Code format and uniqueness, nickname rules |
@@ -499,7 +543,8 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 - No tests for:
   - `START_GAME` by a non-host and joining a full room over the wire (leave, host migration, wrong codes and kick races are covered now).
   - `ServerConnection` message parsing.
-  - `VoiceClient`, `AudioPlayback` mixing and jitter, or any Swing UI.
+  - `VoiceClient`, `AudioPlayback` mixing and jitter, or the Swing screens and the Host/Join flow in `MainFrame` (checked by hand and with a two-window script, not in the suite).
+  - The packaging scripts and workflows (run by hand / on GitHub).
 
 ---
 
@@ -509,7 +554,9 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | # | Issue | Where | Impact |
 |---|---|---|---|
 | S1 | **Fixed on `fix/server`** (public speaker ids; tokens only to their owner; hello accepted only from the TCP host). *Original:* **Voice tokens are broadcast to every room member, and a "hello" packet re-learns the sender address with no other proof.** Any member can send `[victimToken][0]` from their own socket. The relay then forwards the victim's incoming audio to the attacker, and the attacker can speak as the victim. | `Room.getVoiceUsersMapString` (`Room.java`), `VoiceRelay.java` | Voice hijacking and impersonation inside a room |
-| S2 | **No encryption or authentication.** TCP and UDP are plaintext, there are no passwords, and anyone who can reach port 5000 can connect. The room code is the only access control (32^6 ≈ 1 billion codes; wrong codes are now limited per IP). | whole design | Fine on a LAN or Tailscale. Unsafe if exposed directly to the internet. |
+| S2 | **No encryption or authentication.** TCP and UDP are plaintext, there are no passwords, and anyone who can reach port 5000 can connect. Room codes no longer keep anyone out: `ROOMS` lists them and LAN discovery advertises the game. | whole design | Fine for a LAN party or over a VPN with friends. Unsafe if exposed directly to the internet. The README says so. |
+| S7 | **LAN discovery could be abused** to bounce traffic. Mitigated: replies only to private/link-local/loopback sources, ≤ 4 per address and ≤ 50 in total per second, packets > 512 bytes ignored, replies smaller than queries can trigger only a little. | `DiscoveryResponder` | Low |
+| S8 | **The app isn't code-signed.** Windows SmartScreen warns on first start; the README explains "More info → Run anyway". The WiX 3.14 binaries used to build the installer are pinned by SHA-256 (the main tools in that official zip aren't Authenticode-signed). | `packaging/` | Users must trust the download source |
 | S3 | **Fixed** (`BoundedLineReader`). *Original:* **Unbounded line read.** `BufferedReader.readLine()` reads the whole line into memory *before* the 512-byte check runs. | `ClientHandler.java` | Memory denial of service from a single client |
 | S4 | **Fixed** (10 s NICK timeout, `server.max.connections`, per-IP cap with loopback exempt). *Original:* **Unregistered sockets are never timed out.** The inactivity sweeper only checks clients in `nicknameMap`, so a client that never sends `NICK` holds a socket forever. There is also no connection limit. | `ChatServer.java` | Resource exhaustion |
 | S5 | **Fixed** (the relay hands out tokens with `putIfAbsent`). *Original:* Voice tokens are random but not checked for collisions (`10000000 + nextInt(89999999)`). Collisions are unlikely but possible. | `ClientHandler.java` | Mixed-up voice routing (rare) |
@@ -626,7 +673,9 @@ There are **no hardcoded secrets**: the repo has no keys, passwords or tokens.
 - **Players are identified by nickname string** across `Room`, `GameRoom` and the UI, and comparisons are mostly case-insensitive (`equalsIgnoreCase`). Keep that consistent.
 - **Host = `members.get(0)` after migration**, which is join order. Game colors follow join order through `PlayerColor.seatsFor` (two players are RED and YELLOW).
 - **The client detects "left room" by matching the `OK` message text** (`"left room"`) in `ServerConnection.java`. If you reword the server's `OK|Left room …` message, update the client too.
-- **The GUI room capacity is 2–4** (`CreateRoomPanel`) and the server's is 2–8 (`Protocol.MAX_ROOM_CAPACITY`). Ludo supports only 4 colors.
+- **Hosted rooms hold 4** (`MainFrame.HOSTED_ROOM_CAPACITY`, Ludo has 4 colors); the server allows 2–8 (`Protocol.MAX_ROOM_CAPACITY`, the CLI can make bigger rooms where the rest watch).
+- **Host a Game runs the server in the app.** `MainFrame.lanHost` is non-null while hosting; every way out (Leave, game-over Leave, window close, failed join) goes through `disconnect()` / `stopHosting()`, which must stay that way so ports are freed. The host's leave always confirms first.
+- **Discovery format and the app version are compatibility contracts.** Changing `Discovery` fields means bumping its format number; players must run the same `AppVersion` (the server refuses others).
 - **Config lookup depends on the working directory.** Run the JARs from the folder that contains `config.properties`, or rely on the bundled defaults.
 - **Voice is push-to-talk and starts automatically on `ROOM_JOINED`** (the client sends `VOICE_REGISTER` itself). The audio format must match on all clients (8 kHz / 16-bit / mono / LE). µ-law is detected on receive by payload length (160 bytes).
 - **Don't commit build output.** `target/` is ignored. `.agents/` and `skills-lock.json` are ignored too.
