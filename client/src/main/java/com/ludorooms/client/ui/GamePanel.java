@@ -1,5 +1,6 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
 import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
@@ -7,6 +8,7 @@ import com.ludorooms.shared.game.BoardGeometry;
 import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
+import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.ComponentAdapter;
