@@ -32,6 +32,26 @@ public final class Pcm {
         return Math.sqrt(sum / samples);
     }
 
+    // a copy that ramps from silent to full over the frame
+    public static byte[] fadeIn(byte[] pcm) {
+        return ramp(pcm, true);
+    }
+
+    // a copy that ramps from full to silent over the frame
+    public static byte[] fadeOut(byte[] pcm) {
+        return ramp(pcm, false);
+    }
+
+    private static byte[] ramp(byte[] pcm, boolean up) {
+        byte[] out = new byte[pcm.length];
+        int samples = pcm.length / 2;
+        for (int i = 0; i < samples; i++) {
+            double gain = up ? (double) i / samples : 1.0 - (double) i / samples;
+            setSample(out, i, (int) (sample(pcm, i) * gain));
+        }
+        return out;
+    }
+
     // a level in dBFS (0 = full scale, -96 = silence) as an RMS value
     public static double rmsFor(double dbfs) {
         return Short.MAX_VALUE * Math.pow(10, dbfs / 20);

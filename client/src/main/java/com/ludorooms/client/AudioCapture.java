@@ -39,6 +39,7 @@ public class AudioCapture implements Runnable {
     // background hiss isn't sent (audio.noise.gate.dbfs, -90 = off)
     private final NoiseGate gate = new NoiseGate(
             ConfigLoader.getInt("audio.noise.gate.dbfs", (int) NoiseGate.DEFAULT_THRESHOLD_DBFS));
+    private final TalkFades fades = new TalkFades();
 
     public AudioCapture(Consumer<byte[]> frameConsumer) {
         this(frameConsumer, new VoiceStats());
@@ -101,14 +102,17 @@ public class AudioCapture implements Runnable {
                     }
                 }
 
-                if (bytesRead == FRAME_SIZE_BYTES && transmitting.get()) {
-                    if (gate.allow(buffer)) {
-                        byte[] frame = new byte[FRAME_SIZE_BYTES];
-                        System.arraycopy(buffer, 0, frame, 0, FRAME_SIZE_BYTES);
+                if (bytesRead == FRAME_SIZE_BYTES) {
+                    boolean talking = transmitting.get();
+                    boolean send = talking && gate.allow(buffer);
+                    if (!talking) {
+                        gate.reset();
+                    }
+                    // fades in the first frame and sends one fading out after the last: no clicks
+                    byte[] frame = fades.next(buffer, send);
+                    if (frame != null) {
                         frameConsumer.accept(frame);
                     }
-                } else {
-                    gate.reset();
                 }
             } catch (Exception e) {
                 if (running.get()) {

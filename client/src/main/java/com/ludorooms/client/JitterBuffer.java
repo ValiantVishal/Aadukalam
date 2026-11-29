@@ -137,15 +137,7 @@ public final class JitterBuffer {
 
     // the last frame again, fading from full to silent: no click, no gap you notice
     static byte[] fadeOut(byte[] pcm) {
-        byte[] out = new byte[pcm.length];
-        int samples = pcm.length / 2;
-        for (int i = 0; i < samples; i++) {
-            short s = (short) ((pcm[2 * i] & 0xFF) | (pcm[2 * i + 1] << 8));
-            int faded = (int) (s * (1.0 - (double) i / samples));
-            out[2 * i] = (byte) faded;
-            out[2 * i + 1] = (byte) (faded >> 8);
-        }
-        return out;
+        return Pcm.fadeOut(pcm);
     }
 
     // true while a talk spurt is playing
