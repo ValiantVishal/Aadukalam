@@ -10,13 +10,21 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.Random;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * The die, shown next to the current player's card. On your turn it's the roll button:
  * hand cursor, a soft pulsing glow (steady outline with Reduce motion on), click or R to roll.
- * A roll plays a {@link UiTheme#DICE_ROLL_MS} animation: fast faces and shake that slow down
- * smoothly, then the result lands with a small bounce. GamePanel waits for it to land before
- * showing what happens next. Reduce motion shows the result at once.
+ * <p>
+ * Every client plays the same {@link UiTheme#DICE_ROLL_MS} roll for every DICE_RESULT, even
+ * when the value is the same as last time: fast faces and shake that slow down smoothly, then
+ * the result lands with a small bounce. The roller's own die starts tumbling on the click, so
+ * there's no pause while ROLL_DICE goes to the server, but it lands only once DICE_RESULT is
+ * here; the roll still takes DICE_ROLL_MS from the click. GamePanel waits for the landing
+ * before showing what happens next. Reduce motion shows the result at once.
  */
 public class DiceView extends JComponent {
 
@@ -25,20 +33,25 @@ public class DiceView extends JComponent {
     // roll animation: tumble until LAND_AT, then the result bounces until DICE_ROLL_MS
     private static final int ROLL_MS = UiTheme.DICE_ROLL_MS;
     static final int LAND_AT = (int) (ROLL_MS * 0.86);
+    static final int BOUNCE_MS = ROLL_MS - LAND_AT;
     private static final int FIRST_FACE_MS = 45;  // face changes at the start of the tumble...
     private static final int LAST_FACE_MS = 220;  // ...and just before it lands
     private static final double GLOW_PERIOD = 220.0; // ms per radian of the roll-me glow
 
-    private final MainFrame mainFrame;
+    private final Consumer<String> send;
+    private final Supplier<String> myNickname;
+    private final LongSupplier clock;
+    private final BooleanSupplier reduceMotion;
     private final Random random = new Random();
     private final Timer rollTimer = new Timer(UiTheme.FRAME_MS, e -> rollStep());
     private final Timer glowTimer = new Timer(UiTheme.PULSE_FRAME_MS, e -> repaint());
 
     private int face = 0;            // 0 = not rolled yet this turn
-    private int finalValue = 1;
+    private int finalValue = 0;      // 0 = tumbling on our click, DICE_RESULT not here yet
     private long rollStart = 0;
+    private long landAt = 0;         // when the tumble ends and the result shows
     private long lastFaceChange = 0;
-    private boolean rolling = false;
+    private boolean tumbling = false; // the roll animation runs (with or without a value yet)
     private double angle = 0;
     private float shakeX = 0;
     private float shakeY = 0;
@@ -53,7 +66,15 @@ public class DiceView extends JComponent {
     private boolean active = false;       // a match is running
 
     public DiceView(MainFrame mainFrame) {
-        this.mainFrame = mainFrame;
+        this(mainFrame::send, mainFrame::getCurrentNickname, System::currentTimeMillis, ClientPrefs::isReduceMotion);
+    }
+
+    // tests pass their own clock and settings
+    DiceView(Consumer<String> send, Supplier<String> myNickname, LongSupplier clock, BooleanSupplier reduceMotion) {
+        this.send = send;
+        this.myNickname = myNickname;
+        this.clock = clock;
+        this.reduceMotion = reduceMotion;
         setOpaque(false);
         addMouseListener(new MouseAdapter() {
             @Override
@@ -73,12 +94,22 @@ public class DiceView extends JComponent {
         this.onLanded = onLanded != null ? onLanded : () -> { };
     }
 
+    // a roll with a known value is still on its way to landing: what comes next waits for it.
+    // Not while our own die tumbles before DICE_RESULT, or that DICE_RESULT would wait for itself.
     public boolean isRolling() {
-        return rolling;
+        return tumbling && finalValue > 0;
+    }
+
+    boolean isTumbling() {
+        return tumbling;
+    }
+
+    int face() {
+        return face;
     }
 
     public boolean canRoll() {
-        return active && myTurn && !hasRolled && !spectating && !rolling;
+        return active && myTurn && !hasRolled && !spectating && !tumbling;
     }
 
     // click or R
@@ -88,8 +119,12 @@ public class DiceView extends JComponent {
         }
         hasRolled = true;
         awaitingRoll = true;
+        if (!reduceMotion.getAsBoolean()) {
+            startTumble(clock.getAsLong());
+            finalValue = 0; // lands when DICE_RESULT says what we rolled
+        }
         updateAffordance();
-        mainFrame.send(Protocol.CMD_ROLL_DICE);
+        send.accept(Protocol.CMD_ROLL_DICE);
     }
 
     public void onMatchStarted(boolean spectating) {
@@ -116,21 +151,27 @@ public class DiceView extends JComponent {
         if (myTurn) {
             hasRolled = true;
         }
-        finalValue = Math.min(6, Math.max(1, value));
-        setToolTipText((rollerNick.equalsIgnoreCase(mainFrame.getCurrentNickname()) ? "You" : rollerNick)
-                + " rolled a " + finalValue);
-        if (!animate || ClientPrefs.isReduceMotion()) {
+        int result = Math.min(6, Math.max(1, value));
+        setToolTipText((rollerNick.equalsIgnoreCase(myNickname.get()) ? "You" : rollerNick)
+                + " rolled a " + result);
+        if (!animate || reduceMotion.getAsBoolean()) {
             stopRolling();
-            face = finalValue;
+            finalValue = result;
+            face = result;
             updateAffordance();
             onLanded.run();
             return;
         }
-        rolling = true;
-        rollStart = System.currentTimeMillis();
-        lastFaceChange = 0;
+        long now = clock.getAsLong();
+        if (!tumbling || finalValue > 0) {
+            // everyone else's die, and every result, starts its own full roll (a 6 after a 6 too)
+            startTumble(now);
+        }
+        // our own die has been tumbling since the click: it lands on time, or now if the
+        // result came late (the bounce still plays)
+        finalValue = result;
+        landAt = Math.max(rollStart + LAND_AT, now);
         updateAffordance();
-        rollTimer.restart();
         rollStep();
     }
 
@@ -139,6 +180,10 @@ public class DiceView extends JComponent {
         if (awaitingRoll && myTurn) {
             awaitingRoll = false;
             hasRolled = false;
+            if (tumbling && finalValue == 0) {
+                stopRolling();
+                face = 0;
+            }
             updateAffordance();
         }
     }
@@ -147,6 +192,10 @@ public class DiceView extends JComponent {
         active = false;
         myTurn = false;
         awaitingRoll = false;
+        if (tumbling && finalValue == 0) {
+            stopRolling(); // no result is coming for that click
+            face = 0;
+        }
         updateAffordance();
     }
 
@@ -154,9 +203,17 @@ public class DiceView extends JComponent {
         updateAffordance();
     }
 
+    private void startTumble(long now) {
+        tumbling = true;
+        rollStart = now;
+        landAt = Long.MAX_VALUE;
+        lastFaceChange = Long.MIN_VALUE / 2;
+        rollTimer.restart();
+    }
+
     private void stopRolling() {
         rollTimer.stop();
-        rolling = false;
+        tumbling = false;
         angle = 0;
         shakeX = 0;
         shakeY = 0;
@@ -168,10 +225,10 @@ public class DiceView extends JComponent {
         setCursor(clickable ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : Cursor.getDefaultCursor());
         if (clickable) {
             setToolTipText("Click to roll (R)");
-        } else if (face == 0 && !rolling && active && !turnNick.isEmpty()) {
+        } else if (face == 0 && !tumbling && active && !turnNick.isEmpty()) {
             setToolTipText(myTurn ? "Rolling..." : "Waiting for " + turnNick + " to roll");
         }
-        if (clickable && !ClientPrefs.isReduceMotion()) {
+        if (clickable && !reduceMotion.getAsBoolean()) {
             glowTimer.start();
         } else {
             glowTimer.stop();
@@ -179,24 +236,29 @@ public class DiceView extends JComponent {
         repaint();
     }
 
-    // one animation frame: fast faces and shake, slowing down, then land and bounce
-    private void rollStep() {
-        long t = System.currentTimeMillis() - rollStart;
-        if (t >= ROLL_MS) {
+    // one animation frame, also run by tests with their own clock
+    void rollStep() {
+        if (!tumbling) {
+            return;
+        }
+        long now = clock.getAsLong();
+        if (finalValue > 0 && now >= landAt + BOUNCE_MS) {
             stopRolling();
             face = finalValue;
             updateAffordance();
             onLanded.run();
             return;
         }
-        if (t < LAND_AT) {
-            if (t - lastFaceChange >= faceInterval(t) || face == 0) {
+        if (now < landAt) {
+            // fast faces and shake, slowing down; if DICE_RESULT is late it keeps the slow tumble
+            long t = now - rollStart;
+            if (now - lastFaceChange >= faceInterval(t) || face == 0) {
                 int next;
                 do {
                     next = 1 + random.nextInt(6);
                 } while (next == face);
                 face = next;
-                lastFaceChange = t;
+                lastFaceChange = now;
             }
             float strength = (float) tumbleStrength(t);
             shakeX = (random.nextFloat() * 2 - 1) * 6f * strength;
@@ -208,7 +270,7 @@ public class DiceView extends JComponent {
             face = finalValue;
             shakeX = 0;
             angle = 0;
-            double p = (t - LAND_AT) / (double) (ROLL_MS - LAND_AT);
+            double p = (now - landAt) / (double) BOUNCE_MS;
             scale = 1f + (float) (Math.sin(p * Math.PI) * 0.12);
             shakeY = (float) (-Math.sin(p * Math.PI) * 5);
         }
@@ -239,7 +301,7 @@ public class DiceView extends JComponent {
 
         // your turn to roll: glow (pulsing, or a steady outline with Reduce motion on)
         if (canRoll()) {
-            double pulse = ClientPrefs.isReduceMotion() ? 0.7 : (Math.sin(System.currentTimeMillis() / GLOW_PERIOD) + 1) / 2;
+            double pulse = reduceMotion.getAsBoolean() ? 0.7 : (Math.sin(System.currentTimeMillis() / GLOW_PERIOD) + 1) / 2;
             for (int i = 3; i >= 1; i--) {
                 g2.setColor(UiTheme.withAlpha(UiTheme.MOVE_RING, (int) ((60 + 120 * pulse) / i)));
                 g2.setStroke(new BasicStroke(i * 2.4f));

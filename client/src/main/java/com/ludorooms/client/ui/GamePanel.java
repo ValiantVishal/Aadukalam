@@ -370,6 +370,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         lastRoller = rollerNick;
         lastRoll = value;
         SoundEffects.play(SoundEffects.Sound.DICE);
+        boardArea.moveDiceTo(playerColors.get(rollerNick));
         diceView.onDiceResult(rollerNick, value, true);
     }
 

@@ -126,6 +126,15 @@ public class BoardArea extends JPanel {
         }
     }
 
+    // the die goes next to whoever rolled, on every client (normally already there since TURN_CHANGED)
+    public void moveDiceTo(PlayerColor color) {
+        if (color != null && color != diceColor) {
+            diceColor = color;
+            doLayout();
+            repaint();
+        }
+    }
+
     public void stopTimer() {
         turnTimer.stop();
         diceColor = null;
