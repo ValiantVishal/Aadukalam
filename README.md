@@ -196,4 +196,4 @@ threading rules and the game model.
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE).
+© 2026 Aadukalam team. AGPL-3.0, see [LICENSE](LICENSE).
