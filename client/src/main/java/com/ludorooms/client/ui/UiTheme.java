@@ -90,6 +90,35 @@ public final class UiTheme {
     public static final int CARD_RADIUS = 14;
     public static final int GAP = 12;
 
+    // chat bubbles
+    public static final Color CHAT_BUBBLE_OTHER = new Color(0xF1E9D2); // warm cream
+    public static final Color CHAT_TEXT_OTHER = new Color(0x2B2620);   // 12.4:1 on the cream
+    public static final Color CHAT_BUBBLE_SELF = new Color(0x766B3E);  // olive/gold; #8A7F4E gave only 3.6:1
+    public static final Color CHAT_TEXT_SELF = new Color(0xF7F3E6);    // 4.8:1 on the olive
+    public static final Color CHAT_AVATAR_NO_COLOR = BORDER_STRONG;    // no seat yet: grey with a light letter
+    public static final Color CHAT_AVATAR_LETTER_ON_GREY = TEXT_PRIMARY; // 6.2:1 (dark text is 2.4:1)
+    public static final int CHAT_AVATAR = 40;
+    public static final int CHAT_AVATAR_COMPACT = 32;        // when the chat is narrower than CHAT_COMPACT_WIDTH
+    public static final int CHAT_COMPACT_WIDTH = 280;
+    public static final int CHAT_AVATAR_GAP = 10;            // avatar to bubble; the tail sits in this gap
+    public static final int CHAT_TAIL = 7;
+    public static final int CHAT_BUBBLE_RADIUS = 18;        // corner arc (diameter)
+    public static final int CHAT_BUBBLE_PAD_X = 12;
+    public static final int CHAT_BUBBLE_PAD_Y = 8;
+    public static final double CHAT_BUBBLE_MAX_SHARE = 0.75; // of the chat width
+    public static final int CHAT_PAD = 10;                   // around the message list
+    public static final int CHAT_MESSAGE_GAP = 10;           // between groups
+    public static final int CHAT_GROUP_GAP = 4;              // between bubbles of one group
+    public static final long CHAT_GROUP_WINDOW_MS = 60_000;  // same sender within a minute: one group
+    public static final int CHAT_HOVER_DELAY_MS = 300;       // timestamp appears after hovering this long
+    public static final int CHAT_NEAR_BOTTOM = 24;           // px from the end that still counts as "at the newest"
+
+    // game animation (Reduce motion skips these): a die roll from first tumble to landing,
+    // one cell of a pawn's walk, and the beat between a capturing pawn landing and the captured one going home
+    public static final int DICE_ROLL_MS = 1000;
+    public static final int PAWN_HOP_MS = 120;
+    public static final int CAPTURE_PAUSE_MS = 250;
+
     public static Color colorOf(PlayerColor color) {
         return switch (color) {
             case RED -> PLAYER_RED;

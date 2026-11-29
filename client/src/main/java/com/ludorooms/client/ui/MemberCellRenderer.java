@@ -102,18 +102,7 @@ final class MemberCellRenderer extends JPanel implements ListCellRenderer<String
                 g2.setStroke(new BasicStroke(2.5f));
                 g2.drawOval(x + 1, y + 1, SIZE - 2, SIZE - 2);
             }
-            float half = SIZE / 2f;
-            if (playerColor != null) {
-                g2.setColor(UiTheme.colorOf(playerColor));
-                g2.fill(Icons.playerShape(playerColor, x + half, y + half, half - 4));
-            } else {
-                g2.setColor(UiTheme.BORDER_STRONG);
-                g2.fillOval(x + 4, y + 4, SIZE - 8, SIZE - 8);
-            }
-            g2.setFont(UiTheme.FONT_SMALL_BOLD);
-            g2.setColor(UiTheme.TEXT_ON_PLAYER); // dark text: white fails on yellow
-            FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(initial, x + (SIZE - fm.stringWidth(initial)) / 2f, UiTheme.centeredBaseline(fm, y + SIZE / 2f));
+            Icons.paintAvatar(g2, x, y, SIZE, initial, playerColor);
             g2.dispose();
         }
 
