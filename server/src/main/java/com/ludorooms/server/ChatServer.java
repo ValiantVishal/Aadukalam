@@ -126,8 +126,12 @@ public class ChatServer {
             }
             logger.info("Ludo Rooms Server listening on TCP port {}", getTcpPort());
 
+            // voice is forwarded on its own thread and socket, apart from TCP and the game: it takes
+            // no room or game lock and never waits on a client's outbound queue. High priority so
+            // a busy host (it plays too) doesn't hold up everyone's voice.
             Thread voiceThread = new Thread(voiceRelay, "voice-relay-thread");
             voiceThread.setDaemon(true);
+            voiceThread.setPriority(Thread.MAX_PRIORITY - 1);
             voiceThread.start();
             // know whether voice works before the first client can ask for it
             try {
