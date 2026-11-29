@@ -5,9 +5,15 @@
 Play Ludo with friends on the same Wi-Fi, with text chat and push-to-talk voice.
 Nobody needs Java installed.
 
-1. **Download** from the [Releases page](https://github.com/ValiantVishal/Aadukalam/releases).
-   On Windows take `Aadukalam-<version>-windows-setup.exe` (installer). Or take the portable
-   `Aadukalam-<version>-windows-portable.zip`: unzip it and run `Aadukalam\Aadukalam.exe`.
+1. **Download** the latest version:
+   - Windows installer: [Aadukalam-windows-setup.exe](https://github.com/ValiantVishal/Aadukalam/releases/latest/download/Aadukalam-windows-setup.exe)
+   - Windows portable, no install: [Aadukalam-windows-portable.zip](https://github.com/ValiantVishal/Aadukalam/releases/latest/download/Aadukalam-windows-portable.zip).
+     Unzip it and run `Aadukalam\Aadukalam.exe`.
+   - Linux (Debian/Ubuntu): [Aadukalam-linux.deb](https://github.com/ValiantVishal/Aadukalam/releases/latest/download/Aadukalam-linux.deb)
+   - Optional dedicated server: [Aadukalam-server.zip](https://github.com/ValiantVishal/Aadukalam/releases/latest/download/Aadukalam-server.zip)
+
+   Older versions, and macOS when its build succeeded, are on the
+   [Releases page](https://github.com/ValiantVishal/Aadukalam/releases).
 2. **Windows SmartScreen:** the app isn't code-signed, so Windows may say "Windows protected
    your PC". Click **More info**, then **Run anyway**.
 3. **One person clicks Host a Game** and plays too. The game runs on their PC, and their
