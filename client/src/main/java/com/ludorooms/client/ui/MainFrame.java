@@ -438,6 +438,10 @@ public class MainFrame extends JFrame implements UiEventListener {
     }
 
     public static void main(String[] args) {
+        // saved per OS user (java.util.prefs: HKCU\Software\JavaSoft\Prefs\com\ludorooms\client on
+        // Windows), so every client of that user shares it; see it with
+        // -Dorg.slf4j.simpleLogger.defaultLogLevel=debug
+        logger.debug("Reduce motion at startup: {} (Java {})", ClientPrefs.isReduceMotion(), System.getProperty("java.version"));
         SwingUtilities.invokeLater(() -> {
             MainFrame frame = new MainFrame();
             frame.setVisible(true);
