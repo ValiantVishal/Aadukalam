@@ -70,6 +70,8 @@ jobs:
 
   release:
     needs: [windows, linux, macos]
+    # Windows and Linux are required; macOS is optional: its .dmg is attached only if it built
+    if: always() && needs.windows.result == 'success' && needs.linux.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
