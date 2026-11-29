@@ -16,19 +16,20 @@ public class RoomManager {
     private static final Logger logger = LoggerFactory.getLogger(RoomManager.class);
     private final Map<String, Room> activeRooms = new ConcurrentHashMap<>();
 
-    // capacity gets clamped to 2..8
+    // Capacity gets clamped to 2..8. The host is already a member when the room becomes
+    // findable, so a joiner can't slip in first. putIfAbsent claims the code in one step:
+    // two creates drawing the same code can't overwrite each other.
     public Room createRoom(ClientHandler host, int requestedMax) {
         int capacity = Math.max(Protocol.MIN_ROOM_CAPACITY,
                        Math.min(Protocol.MAX_ROOM_CAPACITY, requestedMax));
 
-        String code;
-        // retry if the code is already taken
+        Room room;
         do {
-            code = RoomCodeUtil.generateRoomCode();
-        } while (activeRooms.containsKey(code));
+            room = new Room(RoomCodeUtil.generateRoomCode(), capacity, host);
+            room.addMember(host);
+        } while (activeRooms.putIfAbsent(room.getRoomCode(), room) != null);
 
-        Room room = new Room(code, capacity, host);
-        activeRooms.put(code, room);
+        String code = room.getRoomCode();
         logger.info("Created room {} with capacity {} (Host: {})", code, capacity, host.getNickname());
         return room;
     }

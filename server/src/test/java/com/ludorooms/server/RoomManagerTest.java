@@ -57,7 +57,7 @@ class RoomManagerTest {
     @DisplayName("Should enforce capacity limit and reject additional members when full")
     void testRoomCapacityLimit() {
         Room room = roomManager.createRoom(client1, 2);
-        assertTrue(room.addMember(client1));
+        assertFalse(room.addMember(client1), "the creator is already in");
         assertTrue(room.addMember(client2));
 
         assertTrue(room.isFull());
@@ -94,5 +94,26 @@ class RoomManagerTest {
         }
 
         assertNull(roomManager.getRoom(room.getRoomCode()), "Room should be removed when empty");
+    }
+
+    @Test
+    @DisplayName("A new room is findable only with its creator already inside")
+    void testCreatorIsMemberBeforeRoomIsFindable() {
+        Room room = roomManager.createRoom(client1, 4);
+        assertEquals(java.util.List.of(client1), roomManager.getRoom(room.getRoomCode()).getMembers());
+    }
+
+    @Test
+    @DisplayName("Concurrent creates never share or overwrite a room code")
+    void testConcurrentCreatesGetDistinctRooms() throws Exception {
+        int creates = 2000;
+        java.util.Set<String> codes = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < creates; i++) {
+                pool.submit(() -> codes.add(roomManager.createRoom(new MockClientHandler("h"), 4).getRoomCode()));
+            }
+        }
+        assertEquals(creates, codes.size());
+        assertEquals(creates, roomManager.getActiveRoomCount(), "no room was overwritten");
     }
 }

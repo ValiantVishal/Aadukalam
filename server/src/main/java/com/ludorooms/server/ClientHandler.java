@@ -290,8 +290,7 @@ public class ClientHandler implements Runnable {
             }
         }
 
-        Room room = roomManager.createRoom(this, maxCapacity);
-        room.addMember(this);
+        Room room = roomManager.createRoom(this, maxCapacity); // we're already its first member
         this.currentRoom = room;
 
         sendMessage(Protocol.CMD_ROOM_CREATED + Protocol.SEPARATOR + room.getRoomCode() + Protocol.SEPARATOR + room.getMaxMembers());
