@@ -2,6 +2,7 @@ package com.ludorooms.client;
 
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.MuLawCodec;
+import com.ludorooms.shared.VoiceQos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,6 +27,7 @@ public class VoiceClient {
     private final boolean muLawEnabled;
     private final AtomicBoolean active = new AtomicBoolean(false);
     private final AtomicInteger seqCounter = new AtomicInteger(1);
+    private final VoiceStats stats = new VoiceStats();
 
     private int voiceToken = 0;
     private int serverUdpPort = 5001;
@@ -137,25 +139,32 @@ public class VoiceClient {
         try {
             this.serverAddress = InetAddress.getByName(serverHost);
             this.udpSocket = new DatagramSocket();
+            VoiceQos.mark(udpSocket); // DSCP EF: low-latency queue where the network honors it
             this.active.set(true);
 
             // hello ([token][seq 0], no audio) lets the relay learn our UDP address
             sendHelloPacket();
 
-            this.audioPlayback = new AudioPlayback();
+            this.audioPlayback = new AudioPlayback(stats);
             this.audioPlayback.setDeafened(deafened);
+            // audio threads run above the UI (the board animates at 60 fps) so they're never late;
+            // none of them touches Swing (listeners post to the event bus) and playback never
+            // waits on the network, only on the speaker line
             this.playbackThread = new Thread(audioPlayback, "client-voice-playback");
             this.playbackThread.setDaemon(true);
+            this.playbackThread.setPriority(Thread.MAX_PRIORITY);
             this.playbackThread.start();
 
-            this.audioCapture = new AudioCapture(this::sendAudioFrame);
+            this.audioCapture = new AudioCapture(this::sendAudioFrame, stats);
             this.audioCapture.setTransmitting(transmitting);
             this.captureThread = new Thread(audioCapture, "client-voice-capture");
             this.captureThread.setDaemon(true);
+            this.captureThread.setPriority(Thread.MAX_PRIORITY);
             this.captureThread.start();
 
             this.receiveThread = new Thread(this::receiveLoop, "client-voice-receiver");
             this.receiveThread.setDaemon(true);
+            this.receiveThread.setPriority(Thread.MAX_PRIORITY - 1);
             this.receiveThread.start();
 
             // someone counts as stopped after 1s without packets
@@ -216,6 +225,7 @@ public class VoiceClient {
 
             DatagramPacket packet = new DatagramPacket(packetData, packetData.length, serverAddress, serverUdpPort);
             udpSocket.send(packet);
+            stats.packetSent();
         } catch (Exception e) {
             logger.debug("Error transmitting voice frame: {}", e.getMessage());
         }
@@ -247,9 +257,9 @@ public class VoiceClient {
                     continue;
                 }
 
-                // 160 bytes means the sender used µ-law, 320 is raw PCM
+                // half a frame means the sender used µ-law (one byte per sample), a full frame is PCM
                 byte[] pcmData = payload;
-                if (payloadLen == 160) {
+                if (payloadLen == AudioCapture.FRAME_SIZE_BYTES / 2) {
                     pcmData = MuLawCodec.decode(payload, 0, payloadLen);
                 }
 
@@ -265,6 +275,11 @@ public class VoiceClient {
                 }
             }
         }
+    }
+
+    // the F3 overlay reads this
+    public VoiceStats getStats() {
+        return stats;
     }
 
     public void setConsoleOutput(boolean consoleOutput) {

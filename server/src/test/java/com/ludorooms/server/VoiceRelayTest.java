@@ -13,6 +13,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -215,6 +216,54 @@ class VoiceRelayTest {
             DatagramPacket recv = new DatagramPacket(new byte[1024], 1024);
             bobUdp.receive(recv); // times out if bob's address was forgotten
             assertEquals(328, recv.getLength());
+        }
+    }
+
+    @Test
+    @DisplayName("Voice is forwarded at once, even while the room is locked (game traffic can't hold it up)")
+    void forwardsWhileTheRoomIsLocked() throws Exception {
+        DummyClientHandler alice = new DummyClientHandler("alice", localhost);
+        DummyClientHandler bob = new DummyClientHandler("bob", localhost);
+        Room room = roomWith(alice, bob);
+        int aliceToken = 70707070;
+        int bobToken = 80808080;
+        voiceRelay.registerClient(aliceToken, alice);
+        voiceRelay.registerClient(bobToken, bob);
+
+        java.lang.reflect.Field lockField = Room.class.getDeclaredField("lock");
+        lockField.setAccessible(true);
+        ReentrantLock roomLock = (ReentrantLock) lockField.get(room);
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Thread busyRoom = new Thread(() -> {
+            roomLock.lock(); // as if a game were broadcasting under the room's lock
+            try {
+                held.countDown();
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                roomLock.unlock();
+            }
+        });
+        busyRoom.start();
+        try (DatagramSocket aliceUdp = new DatagramSocket(); DatagramSocket bobUdp = new DatagramSocket()) {
+            assertTrue(held.await(2, TimeUnit.SECONDS));
+            bobUdp.setSoTimeout(RECEIVE_TIMEOUT_MS);
+            send(bobUdp, bobToken, 0, 0);
+            send(aliceUdp, aliceToken, 0, 0);
+            awaitAddresses(bobToken, aliceToken);
+
+            long start = System.nanoTime();
+            send(aliceUdp, aliceToken, 1, 640);
+            DatagramPacket recv = new DatagramPacket(new byte[1024], 1024);
+            bobUdp.receive(recv);
+            long micros = (System.nanoTime() - start) / 1000;
+            assertEquals(8 + 640, recv.getLength());
+            assertTrue(micros < 50_000, "forwarded in " + micros + " us with the room locked");
+        } finally {
+            release.countDown();
+            busyRoom.join(2000);
         }
     }
 
