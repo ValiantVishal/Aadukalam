@@ -47,13 +47,13 @@ class GameListTest {
     void oneEntryPerServer() {
         GameList list = new GameList();
         Discovery.GameInfo ann = new Discovery.GameInfo("Ann's game", AppVersion.current(), 5000, 1, 4, false,
-                "server-1", "10.58.14.23");
+                "server-1", "10.0.0.23");
         list.update("192.168.56.1", ann, 0); // VirtualBox adapter answered first
-        list.update("10.58.14.23", ann, 1);
+        list.update("10.0.0.23", ann, 1);
         list.update("192.168.56.1", ann, 2);
         List<GameList.FoundGame> games = list.current(2);
         assertEquals(1, games.size());
-        assertEquals("10.58.14.23:5000", games.get(0).address());
+        assertEquals("10.0.0.23:5000", games.get(0).address());
     }
 
     @Test

@@ -65,3 +65,6 @@ docs/notes/
 # packaging output and downloaded build tools (WiX)
 packaging/out/
 packaging/.tools/
+
+# private project notes (contributors: see docs/ARCHITECTURE.md)
+PROJECT_CONTEXT.md

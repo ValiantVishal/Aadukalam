@@ -68,6 +68,24 @@ class IntegrationTest {
     }
 
     @Test
+    @DisplayName("TCP Integration: the server cuts chat to MAX_CHAT_LENGTH, whatever the client sends")
+    void testServerCutsLongChat() throws IOException {
+        try (TestClient alice = testServer.connect(); TestClient bob = testServer.connect()) {
+            alice.nick("alice");
+            String code = alice.create(4);
+            bob.nick("bob");
+            bob.join(code);
+            alice.readUntil(Protocol.CMD_MEMBER_JOINED);
+
+            // a raw client skips the UI's own limit; 300 chars still fits in one line
+            bob.send("CHAT|" + "x".repeat(Protocol.MAX_CHAT_LENGTH + 100));
+            String[] parts = alice.readUntil(Protocol.CMD_CHAT).split(Protocol.SEPARATOR_REGEX, -1);
+            assertEquals(4, parts.length); // CHAT|nick|time|text
+            assertEquals("x".repeat(Protocol.MAX_CHAT_LENGTH), parts[3]);
+        }
+    }
+
+    @Test
     @DisplayName("TCP Integration: START_GAME is rejected while a game is running")
     void testStartGameRejectedWhileGameRunning() throws IOException {
         try (TestClient alice = testServer.connect(); TestClient bob = testServer.connect()) {
