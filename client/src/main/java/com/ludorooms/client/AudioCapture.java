@@ -36,6 +36,9 @@ public class AudioCapture implements Runnable {
     private TargetDataLine targetLine;
     private boolean audioAvailable = false;
     private final VoiceStats stats;
+    // background hiss isn't sent (audio.noise.gate.dbfs, -90 = off)
+    private final NoiseGate gate = new NoiseGate(
+            ConfigLoader.getInt("audio.noise.gate.dbfs", (int) NoiseGate.DEFAULT_THRESHOLD_DBFS));
 
     public AudioCapture(Consumer<byte[]> frameConsumer) {
         this(frameConsumer, new VoiceStats());
@@ -99,9 +102,13 @@ public class AudioCapture implements Runnable {
                 }
 
                 if (bytesRead == FRAME_SIZE_BYTES && transmitting.get()) {
-                    byte[] frame = new byte[FRAME_SIZE_BYTES];
-                    System.arraycopy(buffer, 0, frame, 0, FRAME_SIZE_BYTES);
-                    frameConsumer.accept(frame);
+                    if (gate.allow(buffer)) {
+                        byte[] frame = new byte[FRAME_SIZE_BYTES];
+                        System.arraycopy(buffer, 0, frame, 0, FRAME_SIZE_BYTES);
+                        frameConsumer.accept(frame);
+                    }
+                } else {
+                    gate.reset();
                 }
             } catch (Exception e) {
                 if (running.get()) {
