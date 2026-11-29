@@ -53,7 +53,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     private final Map<String, Integer> places = new LinkedHashMap<>(); // nick -> 1st, 2nd...
     private String lastTurnNick = "";
     private int lastRoll = 0;
-    private Timer autoMoveTimer;
     // while the die rolls, what happens next (highlights, moves, next turn...) waits for it to land
     private final Deque<Runnable> afterLanding = new ArrayDeque<>();
 
@@ -175,7 +174,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void setupMatch(Map<String, PlayerColor> assignments) {
-        cancelAutoMove();
         // a rematch can start while someone still has the last game's dialog open
         if (gameOverDialog != null) {
             gameOverDialog.dismiss();
@@ -271,21 +269,12 @@ public class GamePanel extends JPanel implements UiEventListener {
         return finished;
     }
 
-    private void cancelAutoMove() {
-        if (autoMoveTimer != null) {
-            autoMoveTimer.stop();
-            autoMoveTimer = null;
-        }
-    }
-
     private void handlePawnClicked(String pawnId) {
-        cancelAutoMove();
         movePending = true;
         mainFrame.send(Protocol.CMD_MOVE_PAWN + Protocol.SEPARATOR + pawnId);
     }
 
     private void leaveGame() {
-        cancelAutoMove();
         if (ConfirmDialog.ask(this, "Leave the match?",
                 "You'll leave the room too. The others keep playing without you.", "Leave", true)) {
             boardArea.stopTimer();
@@ -351,7 +340,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void applyTurnChanged(String currentTurnNick, long localDeadlineMillis) {
-        cancelAutoMove();
         PlayerColor c = playerColors.get(currentTurnNick);
         boolean isMe = isMe(currentTurnNick);
         myTurn = isMe;
@@ -391,7 +379,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void applyValidMoves(List<String> validPawnIds) {
-        cancelAutoMove();
         lastValidMoves = new ArrayList<>(validPawnIds);
         // empty list = nothing to move; the turn passes right away, so say so.
         // (an empty list after a 6 is the three-6s forfeit, which has its own message)
@@ -400,20 +387,6 @@ public class GamePanel extends JPanel implements UiEventListener {
         }
         // VALID_MOVES goes to everyone, but only the current player may click
         gameBoardPanel.setValidMoves(validPawnIds, myTurn);
-
-        // Auto-move: if it's my turn and only one pawn has a valid move, move it automatically
-        if (myTurn && validPawnIds.size() == 1 && !movePending) {
-            String onlyPawnId = validPawnIds.get(0);
-            int delayMs = ClientPrefs.isReduceMotion() ? 50 : 350;
-            autoMoveTimer = new Timer(delayMs, e -> {
-                if (myTurn && !movePending && lastValidMoves.contains(onlyPawnId)) {
-                    gameBoardPanel.clearValidMoves();
-                    handlePawnClicked(onlyPawnId);
-                }
-            });
-            autoMoveTimer.setRepeats(false);
-            autoMoveTimer.start();
-        }
     }
 
     @Override
@@ -450,7 +423,6 @@ public class GamePanel extends JPanel implements UiEventListener {
     }
 
     private void applyGameOver(String winnerNickname) {
-        cancelAutoMove();
         matchActive = false;
         gameBoardPanel.clearToasts();
         boardArea.stopTimer();
