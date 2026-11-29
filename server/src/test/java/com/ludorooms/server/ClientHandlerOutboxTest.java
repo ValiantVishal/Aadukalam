@@ -18,7 +18,7 @@ class ClientHandlerOutboxTest {
         Socket socket = new Socket();
         ClientHandler handler = new ClientHandler(socket, null, null, null);
 
-        for (int i = 0; i < ClientHandler.OUTBOX_CAPACITY * 2; i++) {
+        for (int i = 0; i < ClientConnection.OUTBOX_CAPACITY * 2; i++) {
             handler.sendMessage("SYSTEM|line " + i);
         }
 
