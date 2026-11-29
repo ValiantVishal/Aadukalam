@@ -40,7 +40,7 @@ public class VoiceRelay implements Runnable {
     private static final Logger logger = LoggerFactory.getLogger(VoiceRelay.class);
     private static final int BUFFER_SIZE = 1024; // bigger than any valid packet, so oversize ones show up as such
     private static final int HEADER_BYTES = 8;
-    private static final int DEFAULT_FRAME_BYTES = 320; // 20 ms of 8 kHz 16-bit mono PCM
+    private static final int DEFAULT_FRAME_BYTES = 640; // 20 ms of 16 kHz 16-bit mono PCM
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final int udpPort;

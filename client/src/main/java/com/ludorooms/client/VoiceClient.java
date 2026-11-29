@@ -249,9 +249,9 @@ public class VoiceClient {
                     continue;
                 }
 
-                // 160 bytes means the sender used µ-law, 320 is raw PCM
+                // half a frame means the sender used µ-law (one byte per sample), a full frame is PCM
                 byte[] pcmData = payload;
-                if (payloadLen == 160) {
+                if (payloadLen == AudioCapture.FRAME_SIZE_BYTES / 2) {
                     pcmData = MuLawCodec.decode(payload, 0, payloadLen);
                 }
 

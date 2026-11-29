@@ -21,7 +21,7 @@ public class AudioPlayback implements Runnable {
 
     private static final Logger logger = LoggerFactory.getLogger(AudioPlayback.class);
 
-    private static final int SAMPLES_PER_FRAME = AudioCapture.FRAME_SIZE_BYTES / 2; // 160 samples per 20 ms frame
+    private static final int SAMPLES_PER_FRAME = AudioCapture.FRAME_SIZE_BYTES / 2; // 320 samples per 20 ms at 16 kHz
     // The speaker line is kept full (write() blocks), so its size is delay: 2 frames = 40 ms.
     // Smaller underruns when the thread is late (GC, a busy PC); bigger only adds delay.
     // -Dvoice.speaker.frames=3 if a slow PC crackles (the F3 overlay counts line underruns).

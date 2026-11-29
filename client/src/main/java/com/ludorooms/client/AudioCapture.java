@@ -9,22 +9,25 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
- * Reads 20ms frames from the mic (8kHz 16-bit mono = 320 bytes). Frames only get
- * passed on while transmitting is on (push-to-talk).
+ * Reads 20 ms frames from the mic (16 kHz 16-bit mono = 640 bytes: wideband, much clearer than
+ * the old 8 kHz phone sound). Frames only get passed on while transmitting is on (push-to-talk).
+ * Bandwidth per talking player: 16000 x 2 bytes = 256 kbit/s of audio, about 270 kbit/s with
+ * UDP/IP headers (50 packets a second); half that with audio.mulaw.enabled.
  */
 public class AudioCapture implements Runnable {
 
     private static final Logger logger = LoggerFactory.getLogger(AudioCapture.class);
 
     public static final AudioFormat AUDIO_FORMAT = new AudioFormat(
-            ConfigLoader.getFloat("audio.sample.rate", 8000.0f),
+            ConfigLoader.getFloat("audio.sample.rate", 16000.0f),
             ConfigLoader.getInt("audio.sample.size.bits", 16),
             ConfigLoader.getInt("audio.channels", 1),
             ConfigLoader.getBoolean("audio.signed", true),
             ConfigLoader.getBoolean("audio.big.endian", false)
     );
 
-    public static final int FRAME_SIZE_BYTES = ConfigLoader.getInt("audio.frame.bytes", 320); // 20 ms frame
+    // 20 ms of audio in the format above (640 bytes at 16 kHz)
+    public static final int FRAME_SIZE_BYTES = (int) (AUDIO_FORMAT.getFrameRate() / 50) * AUDIO_FORMAT.getFrameSize();
 
     private final AtomicBoolean transmitting = new AtomicBoolean(false);
     private final AtomicBoolean running = new AtomicBoolean(true);
