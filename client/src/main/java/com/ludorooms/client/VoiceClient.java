@@ -145,18 +145,24 @@ public class VoiceClient {
 
             this.audioPlayback = new AudioPlayback(stats);
             this.audioPlayback.setDeafened(deafened);
+            // audio threads run above the UI (the board animates at 60 fps) so they're never late;
+            // none of them touches Swing (listeners post to the event bus) and playback never
+            // waits on the network, only on the speaker line
             this.playbackThread = new Thread(audioPlayback, "client-voice-playback");
             this.playbackThread.setDaemon(true);
+            this.playbackThread.setPriority(Thread.MAX_PRIORITY);
             this.playbackThread.start();
 
             this.audioCapture = new AudioCapture(this::sendAudioFrame, stats);
             this.audioCapture.setTransmitting(transmitting);
             this.captureThread = new Thread(audioCapture, "client-voice-capture");
             this.captureThread.setDaemon(true);
+            this.captureThread.setPriority(Thread.MAX_PRIORITY);
             this.captureThread.start();
 
             this.receiveThread = new Thread(this::receiveLoop, "client-voice-receiver");
             this.receiveThread.setDaemon(true);
+            this.receiveThread.setPriority(Thread.MAX_PRIORITY - 1);
             this.receiveThread.start();
 
             // someone counts as stopped after 1s without packets
