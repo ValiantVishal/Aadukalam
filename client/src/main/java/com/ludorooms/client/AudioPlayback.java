@@ -24,6 +24,9 @@ public class AudioPlayback implements Runnable {
 
     private static final int SAMPLES_PER_FRAME = AudioCapture.FRAME_SIZE_BYTES / 2; // 160 samples per 20 ms frame
     private static final int JITTER_FRAMES = 3; // ~60 ms buffer delay
+    // The speaker line is kept full (write() blocks), so its size is delay: 3 frames = 60 ms.
+    // Smaller underruns when the thread is late (GC, a busy PC); bigger only adds delay.
+    static final int SPEAKER_LINE_FRAMES = Integer.getInteger("voice.speaker.frames", 3);
 
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final AtomicBoolean deafened = new AtomicBoolean(false);
@@ -67,8 +70,7 @@ public class AudioPlayback implements Runnable {
 
         try {
             sourceLine = (SourceDataLine) AudioSystem.getLine(info);
-            // Buffer size of ~100 ms
-            sourceLine.open(AudioCapture.AUDIO_FORMAT, AudioCapture.FRAME_SIZE_BYTES * 5);
+            sourceLine.open(AudioCapture.AUDIO_FORMAT, AudioCapture.FRAME_SIZE_BYTES * SPEAKER_LINE_FRAMES);
             sourceLine.start();
             audioAvailable = true;
             stats.playbackBuffer(sourceLine.getBufferSize()); // what the driver really gave us
@@ -185,6 +187,10 @@ public class AudioPlayback implements Runnable {
                     int pcmIndex = i * 2;
                     mixedBuffer[pcmIndex] = (byte) (mixed & 0xFF);
                     mixedBuffer[pcmIndex + 1] = (byte) ((mixed >> 8) & 0xFF);
+                }
+                // the line ran empty before this write: a gap you can hear (we were late)
+                if (sourceLine.available() >= sourceLine.getBufferSize()) {
+                    stats.underrun();
                 }
                 // blocks until the speaker has room: this is the 20 ms clock
                 sourceLine.write(mixedBuffer, 0, AudioCapture.FRAME_SIZE_BYTES);
