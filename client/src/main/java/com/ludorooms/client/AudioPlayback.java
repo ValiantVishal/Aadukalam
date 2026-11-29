@@ -6,12 +6,11 @@ import org.slf4j.LoggerFactory;
 import javax.sound.sampled.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Plays incoming voice. Each speaker gets a small jitter buffer; every frame we take one frame
- * from each speaker and sum them (clamped to 16-bit).
+ * Plays incoming voice. Each speaker gets an adaptive {@link JitterBuffer}; every frame we take
+ * one frame from each speaker and sum them (clamped to 16-bit).
  * <p>
  * The speaker sets the pace: a frame (silence when nobody talks) is written every round, and
  * write() blocks until the line has room for it, so we play exactly as fast as the sound card
@@ -23,10 +22,10 @@ public class AudioPlayback implements Runnable {
     private static final Logger logger = LoggerFactory.getLogger(AudioPlayback.class);
 
     private static final int SAMPLES_PER_FRAME = AudioCapture.FRAME_SIZE_BYTES / 2; // 160 samples per 20 ms frame
-    private static final int JITTER_FRAMES = 3; // ~60 ms buffer delay
     // The speaker line is kept full (write() blocks), so its size is delay: 3 frames = 60 ms.
     // Smaller underruns when the thread is late (GC, a busy PC); bigger only adds delay.
     static final int SPEAKER_LINE_FRAMES = Integer.getInteger("voice.speaker.frames", 3);
+    private static final long FORGET_QUIET_SPEAKER_MS = 2000;
 
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final AtomicBoolean deafened = new AtomicBoolean(false);
@@ -38,14 +37,9 @@ public class AudioPlayback implements Runnable {
     private final VoiceStats stats;
 
     private static class SpeakerStream {
-        int highestSeq = -1;
-        final Queue<byte[]> frameQueue = new ConcurrentLinkedQueue<>();
-        boolean buffering = true;
+        int highestSeq = -1;  // receive thread only
+        final JitterBuffer buffer = new JitterBuffer();
         volatile long lastFrameTime = System.currentTimeMillis();
-        // jitter (stats only): arrival time of the last packet, and the smoothed estimate
-        long lastArrivalNanos = 0;
-        int lastArrivalSeq = -1;
-        double jitterMicros = 0;
     }
 
     public AudioPlayback() {
@@ -57,7 +51,7 @@ public class AudioPlayback implements Runnable {
         AudioFormat f = AudioCapture.AUDIO_FORMAT;
         double bytesPerMs = f.getFrameRate() * f.getFrameSize() / 1000.0;
         stats.lineFormat(AudioCapture.FRAME_SIZE_BYTES / bytesPerMs, bytesPerMs);
-        stats.jitterTarget(JITTER_FRAMES);
+        stats.jitterTarget(JitterBuffer.MIN_TARGET);
         initAudioLine();
     }
 
@@ -92,6 +86,7 @@ public class AudioPlayback implements Runnable {
         return deafened.get();
     }
 
+    // receive thread
     public void enqueueFrame(int token, int seq, byte[] pcmFrame) {
         if (deafened.get()) {
             return;
@@ -107,29 +102,10 @@ public class AudioPlayback implements Runnable {
         }
         int gap = stream.highestSeq == -1 || seq < stream.highestSeq ? 0 : seq - stream.highestSeq - 1;
         stats.packetReceived(gap);
-        trackJitter(stream, seq);
         stream.highestSeq = seq;
         stream.lastFrameTime = System.currentTimeMillis();
-        stream.frameQueue.offer(pcmFrame);
-
-        // cap at ~200ms, drop the oldest
-        while (stream.frameQueue.size() > 10) {
-            stream.frameQueue.poll();
-            stats.queueDrop();
-        }
-    }
-
-    // RFC 3550 interarrival jitter: how far arrivals stray from one frame apart, smoothed over 16
-    private void trackJitter(SpeakerStream stream, int seq) {
-        long now = System.nanoTime();
-        if (stream.lastArrivalSeq >= 0 && seq > stream.lastArrivalSeq) {
-            double expectedMicros = (seq - stream.lastArrivalSeq) * 20_000.0;
-            double d = Math.abs((now - stream.lastArrivalNanos) / 1000.0 - expectedMicros);
-            stream.jitterMicros += (d - stream.jitterMicros) / 16;
-            stats.jitter(Math.round(stream.jitterMicros));
-        }
-        stream.lastArrivalNanos = now;
-        stream.lastArrivalSeq = seq;
+        stream.buffer.offer(seq, pcmFrame, System.nanoTime());
+        stats.jitter(Math.round(stream.buffer.jitterMs() * 1000));
     }
 
     @Override
@@ -148,37 +124,24 @@ public class AudioPlayback implements Runnable {
                     speakerStreams.clear(); // keep writing silence: the line keeps the pace
                 }
 
-                boolean hasAudio = false;
-
+                long queued = 0;
+                int target = JitterBuffer.MIN_TARGET;
                 for (SpeakerStream stream : speakerStreams.values()) {
-                    // wait for a few frames before playing a speaker
-                    if (stream.buffering) {
-                        if (stream.frameQueue.size() >= JITTER_FRAMES) {
-                            stream.buffering = false;
-                        } else {
-                            continue;
-                        }
-                    }
-
-                    byte[] frame = stream.frameQueue.poll();
+                    byte[] frame = stream.buffer.poll();
                     if (frame != null && frame.length >= AudioCapture.FRAME_SIZE_BYTES) {
-                        hasAudio = true;
                         for (int i = 0; i < SAMPLES_PER_FRAME; i++) {
                             int pcmIndex = i * 2;
                             short sample = (short) ((frame[pcmIndex] & 0xFF) | (frame[pcmIndex + 1] << 8));
                             sampleSum[i] += sample;
                         }
-                    } else {
-                        // ran dry, buffer up again
-                        stream.buffering = true;
-                        stats.underrun();
+                    } else if (stream.buffer.isPlaying()) {
+                        stats.underrun(); // a frame missing in the middle of someone talking
                     }
-                }
-                long queued = 0;
-                for (SpeakerStream stream : speakerStreams.values()) {
-                    queued += stream.frameQueue.size();
+                    queued += stream.buffer.depth();
+                    target = Math.max(target, stream.buffer.target());
                 }
                 stats.queued(queued);
+                stats.jitterTarget(target);
                 stats.playbackFill(sourceLine.getBufferSize() - sourceLine.available());
 
                 // clamp to 16-bit (all zeros = silence when nobody talks)
@@ -195,12 +158,11 @@ public class AudioPlayback implements Runnable {
                 // blocks until the speaker has room: this is the 20 ms clock
                 sourceLine.write(mixedBuffer, 0, AudioCapture.FRAME_SIZE_BYTES);
 
-                if (!hasAudio) {
-                    // forget speakers that have been quiet for 2s
-                    long now = System.currentTimeMillis();
-                    speakerStreams.entrySet().removeIf(e -> e.getValue().frameQueue.isEmpty()
-                            && (now - e.getValue().lastFrameTime > 2000));
-                }
+                // forget speakers that have been quiet for a while
+                long now = System.currentTimeMillis();
+                speakerStreams.entrySet().removeIf(e -> e.getValue().buffer.depth() == 0
+                        && !e.getValue().buffer.isPlaying()
+                        && now - e.getValue().lastFrameTime > FORGET_QUIET_SPEAKER_MS);
             } catch (Exception e) {
                 if (running.get()) {
                     logger.debug("Error during audio playback: {}", e.getMessage());
