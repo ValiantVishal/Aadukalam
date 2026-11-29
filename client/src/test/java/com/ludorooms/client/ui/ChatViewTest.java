@@ -24,12 +24,12 @@ class ChatViewTest {
     @Test
     void recolorKeepsAPlayersAvatarsTheSame() {
         ChatView view = view();
-        view.appendChat("Mathi", "10:00:00", "hi before the game", false);
-        view.appendNotice("Mathi joined the room.");
-        view.appendChat("Vishal", "10:00:05", "hello", true);
-        view.appendChat("Mathi", "10:01:30", "in the game", false, PlayerColor.YELLOW);
+        view.appendChat("Ben", "10:00:00", "hi before the game", false);
+        view.appendNotice("Ben joined the room.");
+        view.appendChat("Ann", "10:00:05", "hello", true);
+        view.appendChat("Ben", "10:01:30", "in the game", false, PlayerColor.YELLOW);
 
-        view.recolor(nick -> nick.equals("Mathi") ? PlayerColor.YELLOW : nick.equals("Vishal") ? PlayerColor.RED : null);
+        view.recolor(nick -> nick.equals("Ben") ? PlayerColor.YELLOW : nick.equals("Ann") ? PlayerColor.RED : null);
         List<ChatView.Entry> entries = view.entries();
         assertEquals(PlayerColor.YELLOW, entries.get(0).color, "the older message too");
         assertNull(entries.get(1).color, "notices have no avatar");
