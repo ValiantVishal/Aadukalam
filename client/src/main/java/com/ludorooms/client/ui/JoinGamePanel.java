@@ -70,11 +70,14 @@ public class JoinGamePanel extends JPanel {
         gbc.insets = new Insets(0, 0, 6, 0);
         gameRows.setLayout(new BoxLayout(gameRows, BoxLayout.Y_AXIS));
         gameRows.setBackground(UiTheme.BG_INPUT);
-        JPanel rowsTop = new JPanel(new BorderLayout()); // rows stay at the top of the scroll area
+        // rows stay at the top and as wide as the list, so the Join buttons are always visible
+        JPanel rowsTop = new WidthTrackingPanel();
         rowsTop.setBackground(UiTheme.BG_INPUT);
         rowsTop.add(gameRows, BorderLayout.NORTH);
         JScrollPane listScroll = new JScrollPane(rowsTop);
+        listScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         UiTheme.styleScroll(listScroll);
+        listScroll.getViewport().setBackground(UiTheme.BG_INPUT);
         listScroll.setPreferredSize(new Dimension(CARD_WIDTH, LIST_HEIGHT));
         card.add(listScroll, gbc);
 
@@ -228,10 +231,10 @@ public class JoinGamePanel extends JPanel {
         JPanel text = new JPanel(new GridLayout(2, 1, 0, 2));
         text.setOpaque(false);
         text.add(UiTheme.label(info.name(), UiTheme.FONT_BODY_BOLD, ok ? UiTheme.TEXT_PRIMARY : UiTheme.TEXT_MUTED));
-        String state = info.inProgress() ? "match in progress, you'll watch" : "waiting to start";
+        String state = info.inProgress() ? "playing, you'd watch" : "waiting";
         String dot = "  \u00B7  ";
-        text.add(UiTheme.label(game.address() + dot + info.players() + "/" + info.capacity() + " players" + dot
-                + state + dot + "v" + AppVersion.display(info.version()), UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED));
+        text.add(UiTheme.label(game.address() + dot + "v" + AppVersion.display(info.version()) + dot
+                + info.players() + "/" + info.capacity() + " players" + dot + state, UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED));
         row.add(text, BorderLayout.CENTER);
 
         JButton join = ok ? ThemedButtonUI.primary("Join") : ThemedButtonUI.secondary("Other version");
@@ -276,6 +279,39 @@ public class JoinGamePanel extends JPanel {
             setJoining(false);
             showError(message);
         });
+    }
+
+    // a list body that scrolls up and down only: it always has the viewport's width
+    private static final class WidthTrackingPanel extends JPanel implements Scrollable {
+        WidthTrackingPanel() {
+            super(new BorderLayout());
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return visible.height;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        // fill the list's height when there are only a few games, scroll when there are many
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return getParent() instanceof JViewport viewport && viewport.getHeight() > getPreferredSize().height;
+        }
     }
 
     private void setJoining(boolean joining) {
