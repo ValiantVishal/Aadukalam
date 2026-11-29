@@ -157,7 +157,7 @@ Aadukalam/
             ├── GameNotices.java     Server SYSTEM lines and captures → short messages above the board
             ├── BoardArea.java       Lays out the board, the 4 player cards beside their yards, and the die; turn timer tick
             ├── PlayerCard.java      Player card: shape, name, tags, pawns home, place pill, draining turn timer, mute menu
-            ├── DiceView.java        Clickable die with a ~1 s roll animation (UiTheme.DICE_ROLL_MS); glow on your turn
+            ├── DiceView.java        Clickable die with a ~1.4 s roll animation (UiTheme.DICE_ROLL_MS); glow on your turn
             ├── GameBoardPanel.java  Pawns (walk/slide animation, fan-out, click-to-move), turn-yard pulse, event strip
             ├── BoardRenderer.java   Paints the static board (frame, yards, track, home columns, centre, stars)
             ├── BoardToasts.java     Short event messages (queue, fades) painted in a strip; shared by both strips
@@ -274,10 +274,10 @@ Client → relay: `[int32 voiceToken][int32 seq][payload]`. Relay → listeners:
 **E. Play Ludo**
 1. Host → `START_GAME`. The server seats the first 4 members by join order with `PlayerColor.seatsFor`: 2 players RED and YELLOW (diagonal), 3 players RED, GREEN, YELLOW, 4 players all. It broadcasts `GAME_STARTED` (then `TEST_DICE` if the dice are fixed) and `TURN_CHANGED`. Turns go clockwise RED → GREEN → YELLOW → BLUE, skipping unused colors.
 2. All clients switch to the Game screen. Each player's card sits beside their yard; the die sits next to the current player's card.
-3. On your turn, click the die (or press R) → `ROLL_DICE`. The server broadcasts `DICE_RESULT` and then `VALID_MOVES`. Every client plays the ~1 s roll animation and shows what follows only after the die lands.
+3. On your turn, click the die (or press R) → `ROLL_DICE`. The server broadcasts `DICE_RESULT` and then `VALID_MOVES`. Every client plays the ~1.4 s roll animation and shows what follows only after the die lands.
 4. If there are no legal moves, the turn passes automatically. Otherwise, click a highlighted pawn (or press 1–4) → `MOVE_PAWN|RED-0`. The server broadcasts `PAWN_MOVED` and any `PAWN_CAPTURED`.
 5. Rolling a 6, capturing, or finishing a pawn gives an extra turn. Three 6s in a row forfeit the turn. A pawn may not land on its own color's pawn except on a start or star square.
-6. Each turn has a 15 s timer (`game.turn.timeout.seconds`). When it runs out, the server auto-rolls and auto-moves the first legal pawn.
+6. Each turn has a 15 s timer (`game.turn.timeout.seconds`). When it runs out, the turn is skipped: nothing is rolled or moved, an extra turn from a 6 is lost, and everyone sees "Time's up for <name>, turn skipped".
 7. A player with all 4 pawns home gets the next place (`PLAYER_FINISHED`) and is skipped from then on. When one player is left (or leavers leave one), they get the last place and the server sends `GAME_OVER`. The dialog shows the ranking and offers **Back to Room** (default, also the window X: everyone stays in the room and the host can start a **rematch**) or **Leave Room** (sends `LEAVE`).
 
 **F. Leave / kick / disconnect**
@@ -380,7 +380,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
   - **No sharing with your own token except on safe squares:** a pawn may not land on a square already holding a pawn of its own color, on the track or in the home column, unless that square is a start or star square. The final home (step 58) holds all 4. Blocked pawns are left out of `VALID_MOVES` and a `MOVE_PAWN` for them is rejected. Opponents never block: on a normal square they are captured, on a safe square anyone can share.
   - Extra turn on a 6, a capture, or a finish. Three 6s in a row forfeit the turn.
   - If there are no legal moves, the turn passes automatically.
-  - 15 s turn timeout with auto-roll and auto-move.
+  - 15 s turn timeout: the turn is skipped (no roll, no move, no extra turn).
   - **Rankings:** a player with all 4 pawns home gets the next place (`PLAYER_FINISHED`), gets no extra turn, and is skipped from then on. When one player is still playing, they get the last place and `GAME_OVER` is sent (with 2 players, at the first finish). If leavers bring the active count to one, the same happens.
 - `Dice` test hook (`setFixedRoll`) and the `game.dice.fixed.value` debug setting, with a startup WARNING and `TEST_DICE` to clients when it is on.
 - **Hardening (`fix/server`):**
@@ -407,7 +407,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
   - Header: room code, SPECTATING and TEST DICE pills, round icon buttons for sound, reduce motion, mic (status dot), deafen and leave (confirmation). OFF shows as a slashed glyph.
   - Board: rounded pawns in each player's shape with their number, cell-by-cell walk (`UiTheme.PAWN_HOP_MS` per cell; slide with Reduce motion), captured pawns slide home a short pause (`CAPTURE_PAUSE_MS`) after the capturer lands, slow glow on the current player's yard (repaints only that yard).
   - Player cards beside each yard: shape, name, YOU/HOST/MUTED/LEFT tags, pawns home, a gold place pill once finished, the current player's glow and draining 15 s bar (red in the last 5 s, with a tick sound on your turn). Right-click, M or Shift+F10 on a card mutes that player.
-  - The die sits next to the current player's card; on your turn it glows and you click it (or press R). ~1 s roll animation (`UiTheme.DICE_ROLL_MS`) seen by everyone, the tumble slowing down before it lands; highlights, moves and the next turn wait for it to land. Reduce motion shows the result at once.
+  - The die sits next to the current player's card; on your turn it glows and you click it (or press R). ~1.4 s roll animation (`UiTheme.DICE_ROLL_MS`) seen by everyone, the tumble slowing down clearly before it lands; highlights, moves and the next turn wait for it to land, and the die moves on to the next player only after the pawn (and any captured pawn) has finished moving. Reduce motion shows the result at once.
   - Only the current player can click movable pawns (gold ring); others see a faint hint.
   - Event strip above the board for turns, extra turns, captures, timeouts, three 6s, places, joins/leaves and errors (red). The chat only shows what players type.
   - Taskbar flash + title change when it's your turn and the window is in the background.
@@ -421,7 +421,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 ### Client: CLI
 - Full chat, room and voice command set (see 3.5 G), with help text.
 
-### Tests (all passing, 118 total)
+### Tests (all passing, 131 total)
 | Module | Test class | Covers |
 |---|---|---|
 | shared | `MuLawCodecTest` (2) | Round-trip accuracy, buffer sizes |
@@ -441,7 +441,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | server | `RoomManagerTest` (6) | Create, capacity, host transfer, empty-room removal, creator inside before the room is findable, 2000 concurrent creates |
 | server | `RateLimiterTest` (1) | 6th message blocked |
 | server | `RuleEngineTest` (6) | Yard exit, exact finish, safe cell, capture, no moves, win |
-| server | `GameRoomTest` (8) | Start, auto-pass on no move, three-sixes forfeit, TURN_CHANGED millis, GAME_STATE snapshot, three-6s on timeout announced, 15 s default, stale timeout ignored |
+| server | `GameRoomTest` (15) | Start, auto-pass on no move, three-sixes forfeit, TURN_CHANGED millis, GAME_STATE snapshot, 15 s default, stale timeout ignored, auto-move of a single board pawn (5), timeout skips the turn before and after rolling, timeout clears the 6s in a row |
 | server | `TurnTimerFailureTest` (2) | A failing timeout passes the turn; a stale failing timeout does nothing |
 | server | `GameSeatingTest` (4) | Seats for 2/3/4 players, clockwise turns, 5th member watches |
 | server | `GameRankingTest` (6) | Places, finished players skipped, last player ranked, leavers, places in GAME_STATE |
@@ -449,8 +449,9 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | server | `TestDiceTest` (4) | Shipped config has random dice; TEST_DICE sent only when the dice are fixed |
 | client | `CommandParserTest` (3) | Chat, room and voice command parsing |
 | client | `ChatViewTest` (7) | Bubble wrapping (redone only when the width changes), grouping within a minute, left/right layout, 75% width in the narrow sidebar, no overlaps, chat color contrast |
-| client | `AnimationTimingTest` (3) | Dice and hop timings ~40% slower, the tumble slows down smoothly, one hop takes `PAWN_HOP_MS` |
-| client | `AutoMoveTest` (6) | The only legal pawn moves on its own, only on your turn, never twice; short delay |
+| client | `AnimationTimingTest` (3) | 1.4 s roll and slower hops, the tumble slows down smoothly and clearly, one hop takes `PAWN_HOP_MS` |
+| client | `DiceViewTest` (7) | Every DICE_RESULT animates (same value twice too, non-rollers too), the roller tumbles on click and lands on the result, late result, rejected roll, Reduce motion |
+| client | `AnimationGateTest` (5) | The next turn waits for the die and the pawn walk (and a capture going home), order kept |
 
 ### Rule audit
 | Rule | Where | Test |
@@ -458,7 +459,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | Need a 6 to leave the yard | `RuleEngine.isMoveLegal` | `RuleEngineTest.testLeavingYardNeedsSix` |
 | Leaving lands on own start square | `RuleEngine.applyMove` + `PlayerColor.startOffset` | `RuleAuditTest.testLeavingYardLandsOnOwnStart` |
 | Extra turn on 6 / capture / reaching home | `RuleEngine.applyMove` → `GameRoom.doMove` | `RuleEngineTest.testLeavingYardNeedsSix`, `testCaptureSendsPawnToYardAndGrantsExtraTurn`, `testExactRollRequiredToFinish` |
-| Three 6s forfeit | `GameRoom.handleRoll`, `handleTurnTimeout` | `GameRoomTest.testThreeSixesForfeitsTurn`, `testTimeoutThirdSixAnnouncesForfeit` |
+| Three 6s forfeit | `GameRoom.handleRoll` | `GameRoomTest.testThreeSixesForfeitsTurn`, `testTimeoutClearsTheSixesInARow` |
 | Clockwise along own path into own home column | `BoardGeometry` | `RuleAuditTest.testPathIsClockwiseIntoOwnHomeColumn` |
 | Exact roll to finish | `RuleEngine.isMoveLegal` | `RuleEngineTest.testExactRollRequiredToFinish` |
 | Finished tokens can't be selected | `RuleEngine.isMoveLegal` | `RuleAuditTest.testFinishedTokenCannotMove` |
@@ -476,6 +477,7 @@ Based on the code and the git history: 9 commits between 2026-08-13 and 2026-10-
 | Diagonal seats for 2 players, clockwise turns | `PlayerColor.seatsFor`, `GameRoom.startMatch` | `GameSeatingTest`, `PlayerColorTest` |
 | Rankings: finished players sit out, last one ranked | `GameRoom.doMove`, `advanceTurn`, `endWithRanking` | `GameRankingTest` |
 | 15 s turn timer | `GameRoom.DEFAULT_TURN_TIMEOUT_SECONDS`, `config.properties` | `GameRoomTest.testDefaultTurnIsFifteenSeconds` |
+| Timeout skips the turn: no roll, no move, extra turn lost | `GameRoom.handleTurnTimeout` | `GameRoomTest.testTimeoutBeforeRollingSkipsTheTurn`, `testTimeoutAfterRollingSkipsTheMoveAndTheExtraTurn` |
 
 ---
 

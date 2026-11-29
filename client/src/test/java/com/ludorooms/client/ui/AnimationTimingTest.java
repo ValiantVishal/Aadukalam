@@ -11,9 +11,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class AnimationTimingTest {
 
     @Test
-    void timingsAreAboutFortyPercentSlowerThanBefore() {
-        // before: a 700 ms roll and about 85 ms per cell
-        assertEquals(1.4, UiTheme.DICE_ROLL_MS / 700.0, 0.05);
+    void timingsAreSlowerThanBefore() {
+        // before: a 700 ms roll and about 85 ms per cell; the roll is now about 1.4 s
+        assertEquals(1400, UiTheme.DICE_ROLL_MS);
         assertEquals(1.4, UiTheme.PAWN_HOP_MS / 85.0, 0.05);
         assertTrue(UiTheme.CAPTURE_PAUSE_MS > 0);
     }
@@ -36,7 +36,9 @@ class AnimationTimingTest {
         }
         assertEquals(1.0, DiceView.tumbleStrength(0), 1e-9);
         assertEquals(0.0, DiceView.tumbleStrength(DiceView.LAND_AT), 1e-9);
-        assertTrue(DiceView.faceInterval(DiceView.LAND_AT) > 3 * DiceView.faceInterval(0));
+        assertTrue(DiceView.faceInterval(DiceView.LAND_AT) > 5 * DiceView.faceInterval(0));
+        // a clear slow-down: the last fifth of the tumble shows only a few, slow faces
+        assertTrue(DiceView.faceInterval((long) (DiceView.LAND_AT * 0.8)) >= 200);
         assertTrue(DiceView.LAND_AT < UiTheme.DICE_ROLL_MS, "time left for the landing bounce");
     }
 

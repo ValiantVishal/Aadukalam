@@ -123,21 +123,61 @@ public class GameRoomTest {
     }
 
     @Test
-    public void testTimeoutThirdSixAnnouncesForfeit() {
-        gameRoom.getDice().setFixedRoll(6);
+    public void testTimeoutBeforeRollingSkipsTheTurn() {
+        gameRoom.getDice().setFixedRoll(6); // a roll would bring a pawn out: none must happen
         gameRoom.startMatch();
-        // two 6s by hand (each 6 gives an extra turn), then the timer rolls the third
-        gameRoom.handleRoll(aliceHandler);
-        gameRoom.handleMove(aliceHandler, "RED-0");
-        gameRoom.handleRoll(aliceHandler);
-        gameRoom.handleMove(aliceHandler, "RED-0");
-        sentToAlice.clear();
+        sentToBob.clear();
 
         // what the turn timer runs when it fires (called directly: no waiting for the clock)
         gameRoom.onTurnTimer(gameRoom.getTurnSerial());
 
-        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_SYSTEM) && m.contains("Three consecutive 6s")));
         assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertNoRollOrMove(sentToBob);
+        assertTrue(sentToBob.contains(Protocol.CMD_SYSTEM + Protocol.SEPARATOR + "Time's up for alice, turn skipped."), "got " + sentToBob);
+        assertTrue(gameRoom.getPlayers().get(0).getPawns().stream().allMatch(Pawn::isInYard));
+    }
+
+    @Test
+    public void testTimeoutAfterRollingSkipsTheMoveAndTheExtraTurn() {
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.startMatch();
+        gameRoom.handleRoll(aliceHandler); // a 6: four pawns could come out, alice doesn't pick
+        sentToBob.clear();
+
+        gameRoom.onTurnTimer(gameRoom.getTurnSerial());
+
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname(), "the 6's extra turn is lost");
+        assertNoRollOrMove(sentToBob);
+        assertTrue(gameRoom.getPlayers().get(0).getPawns().stream().allMatch(Pawn::isInYard));
+        // a late MOVE_PAWN from alice is refused
+        sentToAlice.clear();
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_ERR)));
+    }
+
+    @Test
+    public void testTimeoutClearsTheSixesInARow() {
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.startMatch();
+        // two 6s by hand, each with its extra turn, then alice runs out of time
+        gameRoom.handleRoll(aliceHandler);
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        gameRoom.handleRoll(aliceHandler);
+        gameRoom.handleMove(aliceHandler, "RED-0");
+        gameRoom.onTurnTimer(gameRoom.getTurnSerial());
+        gameRoom.onTurnTimer(gameRoom.getTurnSerial()); // bob too
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+        sentToAlice.clear();
+
+        gameRoom.handleRoll(aliceHandler); // a fresh first 6, not a third
+
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.contains("Three consecutive 6s")), "got " + sentToAlice);
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+    }
+
+    private static void assertNoRollOrMove(List<String> sent) {
+        assertFalse(sent.stream().anyMatch(m -> m.startsWith(Protocol.CMD_DICE_RESULT)
+                || m.startsWith(Protocol.CMD_PAWN_MOVED)), "a timeout never rolls or moves, got " + sent);
     }
 
     @Test
@@ -210,5 +250,95 @@ public class GameRoomTest {
         assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
         assertTrue(sentToAlice.stream().anyMatch(m -> m.contains("Three consecutive 6s")));
         assertTrue(sentToBob.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|bob")));
+    }
+
+    @Test
+    public void testSingleBoardPawnAutoMovesWhenValid() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        Pawn pawn = alice.getPawns().get(0);
+        pawn.setSteps(5); // only RED-0 is on the board; RED-1..3 in yard
+
+        sentToAlice.clear();
+        sentToBob.clear();
+        gameRoom.getDice().setFixedRoll(4);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(9, pawn.getSteps());
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.equals(Protocol.CMD_PAWN_MOVED + "|RED-0|9")));
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_VALID_MOVES)));
+        assertTrue(sentToBob.stream().anyMatch(m -> m.startsWith(Protocol.CMD_TURN_CHANGED + "|bob")));
+    }
+
+    @Test
+    public void testSingleBoardPawnInvalidMovePassesTurn() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        Pawn pawn = alice.getPawns().get(0);
+        pawn.setSteps(56); // needs 2 to finish; other 3 in yard
+
+        sentToAlice.clear();
+        sentToBob.clear();
+        gameRoom.getDice().setFixedRoll(4);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(56, pawn.getSteps());
+        assertEquals("bob", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.contains(Protocol.CMD_VALID_MOVES + "|"));
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_PAWN_MOVED)));
+    }
+
+    @Test
+    public void testSingleBoardPawnWithYardPawnsDoesNotAutoMoveOnSix() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        Pawn pawn = alice.getPawns().get(0);
+        pawn.setSteps(5); // RED-1..3 still in yard
+
+        sentToAlice.clear();
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(5, pawn.getSteps());
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname());
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_VALID_MOVES + "|RED-0,RED-1")));
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_PAWN_MOVED)));
+    }
+
+    @Test
+    public void testSingleBoardPawnAutoMovesOnSixWhenOthersFinished() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        alice.getPawns().get(0).setSteps(58);
+        alice.getPawns().get(1).setSteps(58);
+        alice.getPawns().get(2).setSteps(58);
+        Pawn last = alice.getPawns().get(3);
+        last.setSteps(10); // only active pawn on the board
+
+        sentToAlice.clear();
+        gameRoom.getDice().setFixedRoll(6);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(16, last.getSteps());
+        assertEquals("alice", gameRoom.getCurrentPlayer().getNickname()); // extra turn from 6
+        assertTrue(sentToAlice.stream().anyMatch(m -> m.equals(Protocol.CMD_PAWN_MOVED + "|RED-3|16")));
+    }
+
+    @Test
+    public void testMultipleBoardPawnsDoNotAutoMoveEvenWithOneLegalMove() {
+        gameRoom.startMatch();
+        Player alice = gameRoom.getPlayers().get(0);
+        alice.getPawns().get(0).setSteps(6);
+        alice.getPawns().get(1).setSteps(4); // blocked from moving by 2 onto RED-0
+
+        sentToAlice.clear();
+        gameRoom.getDice().setFixedRoll(2);
+        gameRoom.handleRoll(aliceHandler);
+
+        assertEquals(6, alice.getPawns().get(0).getSteps());
+        assertEquals(4, alice.getPawns().get(1).getSteps());
+        assertTrue(sentToAlice.contains(Protocol.CMD_VALID_MOVES + "|RED-0"));
+        assertFalse(sentToAlice.stream().anyMatch(m -> m.startsWith(Protocol.CMD_PAWN_MOVED)));
     }
 }
