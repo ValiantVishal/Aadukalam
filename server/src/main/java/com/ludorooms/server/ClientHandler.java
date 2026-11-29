@@ -389,9 +389,18 @@ public class ClientHandler implements Runnable {
         logger.info("Client {} registered voice (speaker {})", nickname, speakerId);
     }
 
-    private void handleChat(String[] parts) {
-        if (currentRoom == null) {
+    // currentRoom read once: a kick on the host's thread can clear it between two reads
+    private Room roomOrError() {
+        Room room = currentRoom;
+        if (room == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
+        }
+        return room;
+    }
+
+    private void handleChat(String[] parts) {
+        Room room = roomOrError();
+        if (room == null) {
             return;
         }
         if (parts.length < 2 || parts[1].isBlank()) {
@@ -412,15 +421,14 @@ public class ClientHandler implements Runnable {
         String timestamp = LocalTime.now().format(TIME_FORMATTER);
         String wireChat = Protocol.CMD_CHAT + Protocol.SEPARATOR + nickname + Protocol.SEPARATOR + timestamp + Protocol.SEPARATOR + sanitized;
 
-        currentRoom.broadcast(wireChat, null);
+        room.broadcast(wireChat, null);
     }
 
     // Not synchronized: the host must not hold its own lock while the target's is taken
     // (onKicked), or two handlers could wait on each other.
     private void handleKick(String[] parts) {
-        Room room = currentRoom;
+        Room room = roomOrError();
         if (room == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
             return;
         }
         if (!this.equals(room.getHost())) {
@@ -473,35 +481,28 @@ public class ClientHandler implements Runnable {
     }
 
     private void handleList() {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
+        Room room = roomOrError();
+        if (room != null) {
+            sendMessage(Protocol.CMD_MEMBERS + Protocol.SEPARATOR + room.getMemberListString());
         }
-        sendMessage(Protocol.CMD_MEMBERS + Protocol.SEPARATOR + currentRoom.getMemberListString());
     }
 
     private synchronized void handleStartGame() {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
+        Room room = roomOrError();
+        if (room == null) {
             return;
         }
-        String error = currentRoom.startGame(this);
+        String error = room.startGame(this);
         if (error != null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + error);
         }
     }
 
     private void handleRollDice() {
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
+        GameRoom game = gameOrError();
+        if (game != null) {
+            game.handleRoll(this);
         }
-        GameRoom game = currentRoom.getActiveGame();
-        if (game == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Game has not started yet.");
-            return;
-        }
-        game.handleRoll(this);
     }
 
     private void handleMovePawn(String[] parts) {
@@ -509,16 +510,22 @@ public class ClientHandler implements Runnable {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Usage: MOVE_PAWN|<pawnId>");
             return;
         }
-        if (currentRoom == null) {
-            sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "You are not in a room.");
-            return;
+        GameRoom game = gameOrError();
+        if (game != null) {
+            game.handleMove(this, parts[1].trim());
         }
-        GameRoom game = currentRoom.getActiveGame();
+    }
+
+    private GameRoom gameOrError() {
+        Room room = roomOrError();
+        if (room == null) {
+            return null;
+        }
+        GameRoom game = room.getActiveGame();
         if (game == null) {
             sendMessage(Protocol.CMD_ERR + Protocol.SEPARATOR + "Game has not started yet.");
-            return;
         }
-        game.handleMove(this, parts[1].trim());
+        return game;
     }
 
     // Never blocks and takes no lock, so it's safe to call while holding a Room or GameRoom lock.
