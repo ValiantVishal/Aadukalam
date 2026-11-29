@@ -6,6 +6,7 @@ import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.server.ChatServer;
 import com.ludorooms.server.LanHost;
+import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.ConfigLoader;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.RoomSummary;
@@ -326,7 +327,7 @@ public class MainFrame extends JFrame implements UiEventListener {
                 connection.connect();
                 this.currentNickname = nickname;
 
-                connection.send(Protocol.CMD_NICK + Protocol.SEPARATOR + nickname);
+                connection.send(Protocol.CMD_NICK + Protocol.SEPARATOR + nickname + Protocol.SEPARATOR + AppVersion.current());
 
             } catch (Exception e) {
                 logger.error("Failed to connect to {}:{}: {}", host, port, e.getMessage());

@@ -27,6 +27,9 @@ public final class Protocol {
     public static final int CONNECTION_TIMEOUT_SECONDS = 30;
 
     // client -> server
+    // NICK|nickname|appVersion: a client on another app version (AppVersion) gets
+    // ERR|Version mismatch: host has X, you have Y and stays unregistered. Without a version
+    // (test tools, old clients) the nickname is taken as before.
     public static final String CMD_NICK = "NICK";
     public static final String CMD_CREATE = "CREATE";
     public static final String CMD_JOIN = "JOIN";

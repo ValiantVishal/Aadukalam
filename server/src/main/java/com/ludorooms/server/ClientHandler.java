@@ -1,6 +1,7 @@
 package com.ludorooms.server;
 
 import com.ludorooms.server.game.GameRoom;
+import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.Protocol;
 import com.ludorooms.shared.RoomCodeUtil;
 import com.ludorooms.shared.RoomSummary;
@@ -208,6 +209,11 @@ public class ClientHandler implements Runnable {
             return;
         }
 
+        if (parts.length >= 3 && !parts[2].isBlank() && !AppVersion.compatible(parts[2].trim(), AppVersion.current())) {
+            sendError(versionMismatch(AppVersion.current(), parts[2].trim()));
+            return;
+        }
+
         String targetNick = parts[1].trim();
         if (!RoomCodeUtil.isValidNickname(targetNick)) {
             sendError("Nicknames are " + Protocol.NICK_MIN_LENGTH + "-" + Protocol.NICK_MAX_LENGTH
@@ -226,6 +232,11 @@ public class ClientHandler implements Runnable {
         this.nickname = targetNick;
         logger.info("Client registered nickname: {}", nickname);
         sendMessage(Protocol.CMD_OK + Protocol.SEPARATOR + "Welcome " + nickname);
+    }
+
+    static String versionMismatch(String hostVersion, String clientVersion) {
+        return "Version mismatch: host has " + AppVersion.display(hostVersion) + ", you have "
+                + AppVersion.display(clientVersion) + ". Install the same version to play together.";
     }
 
     private void handleCreate(String[] parts) {
