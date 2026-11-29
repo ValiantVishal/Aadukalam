@@ -27,15 +27,5 @@ class ProtocolTest {
 
         assertEquals(Protocol.MAX_CHAT_LENGTH, sanitized.length());
     }
-
-    @Test
-    @DisplayName("Should validate line length limit (512 bytes UTF-8)")
-    void testLineLengthValidation() {
-        String validLine = "CHAT|alice|12:00:00|Hello world!";
-        assertTrue(Protocol.isValidLineLength(validLine));
-
-        String hugeLine = "a".repeat(513);
-        assertFalse(Protocol.isValidLineLength(hugeLine));
-        assertFalse(Protocol.isValidLineLength(null));
-    }
+    // the 512-byte line limit is enforced while reading: see BoundedLineReaderTest (server)
 }

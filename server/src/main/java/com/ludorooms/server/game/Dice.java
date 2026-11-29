@@ -44,8 +44,4 @@ public class Dice {
     public void setFixedRoll(Integer fixedRoll) {
         this.fixedRoll = fixedRoll;
     }
-
-    public Integer getFixedRoll() {
-        return fixedRoll;
-    }
 }

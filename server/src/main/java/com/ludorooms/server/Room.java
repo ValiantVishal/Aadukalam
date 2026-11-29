@@ -64,16 +64,8 @@ public class Room {
         return host;
     }
 
-    public void setHost(ClientHandler host) {
-        this.host = host;
-    }
-
     public List<ClientHandler> getMembers() {
         return Collections.unmodifiableList(members);
-    }
-
-    public int getMemberCount() {
-        return members.size();
     }
 
     public boolean isFull() {

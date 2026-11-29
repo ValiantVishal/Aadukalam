@@ -186,7 +186,7 @@ public class ChatServer {
     }
 
     // LAN IPv4 addresses, printed at startup so people know what to type on the other machines.
-    public static Map<String, String> getLocalIpAddresses() {
+    private static Map<String, String> getLocalIpAddresses() {
         Map<String, String> ipToIface = new LinkedHashMap<>();
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
@@ -207,7 +207,8 @@ public class ChatServer {
                     }
                 }
             }
-        } catch (SocketException ignored) {
+        } catch (SocketException e) {
+            logger.debug("Could not list network interfaces: {}", e.getMessage()); // banner only
         }
         return ipToIface;
     }

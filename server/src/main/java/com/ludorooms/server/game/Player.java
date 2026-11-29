@@ -35,18 +35,6 @@ public class Player {
         return Collections.unmodifiableList(pawns);
     }
 
-    public Pawn getPawn(String pawnId) {
-        if (pawnId == null) {
-            return null;
-        }
-        for (Pawn p : pawns) {
-            if (p.getId().equalsIgnoreCase(pawnId.trim())) {
-                return p;
-            }
-        }
-        return null;
-    }
-
     public int getFinishedCount() {
         int count = 0;
         for (Pawn p : pawns) {
