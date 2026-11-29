@@ -7,15 +7,15 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 /**
- * The game screen's slim header: the app logo, name and game name, then status pills on the
- * left; round icon buttons (sound, motion | mic, deafen | leave) on the right. OFF is shown as
- * the glyph with a slash.
+ * The game screen's slim header: the app logo and name, then status pills on the left; round
+ * icon buttons (sound, motion | mic, deafen | leave) on the right. OFF is shown as the glyph
+ * with a slash. The waiting room uses the same sound and motion buttons (showSound/showMotion).
  */
 final class GameHeader extends JPanel {
 
     private static final int PILL_ARC = 12;
     private static final Insets PILL_PADDING = new Insets(3, 10, 3, 10);
-    private static final int GROUP_GAP = 10;
+    static final int GROUP_GAP = 10;
 
     private final MainFrame mainFrame;
     private final HeaderBrand brand = new HeaderBrand();
@@ -97,10 +97,6 @@ final class GameHeader extends JPanel {
         return pill;
     }
 
-    void setHost(String host) {
-        brand.setHost(host);
-    }
-
     void setSpectating(boolean spectating) {
         spectatorBadge.setVisible(spectating);
         leaveButton.setToolTipText(spectating ? "Leave the room" : "Leave the game");
@@ -155,14 +151,23 @@ final class GameHeader extends JPanel {
     }
 
     void applySoundState(boolean soundOn) {
-        soundButton.setSlashed(!soundOn);
-        soundButton.setToolTipText(soundOn ? "Game sounds on. Click to mute them" : "Game sounds off. Click to turn them on");
+        showSound(soundButton, soundOn);
+    }
+
+    void applyMotionState(boolean reduceMotion) {
+        showMotion(motionButton, reduceMotion);
+    }
+
+    // speaker, slashed when game sounds are off
+    static void showSound(IconButton button, boolean soundOn) {
+        button.setSlashed(!soundOn);
+        button.setToolTipText(soundOn ? "Game sounds on. Click to mute them" : "Game sounds off. Click to turn them on");
     }
 
     // slashed wave = motion reduced
-    void applyMotionState(boolean reduceMotion) {
-        motionButton.setSlashed(reduceMotion);
-        motionButton.setToolTipText(reduceMotion
+    static void showMotion(IconButton button, boolean reduceMotion) {
+        button.setSlashed(reduceMotion);
+        button.setToolTipText(reduceMotion
                 ? "Reduce motion is on (no dice tumble, pulses, hops or fades). Click to turn animations back on"
                 : "Animations on. Click to reduce motion");
     }

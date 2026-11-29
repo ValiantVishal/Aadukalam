@@ -11,14 +11,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class HeaderBrandTest {
 
     @Test
-    @DisplayName("The header names the game after its host")
-    void gameName() {
-        assertEquals("Vishal's game", HeaderBrand.gameNameFor("Vishal"));
-        assertEquals(" ", HeaderBrand.gameNameFor(null));
-        assertEquals(" ", HeaderBrand.gameNameFor(""));
-    }
-
-    @Test
     @DisplayName("The header logo is the app icon at 28 px, and 56 px for scaled displays")
     void logoSizes() {
         Image logo = AppIcon.image(HeaderBrand.LOGO_SIZE);

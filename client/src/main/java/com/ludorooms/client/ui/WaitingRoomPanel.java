@@ -17,7 +17,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Room screen before the game: members, voice controls, chat and the host's Start Game button.
- * The header shows the app logo, name and game name, and below them where the game runs: while
+ * The header shows the app logo and name, the same round sound / motion / leave buttons as the
+ * game screen, and below them where the game runs: while
  * hosting, every LAN address friends can use (best first), a Copy button, how many players are
  * connected and a firewall hint.
  */
@@ -39,9 +40,9 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private final Timer hostInfoTimer;
     private List<LanAddresses.Address> hostAddresses = List.of(); // read when the screen opens
     private String copyText = "";
-    private final JButton leaveButton;
-    private final JToggleButton soundToggleButton;
-    private final JToggleButton motionToggleButton;
+    private final IconButton leaveButton;
+    private final IconButton soundButton;
+    private final IconButton motionButton;
 
     private final JLabel membersHeaderLabel;
     private final DefaultListModel<String> memberListModel = new DefaultListModel<>();
@@ -106,23 +107,24 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         hostInfoTimer = new Timer(HOST_INFO_REFRESH_MS, e -> refreshHostInfo());
 
-        soundToggleButton = ThemedButtonUI.toggle("Sound: ON", ThemedButtonUI.Variant.SECONDARY);
-        soundToggleButton.setToolTipText("Game sounds (dice, turns, captures)");
-        soundToggleButton.addActionListener(e -> mainFrame.setSoundOn(soundToggleButton.isSelected()));
+        // the same round buttons as the game screen
+        soundButton = new IconButton(IconButton.Glyph.SPEAKER, false);
+        soundButton.addActionListener(e -> mainFrame.setSoundOn(!mainFrame.isSoundOn()));
         applySoundState(mainFrame.isSoundOn());
 
-        motionToggleButton = ThemedButtonUI.toggle("Reduce motion: OFF", ThemedButtonUI.Variant.SECONDARY);
-        motionToggleButton.setToolTipText("Turns off the dice tumble, yard pulse, pawn hops and message fades");
-        motionToggleButton.addActionListener(e -> mainFrame.setReduceMotion(motionToggleButton.isSelected()));
+        motionButton = new IconButton(IconButton.Glyph.MOTION, false);
+        motionButton.addActionListener(e -> mainFrame.setReduceMotion(!mainFrame.isReduceMotion()));
         applyMotionState(mainFrame.isReduceMotion());
 
-        leaveButton = ThemedButtonUI.danger("Leave Room");
+        leaveButton = new IconButton(IconButton.Glyph.EXIT, true);
+        leaveButton.setToolTipText("Leave the room");
         leaveButton.addActionListener(e -> leaveRoom());
 
         JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightHeader.setOpaque(false);
-        rightHeader.add(soundToggleButton);
-        rightHeader.add(motionToggleButton);
+        rightHeader.add(soundButton);
+        rightHeader.add(motionButton);
+        rightHeader.add(Box.createHorizontalStrut(GameHeader.GROUP_GAP));
         rightHeader.add(leaveButton);
         JPanel rightWrap = new JPanel(new GridBagLayout()); // vertically centred
         rightWrap.setOpaque(false);
@@ -256,7 +258,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
     public void onEntered(String hostName, int capacity, List<String> members) {
         this.hostName = hostName;
-        brand.setHost(hostName);
         this.capacity = capacity;
         this.startPending = false;
 
@@ -491,7 +492,6 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     @Override
     public void onHostChanged(String newHost) {
         this.hostName = newHost;
-        brand.setHost(newHost);
         updateRoomState();
     }
 
@@ -544,13 +544,11 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     }
 
     private void applySoundState(boolean soundOn) {
-        soundToggleButton.setSelected(soundOn);
-        soundToggleButton.setText(soundOn ? "Sound: ON" : "Sound: OFF");
+        GameHeader.showSound(soundButton, soundOn);
     }
 
     private void applyMotionState(boolean reduceMotion) {
-        motionToggleButton.setSelected(reduceMotion);
-        motionToggleButton.setText(reduceMotion ? "Reduce motion: ON" : "Reduce motion: OFF");
+        GameHeader.showMotion(motionButton, reduceMotion);
     }
 
     @Override
