@@ -196,4 +196,14 @@ threading rules and the game model.
 
 ## License
 
-© 2026 Aadukalam team. AGPL-3.0, see [LICENSE](LICENSE).
+© 2026 Aadukalam team. AGPL-3.0, see [LICENSE](LICENSE). The sound files are licensed
+separately, see Sound credits.
+
+## Sound credits
+
+- Sound effects from [Pixabay](https://pixabay.com), used under the
+  [Pixabay Content License](https://pixabay.com/service/license-summary/). Credit to the
+  original creators.
+- The sound files in `client/src/main/resources/sounds/` are **not** covered by this
+  project's AGPL-3.0 license. They may only be used as part of Aadukalam, not extracted and
+  redistributed on their own.
