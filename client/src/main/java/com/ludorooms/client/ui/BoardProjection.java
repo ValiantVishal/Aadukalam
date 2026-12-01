@@ -12,19 +12,21 @@ import java.awt.geom.Point2D;
  */
 final class BoardProjection {
 
-    private static final float TILT_RAD = (float) Math.toRadians(36.0);
-    private static final float COS_TILT = (float) Math.cos(TILT_RAD);
-    private static final float SIN_TILT = (float) Math.sin(TILT_RAD);
     private static final float CAM_DIST = 2.6f;
 
     final float centerX;
     final float centerY;
     final float boardPx;
+    private final float cosTilt;
+    private final float sinTilt;
 
-    BoardProjection(float centerX, float centerY, float boardPx) {
+    BoardProjection(float centerX, float centerY, float boardPx, float tiltDegrees) {
         this.centerX = centerX;
         this.centerY = centerY;
         this.boardPx = boardPx;
+        double rad = Math.toRadians(tiltDegrees);
+        this.cosTilt = (float) Math.cos(rad);
+        this.sinTilt = (float) Math.sin(rad);
     }
 
     /**
@@ -36,11 +38,11 @@ final class BoardProjection {
         float ny = gy / BoardGeometry.GRID_SIZE - 0.5f;
         float nz = z / BoardGeometry.GRID_SIZE;
 
-        float denom = Math.max(0.25f, CAM_DIST - ny * SIN_TILT - nz * COS_TILT);
+        float denom = Math.max(0.25f, CAM_DIST - ny * sinTilt - nz * cosTilt);
         float perspective = CAM_DIST / denom;
 
         float sx = centerX + nx * boardPx * perspective;
-        float sy = centerY + (ny * COS_TILT - nz * SIN_TILT) * boardPx * perspective;
+        float sy = centerY + (ny * cosTilt - nz * sinTilt) * boardPx * perspective;
         return new Point2D.Float(sx, sy);
     }
 
@@ -49,7 +51,7 @@ final class BoardProjection {
      */
     float scaleAt(float gx, float gy) {
         float ny = gy / BoardGeometry.GRID_SIZE - 0.5f;
-        float denom = Math.max(0.25f, CAM_DIST - ny * SIN_TILT);
+        float denom = Math.max(0.25f, CAM_DIST - ny * sinTilt);
         return CAM_DIST / denom;
     }
 
@@ -68,12 +70,12 @@ final class BoardProjection {
             return new Point2D.Float(-1, -1);
         }
         float dy = (sy - centerY) / (boardPx * CAM_DIST);
-        float denomY = COS_TILT + dy * SIN_TILT;
+        float denomY = cosTilt + dy * sinTilt;
         if (Math.abs(denomY) < 1e-4f) {
             return new Point2D.Float(-1, -1);
         }
         float ny = (dy * CAM_DIST) / denomY;
-        float camDenom = Math.max(0.25f, CAM_DIST - ny * SIN_TILT);
+        float camDenom = Math.max(0.25f, CAM_DIST - ny * sinTilt);
         float nx = ((sx - centerX) / boardPx) * (camDenom / CAM_DIST);
 
         return new Point2D.Float((nx + 0.5f) * BoardGeometry.GRID_SIZE, (ny + 0.5f) * BoardGeometry.GRID_SIZE);

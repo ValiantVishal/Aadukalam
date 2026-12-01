@@ -65,9 +65,9 @@ public class BoardArea extends JPanel {
         int boardW = Math.max(0, w - 2 * (column + GAP));
         board.setBounds(boardX, 0, boardW, h);
 
-        Rectangle frame = GameBoardPanel.frameBounds(boardW, h);
-        int top = frame.y;
-        int bottom = frame.y + frame.height - PlayerCard.HEIGHT;
+        Rectangle frame = GameBoardPanel.frameBounds(boardW, h, board.getGameLocation());
+        int top = Math.max(4, frame.y);
+        int bottom = Math.min(h - PlayerCard.HEIGHT - 4, frame.y + frame.height - PlayerCard.HEIGHT);
         for (PlayerCard card : cards.values()) {
             PlayerColor c = card.getPlayerColor();
             int x = isLeftColumn(c) ? 0 : w - column;

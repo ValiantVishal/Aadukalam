@@ -155,6 +155,10 @@ public class GamePanel extends JPanel implements UiEventListener {
         if (gameBoardPanel != null) {
             gameBoardPanel.setGameLocation(location);
         }
+        if (boardArea != null) {
+            boardArea.revalidate();
+            boardArea.repaint();
+        }
         repaint();
     }
 

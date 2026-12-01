@@ -434,18 +434,28 @@ public class GameBoardPanel extends JPanel {
     }
 
     public static BoardProjection projectionFor(int panelWidth, int panelHeight) {
+        return projectionFor(panelWidth, panelHeight, ClientPrefs.getSelectedLocation());
+    }
+
+    public static BoardProjection projectionFor(int panelWidth, int panelHeight, GameLocation location) {
         int strip = BoardToasts.stripHeight();
         int h = Math.max(0, panelHeight - strip);
-        int boardPx = Math.max(0, Math.min((int) (panelWidth * 0.86f), (int) (h * 0.96f)) - 24);
+        GameLocation loc = location != null ? location : GameLocation.CAFE;
+        int basePx = Math.max(0, Math.min((int) (panelWidth * 0.86f), (int) (h * 0.96f)) - 24);
+        int boardPx = Math.round(basePx * loc.getBoardScale());
         float cx = panelWidth / 2f;
-        float cy = strip + h * 0.52f;
-        return new BoardProjection(cx, cy, boardPx);
+        float cy = strip + h * loc.getBoardCenterY();
+        return new BoardProjection(cx, cy, boardPx, loc.getBoardTiltDeg());
+    }
+
+    public static Rectangle frameBounds(int panelWidth, int panelHeight) {
+        return frameBounds(panelWidth, panelHeight, ClientPrefs.getSelectedLocation());
     }
 
     // Bounding box of the projected 3D board inside a panel of this size.
     // BoardArea uses these numbers to line the player cards up with the board.
-    public static Rectangle frameBounds(int panelWidth, int panelHeight) {
-        BoardProjection proj = projectionFor(panelWidth, panelHeight);
+    public static Rectangle frameBounds(int panelWidth, int panelHeight, GameLocation location) {
+        BoardProjection proj = projectionFor(panelWidth, panelHeight, location);
         if (proj.boardPx <= 24) {
             return new Rectangle(panelWidth / 2, panelHeight / 2, 0, 0);
         }
@@ -473,7 +483,7 @@ public class GameBoardPanel extends JPanel {
         int panelW = getWidth();
         int panelH = getHeight();
 
-        projection = projectionFor(panelW, panelH);
+        projection = projectionFor(panelW, panelH, gameLocation);
         if (projection.boardPx <= 24) {
             g2.dispose();
             return;
@@ -481,7 +491,7 @@ public class GameBoardPanel extends JPanel {
 
         boardSize = projection.boardPx;
         cellSize = boardSize / BoardGeometry.GRID_SIZE;
-        Rectangle frame = frameBounds(panelW, panelH);
+        Rectangle frame = frameBounds(panelW, panelH, gameLocation);
         boardOriginX = frame.x;
         boardOriginY = frame.y;
 
