@@ -1,6 +1,7 @@
 package com.ludorooms.client.ui;
 
 import com.ludorooms.client.ClientPrefs;
+import com.ludorooms.client.GameLocation;
 import com.ludorooms.client.ServerConnection;
 import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
@@ -39,6 +40,7 @@ public class MainFrame extends JFrame implements UiEventListener {
 
     private static final Logger logger = LoggerFactory.getLogger(MainFrame.class);
 
+    public static final String CARD_LOCATION = "LOCATION";
     public static final String CARD_HOME = "HOME";
     public static final String CARD_JOIN = "JOIN";
     public static final String CARD_WAITING = "WAITING";
@@ -47,6 +49,7 @@ public class MainFrame extends JFrame implements UiEventListener {
     private final CardLayout cardLayout = new CardLayout();
     private final JPanel cardsPanel = new JPanel(cardLayout);
 
+    private LocationSelectPanel locationSelectPanel;
     private HomePanel homePanel;
     private JoinGamePanel joinGamePanel;
     private WaitingRoomPanel waitingRoomPanel;
@@ -138,11 +141,13 @@ public class MainFrame extends JFrame implements UiEventListener {
         setPreferredSize(new Dimension(1020, 740));
         setLocationRelativeTo(null);
 
+        locationSelectPanel = new LocationSelectPanel(this);
         homePanel = new HomePanel(this);
         joinGamePanel = new JoinGamePanel(this);
         waitingRoomPanel = new WaitingRoomPanel(this);
         gamePanel = new GamePanel(this);
 
+        cardsPanel.add(locationSelectPanel, CARD_LOCATION);
         cardsPanel.add(homePanel, CARD_HOME);
         cardsPanel.add(joinGamePanel, CARD_JOIN);
         cardsPanel.add(waitingRoomPanel, CARD_WAITING);
@@ -173,7 +178,13 @@ public class MainFrame extends JFrame implements UiEventListener {
             }
         });
 
-        showCard(CARD_HOME);
+        showCard(CARD_LOCATION);
+    }
+
+    public void onLocationSelected(GameLocation location) {
+        if (gamePanel != null) {
+            gamePanel.setGameLocation(location);
+        }
     }
 
     public void showCard(String cardName) {
@@ -183,12 +194,16 @@ public class MainFrame extends JFrame implements UiEventListener {
         if (!CARD_JOIN.equals(cardName)) {
             joinGamePanel.onLeft();
         }
-        if (CARD_HOME.equals(cardName)) {
+        if (CARD_LOCATION.equals(cardName)) {
+            locationSelectPanel.onEntered();
+        } else if (CARD_HOME.equals(cardName)) {
             homePanel.onEntered();
         } else if (CARD_JOIN.equals(cardName)) {
             joinGamePanel.onEntered();
         } else if (CARD_WAITING.equals(cardName)) {
             waitingRoomPanel.onEntered(currentHost, currentCapacity, new ArrayList<>(currentMembers));
+        } else if (CARD_GAME.equals(cardName)) {
+            gamePanel.setGameLocation(ClientPrefs.getSelectedLocation());
         }
     }
 

@@ -316,12 +316,27 @@ public class DiceView extends JComponent {
         g2.scale(scale, scale);
         g2.translate(-getWidth() / 2.0, -getHeight() / 2.0);
 
-        g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 70));
-        g2.fill(new RoundRectangle2D.Float(x + 2, y + 5, die, die, radius, radius));
+        // 3D cast shadow + wooden cube bottom thickness
+        g2.setColor(new Color(0, 0, 0, 95));
+        g2.fill(new RoundRectangle2D.Float(x + 3, y + 7, die, die, radius, radius));
+
         // before the roll: a "?" on your turn (it's the roll button), faded and blank on others' turns
         boolean waitingForMe = face == 0 && canRoll();
-        g2.setColor(face == 0 && !waitingForMe ? UiTheme.mix(UiTheme.DIE_FACE, UiTheme.BG_MAIN, 0.55) : UiTheme.DIE_FACE);
+        boolean dim = face == 0 && !waitingForMe;
+        Color woodTop = dim ? new Color(165, 134, 96) : new Color(242, 212, 166);
+        Color woodBot = dim ? new Color(128, 100, 68) : new Color(214, 174, 118);
+        Color woodEdge = dim ? new Color(96, 72, 46) : new Color(156, 114, 66);
+
+        // 3D bottom lip
+        g2.setColor(woodEdge);
+        g2.fill(new RoundRectangle2D.Float(x, y + 4, die, die, radius, radius));
+
+        // Top face with warm wooden gradient + bevel highlight
+        g2.setPaint(new GradientPaint(x, y, woodTop, x, y + die, woodBot));
         g2.fill(new RoundRectangle2D.Float(x, y, die, die, radius, radius));
+        g2.setColor(new Color(255, 244, 224, dim ? 50 : 140));
+        g2.setStroke(new BasicStroke(1.4f));
+        g2.draw(new RoundRectangle2D.Float(x + 1, y + 1, die - 2, die - 2, radius - 1, radius - 1));
         if (face > 0) {
             drawPips(g2, x, y, die, face);
         } else if (waitingForMe) {

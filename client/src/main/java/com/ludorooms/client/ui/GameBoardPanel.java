@@ -1,6 +1,7 @@
 package com.ludorooms.client.ui;
 
 import com.ludorooms.client.ClientPrefs;
+import com.ludorooms.client.GameLocation;
 import com.ludorooms.shared.game.BoardGeometry;
 import com.ludorooms.shared.game.PlayerColor;
 
@@ -10,8 +11,11 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -81,9 +85,23 @@ public class GameBoardPanel extends JPanel {
     private float boardOriginY;
     private float boardSize;
     private float cellSize;
+    private BoardProjection projection;
+
+    private GameLocation gameLocation = ClientPrefs.getSelectedLocation();
+
+    public GameLocation getGameLocation() {
+        return gameLocation;
+    }
+
+    public void setGameLocation(GameLocation location) {
+        if (location != null) {
+            this.gameLocation = location;
+            repaint();
+        }
+    }
 
     public GameBoardPanel() {
-        setBackground(UiTheme.BG_MAIN);
+        setOpaque(false);
         setDoubleBuffered(true);
 
         MouseAdapter mouseHandler = new MouseAdapter() {
@@ -354,73 +372,95 @@ public class GameBoardPanel extends JPanel {
         }
     }
 
-    // nearest clickable pawn under the cursor, using the same fanned-out positions we draw
+    // nearest clickable 3D pawn under the cursor, using the same fanned-out 3D positions we draw
     private String findValidPawnAt(Point pt) {
-        if (cellSize <= 0 || !movesClickable || validPawnIds.isEmpty()) {
+        if (projection == null || cellSize <= 0 || !movesClickable || validPawnIds.isEmpty()) {
             return null;
         }
 
-        float radius = cellSize * 0.42f;
-        Map<String, Point2D.Float> positions = computeDrawPositions();
-
+        Map<String, float[]> gridPositions = computeGridPositions();
         String best = null;
         double bestDist = Double.MAX_VALUE;
         for (String id : validPawnIds) {
-            Point2D.Float pos = positions.get(id);
-            if (pos != null) {
-                double dist = pt.distance(pos.x, pos.y);
-                if (dist <= radius && dist < bestDist) {
-                    best = id;
-                    bestDist = dist;
-                }
+            float[] gp = gridPositions.get(id);
+            if (gp == null) {
+                continue;
+            }
+            float localCell = projection.cellSizeAt(gp[0], gp[1]);
+            Point2D.Float base = projection.project(gp[0], gp[1], gp[2]);
+            float midY = base.y - localCell * 0.42f;
+            float hitRadius = localCell * 0.56f;
+            double dist = Math.min(pt.distance(base.x, base.y), pt.distance(base.x, midY));
+            if (dist <= hitRadius && dist < bestDist) {
+                best = id;
+                bestDist = dist;
             }
         }
         return best;
     }
 
-    // pixel centre of every pawn; pawns sharing a cell are fanned out in a small circle
-    private Map<String, Point2D.Float> computeDrawPositions() {
+    // grid centre (gx, gy, zHop) of every pawn; pawns sharing a cell are fanned out in a small circle
+    private Map<String, float[]> computeGridPositions() {
         Map<String, List<PawnState>> cellGroups = new HashMap<>();
         for (PawnState p : pawns.values()) {
             String key = Math.round(p.animX * 10) + "_" + Math.round(p.animY * 10);
             cellGroups.computeIfAbsent(key, k -> new ArrayList<>()).add(p);
         }
 
-        Map<String, Point2D.Float> positions = new HashMap<>();
+        Map<String, float[]> positions = new HashMap<>();
         for (List<PawnState> group : cellGroups.values()) {
             group.sort(Comparator.comparing(p -> p.id)); // stable order so pawns don't swap places
             int count = group.size();
             for (int i = 0; i < count; i++) {
                 PawnState p = group.get(i);
-                float px = boardOriginX + p.animX * cellSize + cellSize / 2f;
-                float py = boardOriginY + p.animY * cellSize + cellSize / 2f;
+                float gx = p.animX + 0.5f;
+                float gy = p.animY + 0.5f;
+                float zHop = 0f;
 
                 if (!p.waypoints.isEmpty()) {
-                    py -= (float) (Math.sin(p.segT * Math.PI) * cellSize * 0.2f);
+                    zHop = (float) (Math.sin(p.segT * Math.PI) * 0.55f);
                 }
 
                 if (count > 1 && p.steps > 0 && p.waypoints.isEmpty()) {
                     double angle = (2 * Math.PI / count) * i;
-                    float offsetR = cellSize * 0.22f;
-                    px += (float) (Math.cos(angle) * offsetR);
-                    py += (float) (Math.sin(angle) * offsetR);
+                    float offsetR = 0.22f;
+                    gx += (float) (Math.cos(angle) * offsetR);
+                    gy += (float) (Math.sin(angle) * offsetR);
                 }
-                positions.put(p.id, new Point2D.Float(px, py));
+                positions.put(p.id, new float[]{gx, gy, zHop});
             }
         }
         return positions;
     }
 
-
-    // Where the board's dark frame sits inside a panel of this size. BoardArea uses the same
-    // numbers to line the player cards up with the yards. The event strip is reserved on top.
-    public static Rectangle frameBounds(int panelWidth, int panelHeight) {
+    public static BoardProjection projectionFor(int panelWidth, int panelHeight) {
         int strip = BoardToasts.stripHeight();
-        int h = panelHeight - strip;
-        int boardSize = Math.max(0, Math.min(panelWidth, h) - 32);
-        int x = (panelWidth - boardSize) / 2 - BoardRenderer.FRAME;
-        int y = strip + (h - boardSize) / 2 - BoardRenderer.FRAME;
-        return new Rectangle(x, y, boardSize + BoardRenderer.FRAME * 2, boardSize + BoardRenderer.FRAME * 2);
+        int h = Math.max(0, panelHeight - strip);
+        int boardPx = Math.max(0, Math.min((int) (panelWidth * 0.86f), (int) (h * 0.96f)) - 24);
+        float cx = panelWidth / 2f;
+        float cy = strip + h * 0.52f;
+        return new BoardProjection(cx, cy, boardPx);
+    }
+
+    // Bounding box of the projected 3D board inside a panel of this size.
+    // BoardArea uses these numbers to line the player cards up with the board.
+    public static Rectangle frameBounds(int panelWidth, int panelHeight) {
+        BoardProjection proj = projectionFor(panelWidth, panelHeight);
+        if (proj.boardPx <= 24) {
+            return new Rectangle(panelWidth / 2, panelHeight / 2, 0, 0);
+        }
+        float fMin = -BoardRenderer.FRAME_CELLS;
+        float fMax = BoardGeometry.GRID_SIZE + BoardRenderer.FRAME_CELLS;
+        Point2D.Float tl = proj.project(fMin, fMin, 0f);
+        Point2D.Float tr = proj.project(fMax, fMin, 0f);
+        Point2D.Float bl = proj.project(fMin, fMax, -BoardRenderer.SLAB_Z);
+        Point2D.Float br = proj.project(fMax, fMax, -BoardRenderer.SLAB_Z);
+
+        float minX = Math.min(Math.min(tl.x, tr.x), Math.min(bl.x, br.x));
+        float maxX = Math.max(Math.max(tl.x, tr.x), Math.max(bl.x, br.x));
+        float minY = Math.min(Math.min(tl.y, tr.y), Math.min(bl.y, br.y));
+        float maxY = Math.max(Math.max(tl.y, tr.y), Math.max(bl.y, br.y));
+        return new Rectangle(Math.round(minX), Math.round(minY), Math.round(maxX - minX), Math.round(maxY - minY));
     }
 
     @Override
@@ -430,123 +470,204 @@ public class GameBoardPanel extends JPanel {
         UiTheme.antialiasWithText(g2);
         g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
-        Rectangle frame = frameBounds(getWidth(), getHeight());
-        if (frame.width <= BoardRenderer.FRAME * 2) {
+        int panelW = getWidth();
+        int panelH = getHeight();
+
+        projection = projectionFor(panelW, panelH);
+        if (projection.boardPx <= 24) {
             g2.dispose();
             return;
         }
 
-        boardSize = frame.width - BoardRenderer.FRAME * 2;
+        boardSize = projection.boardPx;
         cellSize = boardSize / BoardGeometry.GRID_SIZE;
-        boardOriginX = frame.x + BoardRenderer.FRAME;
-        boardOriginY = frame.y + BoardRenderer.FRAME;
+        Rectangle frame = frameBounds(panelW, panelH);
+        boardOriginX = frame.x;
+        boardOriginY = frame.y;
 
-        BoardRenderer.paint(g2, boardOriginX, boardOriginY, boardSize);
+        BoardRenderer.paint(g2, projection);
         drawTurnHighlight(g2);
         drawPawns(g2);
-        // the strip lines up with the frame's left edge, just above it
-        float stripX = boardOriginX - BoardRenderer.FRAME;
-        float stripY = Math.max(2f, boardOriginY - BoardRenderer.FRAME - BoardToasts.stripHeight() + 2);
-        toasts.paint(g2, stripX, stripY, boardSize + BoardRenderer.FRAME * 2);
+
+        // Event strip centred neatly above the top edge of the 3D board
+        float stripW = Math.min(frame.width, panelW - 16f);
+        float stripX = (panelW - stripW) / 2f;
+        float stripY = Math.max(2f, frame.y - BoardToasts.stripHeight() - 4f);
+        toasts.paint(g2, stripX, stripY, stripW);
 
         g2.dispose();
     }
 
     // pixel bounds of a yard, a little padded so the glow is fully repainted
     private Rectangle yardBounds(PlayerColor color) {
+        if (projection == null) {
+            return new Rectangle(0, 0, getWidth(), getHeight());
+        }
         Point p = BoardRenderer.yardOrigin(color);
-        int pad = 4;
-        return new Rectangle(
-                (int) (boardOriginX + p.x * cellSize) - pad,
-                (int) (boardOriginY + p.y * cellSize) - pad,
-                (int) (BoardRenderer.YARD_CELLS * cellSize) + pad * 2,
-                (int) (BoardRenderer.YARD_CELLS * cellSize) + pad * 2);
+        Rectangle2D b = projection.quad(p.x - 0.2f, p.y - 0.2f, BoardRenderer.YARD_CELLS + 0.4f, BoardRenderer.YARD_CELLS + 0.4f, 0f).getBounds2D();
+        return new Rectangle((int) b.getX() - 6, (int) b.getY() - 6, (int) b.getWidth() + 12, (int) b.getHeight() + 12);
     }
 
-    // slow, subtle glow inside the current player's yard (only this area is repainted by the pulse timer)
+    // slow, subtle glow inside the current player's yard (projected onto the 3D board)
     private void drawTurnHighlight(Graphics2D g2) {
-        if (turnColor == null) {
+        if (turnColor == null || projection == null) {
             return;
         }
         Point yard = BoardRenderer.yardOrigin(turnColor);
         double phase = (System.currentTimeMillis() % PULSE_PERIOD_MS) / (double) PULSE_PERIOD_MS;
-        // Reduce motion: a steady outline at mid strength instead of the pulse
         double pulse = reduceMotion ? 0.6 : (Math.sin(phase * 2 * Math.PI) + 1) / 2; // 0..1..0
 
-        float x = boardOriginX + yard.x * cellSize;
-        float y = boardOriginY + yard.y * cellSize;
-        float size = BoardRenderer.YARD_CELLS * cellSize;
-        // white rim reads on every yard color
+        float size = BoardRenderer.YARD_CELLS;
         for (int i = 0; i < 3; i++) {
-            int alpha = (int) ((50 + pulse * 70) / (i + 1));
+            int alpha = (int) ((65 + pulse * 85) / (i + 1));
             g2.setColor(UiTheme.withAlpha(UiTheme.TURN_GLOW, alpha));
-            g2.setStroke(new BasicStroke(3f));
-            float inset = 2f + i * 3f;
-            g2.draw(new RoundRectangle2D.Float(x + inset, y + inset, size - inset * 2, size - inset * 2, 10, 10));
+            g2.setStroke(new BasicStroke(2.8f));
+            float inset = 0.08f + i * 0.11f;
+            g2.draw(projection.roundedQuad(yard.x + inset, yard.y + inset, size - inset * 2, size - inset * 2, 0.35f, 0.02f));
         }
     }
 
     private void drawPawns(Graphics2D g2) {
-        if (pawns.isEmpty()) {
+        if (pawns.isEmpty() || projection == null) {
             return;
         }
 
-        Map<String, Point2D.Float> positions = computeDrawPositions();
+        Map<String, float[]> positions = computeGridPositions();
         List<String> order = new ArrayList<>(positions.keySet());
-        Collections.sort(order);
+        // Painter's algorithm: back-to-front by gridY, then height, then id
+        order.sort((a, b) -> {
+            float[] pa = positions.get(a);
+            float[] pb = positions.get(b);
+            int cmpY = Float.compare(pa[1], pb[1]);
+            if (cmpY != 0) {
+                return cmpY;
+            }
+            int cmpZ = Float.compare(pa[2], pb[2]);
+            return cmpZ != 0 ? cmpZ : a.compareTo(b);
+        });
         for (String id : order) {
-            Point2D.Float pos = positions.get(id);
-            drawPawn(g2, pawns.get(id), pos.x, pos.y);
+            float[] gp = positions.get(id);
+            drawPawn3D(g2, pawns.get(id), gp[0], gp[1], gp[2]);
         }
     }
 
-    // token in the player's shape: soft shadow, white rim, colored face with a highlight, pawn number
-    private void drawPawn(Graphics2D g2, PawnState p, float px, float py) {
+    // 3D standing wooden conical pawn with ground shadow, specular shading, and crisp number
+    private void drawPawn3D(Graphics2D g2, PawnState p, float gx, float gy, float zHop) {
         boolean isHint = !movesClickable && validPawnIds.contains(p.id);
         boolean isValid = movesClickable && validPawnIds.contains(p.id);
         boolean isHovered = p.id.equals(hoveredPawnId);
 
-        float radius = cellSize * (isValid || isHovered ? 0.40f : 0.36f);
+        float localCell = projection.cellSizeAt(gx, gy);
         Color pawnColor = UiTheme.colorOf(p.color);
 
-        // the current player's movable pawns: faint ring for others to see
+        // 1. Projected ground ring & shadow on the board plane (z = 0)
+        Point2D.Float groundPt = projection.project(gx, gy, 0f);
         if (isHint) {
-            g2.setStroke(new BasicStroke(1.5f));
-            g2.setColor(UiTheme.withAlpha(UiTheme.MOVE_RING, 120));
-            float ringRadius = radius + 4.0f;
-            g2.draw(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
+            drawBoardRing(g2, gx, gy, 0.48f, UiTheme.withAlpha(UiTheme.MOVE_RING, 130), 1.6f, false);
         }
-
-        // your movable pawns: gold ring
         if (isValid) {
-            float ringRadius = radius + 6.0f;
-            g2.setColor(UiTheme.withAlpha(UiTheme.MOVE_RING, 70));
-            g2.fill(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
-            g2.setStroke(new BasicStroke(isHovered ? 3.5f : 2.5f));
-            g2.setColor(UiTheme.MOVE_RING);
-            g2.draw(new Ellipse2D.Float(px - ringRadius, py - ringRadius, ringRadius * 2, ringRadius * 2));
+            drawBoardRing(g2, gx, gy, 0.52f, UiTheme.withAlpha(UiTheme.MOVE_RING, 75), 1.0f, true);
+            drawBoardRing(g2, gx, gy, 0.52f, UiTheme.MOVE_RING, isHovered ? 3.2f : 2.3f, false);
         }
 
-        // soft shadow: the same shape a few times, slightly larger and lower
-        for (int i = 3; i >= 1; i--) {
-            g2.setColor(UiTheme.withAlpha(UiTheme.SHADOW, 22));
-            g2.fill(Icons.playerShape(p.color, px, py + 2.5f, radius + i * 0.6f));
+        float shadowScale = Math.max(0.55f, 1f - zHop * 0.45f);
+        float shRx = localCell * 0.36f * shadowScale;
+        float shRy = localCell * 0.21f * shadowScale;
+        g2.setColor(new Color(0, 0, 0, (int) (95 * shadowScale)));
+        g2.fill(new Ellipse2D.Float(groundPt.x - shRx + localCell * 0.07f,
+                groundPt.y - shRy + localCell * 0.05f, shRx * 2, shRy * 2));
+
+        // 2. 3D standing body anchored at (gx, gy, zHop)
+        Point2D.Float base = projection.project(gx, gy, zHop);
+        float px = base.x;
+        float py = base.y;
+
+        float scaleBoost = (isValid || isHovered) ? 1.08f : 1.0f;
+        float rBase = localCell * 0.33f * scaleBoost;
+        float rBaseY = rBase * 0.56f;
+        float rNeck = rBase * 0.44f;
+        float hBody = localCell * 0.72f * scaleBoost;
+        float yNeck = py - hBody;
+
+        // Base rim (darkened bottom thickness)
+        g2.setColor(UiTheme.darken(pawnColor, 0.42));
+        g2.fill(new Ellipse2D.Float(px - rBase, py - rBaseY + 2.0f, rBase * 2, rBaseY * 2));
+
+        // Tapered 3D cone silhouette
+        Path2D.Float cone = new Path2D.Float();
+        cone.moveTo(px - rBase, py);
+        cone.curveTo(px - rBase * 0.82f, py - hBody * 0.35f, px - rNeck * 1.15f, yNeck + hBody * 0.2f, px - rNeck, yNeck);
+        cone.lineTo(px + rNeck, yNeck);
+        cone.curveTo(px + rNeck * 1.15f, yNeck + hBody * 0.2f, px + rBase * 0.82f, py - hBody * 0.35f, px + rBase, py);
+        cone.quadTo(px, py + rBaseY * 1.15f, px - rBase, py);
+        cone.closePath();
+
+        Paint bodyGrad = new LinearGradientPaint(
+                px - rBase, py, px + rBase, py,
+                new float[]{0.0f, 0.30f, 0.72f, 1.0f},
+                new Color[]{
+                        UiTheme.lighten(pawnColor, 0.25),
+                        UiTheme.lighten(pawnColor, 0.45),
+                        pawnColor,
+                        UiTheme.darken(pawnColor, 0.38)
+                }
+        );
+        g2.setPaint(bodyGrad);
+        g2.fill(cone);
+
+        // Crisp subtle rim around cone
+        g2.setColor(UiTheme.darken(pawnColor, 0.48));
+        g2.setStroke(new BasicStroke(0.9f));
+        g2.draw(cone);
+
+        // 3. 3D spherical wooden head knob
+        float rHead = rBase * 0.62f;
+        float hy = yNeck - rHead * 0.35f;
+        Point2D.Float lightCenter = new Point2D.Float(px - rHead * 0.35f, hy - rHead * 0.35f);
+        Paint headGrad = new RadialGradientPaint(
+                lightCenter, rHead * 1.45f,
+                new float[]{0.0f, 0.55f, 1.0f},
+                new Color[]{
+                        UiTheme.lighten(pawnColor, 0.55),
+                        pawnColor,
+                        UiTheme.darken(pawnColor, 0.36)
+                }
+        );
+        Ellipse2D.Float head = new Ellipse2D.Float(px - rHead, hy - rHead, rHead * 2, rHead * 2);
+        g2.setPaint(headGrad);
+        g2.fill(head);
+        g2.setColor(UiTheme.darken(pawnColor, 0.45));
+        g2.setStroke(new BasicStroke(0.9f));
+        g2.draw(head);
+
+        // 4. Pawn number on the front face (high contrast)
+        float numY = py - hBody * 0.22f;
+        g2.setFont(UiTheme.FONT_BODY_BOLD.deriveFont(Math.max(9f, localCell * 0.34f)));
+        Color textCol = (p.color == PlayerColor.YELLOW) ? new Color(32, 24, 10) : Color.WHITE;
+        drawCenteredString(g2, String.valueOf(p.pawnIndex + 1), px, numY, textCol);
+    }
+
+    private void drawBoardRing(Graphics2D g2, float gx, float gy, float radiusCells, Color color, float stroke, boolean fill) {
+        Path2D.Float oval = new Path2D.Float();
+        int segs = 22;
+        for (int i = 0; i < segs; i++) {
+            double ang = (2 * Math.PI * i) / segs;
+            Point2D.Float pt = projection.project(gx + (float) Math.cos(ang) * radiusCells,
+                    gy + (float) Math.sin(ang) * radiusCells, 0.01f);
+            if (i == 0) {
+                oval.moveTo(pt.x, pt.y);
+            } else {
+                oval.lineTo(pt.x, pt.y);
+            }
         }
-
-        g2.setColor(UiTheme.PAWN_RIM);
-        g2.fill(Icons.playerShape(p.color, px, py, radius));
-
-        float inner = radius - Math.max(2f, radius * 0.16f);
-        Point2D.Float center = new Point2D.Float(px - inner * 0.3f, py - inner * 0.35f);
-        Paint face = new RadialGradientPaint(center, inner * 1.4f, new float[]{0f, 1f},
-                new Color[]{UiTheme.lighten(pawnColor, 0.35), pawnColor});
-        g2.setPaint(face);
-        g2.fill(Icons.playerShape(p.color, px, py, inner));
-
-        // the number stays on every token so stacked pawns can be told apart;
-        // dark text because white fails contrast on yellow
-        g2.setFont(UiTheme.FONT_BODY_BOLD.deriveFont(Math.max(9f, radius * 0.95f)));
-        drawCenteredString(g2, String.valueOf(p.pawnIndex + 1), px, py, UiTheme.TEXT_ON_PLAYER);
+        oval.closePath();
+        g2.setColor(color);
+        if (fill) {
+            g2.fill(oval);
+        } else {
+            g2.setStroke(new BasicStroke(stroke));
+            g2.draw(oval);
+        }
     }
 
     private void drawCenteredString(Graphics2D g2, String text, float cx, float cy, Color color) {

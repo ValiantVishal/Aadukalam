@@ -3,50 +3,58 @@ package com.ludorooms.client.ui;
 import com.ludorooms.shared.game.PlayerColor;
 
 import javax.swing.*;
-import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.geom.RoundRectangle2D;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * One row of the waiting room's member list: avatar with the initial (in the color they'd get
- * if they play), name and tags.
+ * One seat row of the waiting room's 4-seat lobby: 3D-shaded player token avatar,
+ * name, seat color label, and pill badges (YOU / HOST / MUTED).
  */
 final class MemberCellRenderer extends JPanel implements ListCellRenderer<String> {
-
-    private static final Border NORMAL_ROW = new EmptyBorder(6, 8, 6, 8);
-    private static final Border FOCUSED_ROW = BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(UiTheme.PRIMARY, 2, true), new EmptyBorder(4, 6, 4, 6));
 
     private final MainFrame mainFrame;
     private final Supplier<String> hostName;
     private final Set<String> speakingUsers; // lower-case nicknames
     private final AvatarIcon avatar = new AvatarIcon();
     private final JLabel nameLabel = new JLabel();
+    private final JLabel seatLabel = new JLabel();
     private final JLabel tagsLabel = new JLabel();
+
+    private boolean selected;
+    private boolean focused;
+    private PlayerColor seatColor;
 
     MemberCellRenderer(MainFrame mainFrame, Supplier<String> hostName, Set<String> speakingUsers) {
         this.mainFrame = mainFrame;
         this.hostName = hostName;
         this.speakingUsers = speakingUsers;
+        setOpaque(false);
         setLayout(new BorderLayout(10, 0));
-        setBorder(NORMAL_ROW);
+        setBorder(new EmptyBorder(8, 12, 8, 12));
+
         add(new JLabel(avatar), BorderLayout.WEST);
+
+        JPanel center = new JPanel(new GridLayout(2, 1, 0, 1));
+        center.setOpaque(false);
         nameLabel.setFont(UiTheme.FONT_BODY_BOLD);
-        add(nameLabel, BorderLayout.CENTER);
+        seatLabel.setFont(UiTheme.FONT_SMALL);
+        center.add(nameLabel);
+        center.add(seatLabel);
+        add(center, BorderLayout.CENTER);
+
         tagsLabel.setFont(UiTheme.FONT_SMALL_BOLD);
-        // bold anti-aliased text draws a little wider than the label measures; padding stops the last letter clipping
         tagsLabel.setBorder(new EmptyBorder(0, 0, 0, 4));
         add(tagsLabel, BorderLayout.EAST);
     }
 
     @Override
     public Component getListCellRendererComponent(JList<? extends String> list, String nick, int index, boolean isSelected, boolean cellHasFocus) {
-        setBackground(isSelected ? UiTheme.BG_RAISED : UiTheme.BG_CARD);
-        // keyboard focus: an outline, not just a background change
-        setBorder(cellHasFocus && list.isFocusOwner() ? FOCUSED_ROW : NORMAL_ROW);
+        this.selected = isSelected;
+        this.focused = cellHasFocus && list.isFocusOwner();
         if (nick == null) {
             return this;
         }
@@ -56,13 +64,21 @@ final class MemberCellRenderer extends JPanel implements ListCellRenderer<String
         boolean isMuted = mainFrame.getVoiceClient() != null && mainFrame.getVoiceClient().isUserMuted(nick);
         boolean isSelf = nick.equalsIgnoreCase(mainFrame.getCurrentNickname());
 
-        // join order and member count decide colors (PlayerColor.seatsFor), so the first 4 avatars
-        // preview the game colors; with two members that's red and yellow
         List<PlayerColor> seats = PlayerColor.seatsFor(Math.min(list.getModel().getSize(), PlayerColor.values().length));
-        avatar.set(nick, index < seats.size() ? seats.get(index) : null, isSpeaking);
+        this.seatColor = index < seats.size() ? seats.get(index) : null;
+        avatar.set(nick, seatColor, isSpeaking);
 
         nameLabel.setText(nick);
         nameLabel.setForeground(UiTheme.TEXT_PRIMARY);
+
+        if (seatColor != null) {
+            String colorName = seatColor.name().charAt(0) + seatColor.name().substring(1).toLowerCase();
+            seatLabel.setText(colorName + " Seat");
+            seatLabel.setForeground(UiTheme.lighten(UiTheme.colorOf(seatColor), 0.35));
+        } else {
+            seatLabel.setText("Spectator");
+            seatLabel.setForeground(UiTheme.TEXT_MUTED);
+        }
 
         StringBuilder tags = new StringBuilder();
         if (isSelf) {
@@ -75,14 +91,41 @@ final class MemberCellRenderer extends JPanel implements ListCellRenderer<String
             tags.append("MUTED");
         }
         tagsLabel.setText(tags.toString().trim());
-        tagsLabel.setForeground(isMuted ? UiTheme.DANGER : UiTheme.TEXT_MUTED);
+        tagsLabel.setForeground(isMuted ? UiTheme.DANGER : (isHost ? UiTheme.GOLD : UiTheme.TEXT_MUTED));
         return this;
     }
 
-    // avatar with the first letter, in the color and shape they'd play as (grey circle for 5th+);
-    // a green ring while speaking
+    @Override
+    protected void paintComponent(Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        UiTheme.antialias(g2);
+        int w = getWidth();
+        int h = getHeight();
+        RoundRectangle2D.Float card = new RoundRectangle2D.Float(1, 3, w - 2, h - 6, 12, 12);
+
+        g2.setColor(selected ? new Color(255, 255, 255, 38) : new Color(255, 255, 255, 16));
+        g2.fill(card);
+
+        if (seatColor != null) {
+            g2.setColor(UiTheme.colorOf(seatColor));
+            g2.fill(new RoundRectangle2D.Float(2, 6, 4, h - 12, 4, 4));
+        }
+
+        if (focused) {
+            g2.setColor(UiTheme.PRIMARY);
+            g2.setStroke(new BasicStroke(1.8f));
+            g2.draw(card);
+        } else {
+            g2.setColor(new Color(255, 255, 255, selected ? 85 : 28));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(card);
+        }
+        g2.dispose();
+        super.paintComponent(g);
+    }
+
     private static final class AvatarIcon implements Icon {
-        private static final int SIZE = 32;
+        private static final int SIZE = 36;
         private String initial = "?";
         private PlayerColor playerColor;
         private boolean speaking;

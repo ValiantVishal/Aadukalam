@@ -1,5 +1,7 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
+import com.ludorooms.client.GameLocation;
 import com.ludorooms.client.SoundEffects;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.shared.Protocol;
@@ -15,12 +17,15 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * In-game screen: board, dice, turn timer and players, plus chat and voice.
+ * In-game screen: full-screen 3D environment backdrop with the Ludo board,
+ * floating player cards, dice roller, and translucent chat drawer.
  */
 public class GamePanel extends JPanel implements UiEventListener {
 
@@ -60,8 +65,8 @@ public class GamePanel extends JPanel implements UiEventListener {
     public GamePanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
         setLayout(new BorderLayout(UiTheme.GAP, UiTheme.GAP));
-        setBackground(UiTheme.BG_MAIN);
-        setBorder(new EmptyBorder(12, 14, 8, 14));
+        setOpaque(false);
+        setBorder(new EmptyBorder(8, 12, 6, 12));
 
         header = new GameHeader(mainFrame, this::leaveGame);
         add(header, BorderLayout.NORTH);
@@ -81,12 +86,27 @@ public class GamePanel extends JPanel implements UiEventListener {
         notices = new GameNotices(gameBoardPanel, playerColors, this::isMe);
         mainContent.add(boardArea, BorderLayout.CENTER);
 
-        // the sidebar is just the chat, full height; its width follows the window
-        JPanel chatBox = UiTheme.card(new JPanel(new BorderLayout(0, 8)), 10, 12);
+        // the sidebar is a floating frosted-glass chat drawer, so the 3D room shows through and around it
+        JPanel chatBox = new JPanel(new BorderLayout(0, 8)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                UiTheme.antialias(g2);
+                g2.setColor(new Color(15, 23, 42, 100)); // Frosted translucent glass matching mockup
+                g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 16, 16));
+                g2.setColor(new Color(255, 255, 255, 42)); // Frosted glass highlight border
+                g2.setStroke(new BasicStroke(1.2f));
+                g2.draw(new RoundRectangle2D.Float(1, 1, getWidth() - 2, getHeight() - 2, 14, 14));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        chatBox.setOpaque(false);
+        chatBox.setBorder(new EmptyBorder(10, 12, 10, 12));
         chatBox.setPreferredSize(new Dimension(SIDEBAR_MIN, 400));
 
         chatArea = new ChatView();
-        chatBox.add(chatArea.inScrollPane(), BorderLayout.CENTER);
+        chatBox.add(chatArea.inTransparentScrollPane(), BorderLayout.CENTER);
 
         chatInput = new ChatInputRow(mainFrame, 38, 160, 72, 6);
         chatBox.add(chatInput, BorderLayout.SOUTH);
@@ -107,9 +127,69 @@ public class GamePanel extends JPanel implements UiEventListener {
         JLabel shortcutsLabel = UiTheme.label("Hold Space: talk     R: roll     1-4: move pawn     M: mute selected player     Enter: chat     Esc: leave chat",
                 UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
         shortcutsLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        add(shortcutsLabel, BorderLayout.SOUTH);
+
+        JPanel shortcutsPill = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                UiTheme.antialias(g2);
+                g2.setColor(new Color(0, 0, 0, 140));
+                g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 14, 14));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        shortcutsPill.setOpaque(false);
+        shortcutsPill.setBorder(new EmptyBorder(3, 14, 3, 14));
+        shortcutsPill.add(shortcutsLabel);
+
+        JPanel bottomBar = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        bottomBar.setOpaque(false);
+        bottomBar.add(shortcutsPill);
+        add(bottomBar, BorderLayout.SOUTH);
 
         installShortcuts();
+    }
+
+    public void setGameLocation(GameLocation location) {
+        if (gameBoardPanel != null) {
+            gameBoardPanel.setGameLocation(location);
+        }
+        repaint();
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        Graphics2D g2 = (Graphics2D) g.create();
+        UiTheme.antialias(g2);
+        int w = getWidth();
+        int h = getHeight();
+
+        GameLocation loc = gameBoardPanel != null ? gameBoardPanel.getGameLocation() : ClientPrefs.getSelectedLocation();
+        BufferedImage bg = loc != null ? loc.getGameplayImage() : null;
+        if (bg != null && w > 0 && h > 0) {
+            double imgRatio = (double) bg.getWidth() / bg.getHeight();
+            double pRatio = (double) w / h;
+            int drawW, drawH, drawX, drawY;
+            if (pRatio > imgRatio) {
+                drawW = w;
+                drawH = (int) (w / imgRatio);
+                drawX = 0;
+                drawY = (h - drawH) / 2;
+            } else {
+                drawH = h;
+                drawW = (int) (h * imgRatio);
+                drawX = (w - drawW) / 2;
+                drawY = 0;
+            }
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2.drawImage(bg, drawX, drawY, drawW, drawH, null);
+        } else {
+            g2.setColor(UiTheme.BG_MAIN);
+            g2.fillRect(0, 0, w, h);
+        }
+        g2.dispose();
     }
 
     private void installShortcuts() {
@@ -199,6 +279,7 @@ public class GamePanel extends JPanel implements UiEventListener {
         header.hideTestDice(); // TEST_DICE follows GAME_STARTED when it applies
         lastTurnNick = "";
         gameBoardPanel.clearToasts();
+        gameBoardPanel.setGameLocation(ClientPrefs.getSelectedLocation());
 
         gameBoardPanel.setupGame(assignments);
         boardArea.setupPlayers(assignments);

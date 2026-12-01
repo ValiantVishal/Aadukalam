@@ -184,11 +184,27 @@ public class ChatView extends JComponent implements Scrollable {
 
     // the list in a scroll pane, with the "New messages" button floating over its bottom edge
     public JComponent inScrollPane() {
+        return inScrollPane(false);
+    }
+
+    // translucent scroll pane for floating over 3D gameplay backdrops
+    public JComponent inTransparentScrollPane() {
+        return inScrollPane(true);
+    }
+
+    private JComponent inScrollPane(boolean transparent) {
         JScrollPane scroll = new JScrollPane(this);
         UiTheme.styleScroll(scroll);
-        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
-        scroll.getViewport().setOpaque(true);
-        scroll.getViewport().setBackground(UiTheme.BG_INPUT);
+        if (transparent) {
+            setOpaque(false);
+            scroll.setOpaque(false);
+            scroll.setBorder(BorderFactory.createLineBorder(new Color(255, 255, 255, 35), 1));
+            scroll.getViewport().setOpaque(false);
+        } else {
+            scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER_COLOR, 1));
+            scroll.getViewport().setOpaque(true);
+            scroll.getViewport().setBackground(UiTheme.BG_INPUT);
+        }
         scroll.getVerticalScrollBar().addAdjustmentListener(e -> {
             if (isNearBottom()) {
                 setNewMessagesVisible(false);
@@ -452,8 +468,10 @@ public class ChatView extends JComponent implements Scrollable {
     protected void paintComponent(Graphics g) {
         ensureLayout(getWidth());
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setColor(getBackground());
-        g2.fillRect(0, 0, getWidth(), getHeight());
+        if (isOpaque()) {
+            g2.setColor(getBackground());
+            g2.fillRect(0, 0, getWidth(), getHeight());
+        }
         UiTheme.antialiasWithText(g2);
         Rectangle clip = g2.getClipBounds();
         boolean focused = isFocusOwner();

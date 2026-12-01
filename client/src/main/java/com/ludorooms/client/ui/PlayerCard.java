@@ -207,10 +207,11 @@ public class PlayerCard extends JComponent {
                 g2.draw(shape);
             }
         }
-        g2.setColor(turn ? UiTheme.mix(UiTheme.BG_CARD, playerColor, 0.14) : UiTheme.BG_CARD);
+        Color baseBg = new Color(15, 23, 42, 210);
+        g2.setColor(turn ? UiTheme.mix(baseBg, playerColor, 0.22) : baseBg);
         g2.fill(shape);
         g2.setStroke(new BasicStroke(turn ? 2f : 1f));
-        g2.setColor(turn ? playerColor : UiTheme.BORDER_COLOR);
+        g2.setColor(turn ? playerColor : new Color(255, 255, 255, 45));
         g2.draw(shape);
 
         // keyboard focus: an outline, not just a color change

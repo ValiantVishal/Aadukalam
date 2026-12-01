@@ -1,5 +1,7 @@
 package com.ludorooms.client.ui;
 
+import com.ludorooms.client.ClientPrefs;
+import com.ludorooms.client.GameLocation;
 import com.ludorooms.client.VoiceClient;
 import com.ludorooms.server.LanHost;
 import com.ludorooms.shared.LanAddresses;
@@ -11,6 +13,8 @@ import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -47,10 +51,13 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
     private final JLabel membersHeaderLabel;
     private final DefaultListModel<String> memberListModel = new DefaultListModel<>();
     private final JList<String> memberList = new JList<>(memberListModel);
+    private final JPanel emptySeatsPanel = new JPanel();
     private final JButton kickButton;
     private final JButton muteMemberButton;
     private final JButton startGameButton;
     private final JLabel startNoteLabel;
+    private final JPanel startNotePill;
+    private final JLabel locationBadgeLabel;
 
     private final JToggleButton micToggleButton;
     private final JToggleButton deafenToggleButton;
@@ -73,11 +80,21 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
 
         // header: logo, name and game name on the left, sound + leave on the right; below,
         // where the game runs (copyable) and, while hosting, the firewall hint
-        JPanel headerPanel = UiTheme.card(new JPanel(new BorderLayout(0, 10)), 12, 18);
+        JPanel headerPanel = frostedCard(new JPanel(new BorderLayout(0, 10)), 12, 18, 170);
+
+        JPanel leftHeaderRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        leftHeaderRow.setOpaque(false);
+        leftHeaderRow.add(brand);
+        locationBadgeLabel = UiTheme.label("Environment: " + ClientPrefs.getSelectedLocation().getDisplayName(),
+                UiTheme.FONT_SMALL_BOLD, UiTheme.GOLD);
+        JPanel locationPill = frostedCard(new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0)), 4, 10, 140);
+        locationPill.setBorder(new CardBorder(12, new Insets(4, 10, 4, 10), UiTheme.withAlpha(UiTheme.GOLD, 120)));
+        locationPill.add(locationBadgeLabel);
+        leftHeaderRow.add(locationPill);
 
         JPanel brandWrap = new JPanel(new GridBagLayout()); // vertically centred
         brandWrap.setOpaque(false);
-        brandWrap.add(brand);
+        brandWrap.add(leftHeaderRow);
         headerPanel.add(brandWrap, BorderLayout.WEST);
 
         JPanel addressRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
@@ -147,22 +164,33 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         leftColumn.setOpaque(false);
         leftColumn.setPreferredSize(new Dimension(330, 400));
 
-        JPanel membersCard = UiTheme.card(new JPanel(new BorderLayout(0, 10)));
+        JPanel membersCard = frostedCard(new JPanel(new BorderLayout(0, 10)), 18, 18, 165);
 
         JPanel membersHeader = new JPanel(new BorderLayout());
         membersHeader.setOpaque(false);
-        membersHeader.add(UiTheme.label("Members", UiTheme.FONT_HEADER, UiTheme.TEXT_PRIMARY), BorderLayout.WEST);
+        membersHeader.add(UiTheme.label("Table Seats", UiTheme.FONT_HEADER, UiTheme.TEXT_PRIMARY), BorderLayout.WEST);
         membersHeaderLabel = UiTheme.label("0/4", UiTheme.FONT_BODY_BOLD, UiTheme.TEXT_MUTED);
         membersHeader.add(membersHeaderLabel, BorderLayout.EAST);
         membersCard.add(membersHeader, BorderLayout.NORTH);
 
         memberList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         memberList.setCellRenderer(new MemberCellRenderer(mainFrame, () -> hostName, speakingUsers));
-        memberList.setBackground(UiTheme.BG_CARD);
+        memberList.setOpaque(false);
+        memberList.setFixedCellHeight(56);
         memberList.addListSelectionListener(e -> updateMemberActionButtons());
 
-        JScrollPane memberScrollPane = new JScrollPane(memberList);
+        emptySeatsPanel.setLayout(new BoxLayout(emptySeatsPanel, BoxLayout.Y_AXIS));
+        emptySeatsPanel.setOpaque(false);
+
+        JPanel seatsContainer = new JPanel(new BorderLayout());
+        seatsContainer.setOpaque(false);
+        seatsContainer.add(memberList, BorderLayout.NORTH);
+        seatsContainer.add(emptySeatsPanel, BorderLayout.CENTER);
+
+        JScrollPane memberScrollPane = new JScrollPane(seatsContainer);
         UiTheme.styleScroll(memberScrollPane);
+        memberScrollPane.setOpaque(false);
+        memberScrollPane.getViewport().setOpaque(false);
         membersCard.add(memberScrollPane, BorderLayout.CENTER);
 
         JPanel memberActionsRow = new JPanel(new GridLayout(1, 2, 8, 0));
@@ -186,7 +214,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         JPanel leftBottomPanel = new JPanel(new BorderLayout(0, UiTheme.GAP));
         leftBottomPanel.setOpaque(false);
 
-        JPanel voiceCard = UiTheme.card(new JPanel(new BorderLayout(0, 10)), 16, 18);
+        JPanel voiceCard = frostedCard(new JPanel(new BorderLayout(0, 10)), 16, 18, 165);
         voiceCard.add(UiTheme.label("Voice", UiTheme.FONT_HEADER, UiTheme.TEXT_PRIMARY), BorderLayout.NORTH);
 
         // two halves of one control: Mic | Deafen
@@ -217,13 +245,17 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         startGameButton.addActionListener(e -> handleStartGame());
 
         startNoteLabel = new JLabel(" ", SwingConstants.CENTER);
-        startNoteLabel.setFont(UiTheme.FONT_SMALL);
-        startNoteLabel.setForeground(UiTheme.TEXT_MUTED);
+        startNoteLabel.setFont(UiTheme.FONT_BODY_BOLD);
+        startNoteLabel.setForeground(UiTheme.TEXT_PRIMARY);
 
-        JPanel startArea = new JPanel(new BorderLayout(0, 6));
+        startNotePill = frostedCard(new JPanel(new BorderLayout()), 12, 16, 170);
+        startNotePill.setBorder(new CardBorder(14, new Insets(12, 16, 12, 16), UiTheme.withAlpha(UiTheme.PRIMARY, 140)));
+        startNotePill.add(startNoteLabel, BorderLayout.CENTER);
+
+        JPanel startArea = new JPanel(new BorderLayout(0, 8));
         startArea.setOpaque(false);
         startArea.add(startGameButton, BorderLayout.CENTER);
-        startArea.add(startNoteLabel, BorderLayout.SOUTH);
+        startArea.add(startNotePill, BorderLayout.SOUTH);
         leftBottomPanel.add(startArea, BorderLayout.SOUTH);
 
         leftColumn.add(leftBottomPanel, BorderLayout.SOUTH);
@@ -234,7 +266,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         gbc.weightx = 0.64;
         gbc.insets = new Insets(0, UiTheme.GAP, 0, 0);
 
-        JPanel chatCard = UiTheme.card(new JPanel(new BorderLayout(0, 10)));
+        JPanel chatCard = frostedCard(new JPanel(new BorderLayout(0, 10)), 18, 18, 125);
         // header row: title, then short event messages (errors, host changes, match finished...)
         JPanel chatHeader = new JPanel(new BorderLayout(16, 0));
         chatHeader.setOpaque(false);
@@ -243,7 +275,7 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         chatCard.add(chatHeader, BorderLayout.NORTH);
 
         chatArea = new ChatView();
-        chatCard.add(chatArea.inScrollPane(), BorderLayout.CENTER);
+        chatCard.add(chatArea.inTransparentScrollPane(), BorderLayout.CENTER);
 
         chatInput = new ChatInputRow(mainFrame, 42, 200, 86, 8);
         chatCard.add(chatInput, BorderLayout.SOUTH);
@@ -256,11 +288,50 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         chatInput.field().setToolTipText("Enter to send, Esc to leave the chat box (then hold Space to talk)");
     }
 
+    private static JPanel frostedCard(JPanel panel, int padV, int padH, int alpha) {
+        panel.setOpaque(false);
+        panel.setBackground(new Color(15, 23, 42, alpha));
+        panel.setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(padV, padH, padV, padH), new Color(255, 255, 255, 42)));
+        return panel;
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int w = getWidth();
+        int h = getHeight();
+        GameLocation loc = ClientPrefs.getSelectedLocation();
+        BufferedImage bg = loc != null ? loc.getGameplayImage() : null;
+        if (bg != null && w > 0 && h > 0) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            double imgRatio = (double) bg.getWidth() / bg.getHeight();
+            double pRatio = (double) w / h;
+            int drawW, drawH, drawX, drawY;
+            if (pRatio > imgRatio) {
+                drawW = w;
+                drawH = (int) (w / imgRatio);
+                drawX = 0;
+                drawY = (h - drawH) / 2;
+            } else {
+                drawH = h;
+                drawW = (int) (h * imgRatio);
+                drawX = (w - drawW) / 2;
+                drawY = 0;
+            }
+            g2.drawImage(bg, drawX, drawY, drawW, drawH, null);
+            g2.setColor(new Color(8, 12, 24, 55));
+            g2.fillRect(0, 0, w, h);
+            g2.dispose();
+        }
+    }
+
     public void onEntered(String hostName, int capacity, List<String> members) {
         this.hostName = hostName;
         this.capacity = capacity;
         this.startPending = false;
 
+        locationBadgeLabel.setText("Environment: " + ClientPrefs.getSelectedLocation().getDisplayName());
         showWhereTheGameRuns();
         memberListModel.clear();
         speakingUsers.clear();
@@ -276,11 +347,13 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         toastStrip.clear();
         // focus the member list, not the chat box, so hold-Space push-to-talk works straight away
         SwingUtilities.invokeLater(memberList::requestFocusInWindow);
+        repaint();
     }
 
     // back from a finished match: keep the chat and member list (we kept listening during the game)
     public void onReturned() {
         this.startPending = false;
+        locationBadgeLabel.setText("Environment: " + ClientPrefs.getSelectedLocation().getDisplayName());
         showWhereTheGameRuns();
         updateRoomState();
         applyVoiceState(mainFrame.isMicOn(), mainFrame.isDeafened());
@@ -291,11 +364,45 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
         } else {
             toastStrip.show("Match finished. Waiting for the host to start a rematch", UiTheme.PRIMARY);
         }
+        repaint();
+    }
+
+    private void rebuildEmptySeats(int filledCount) {
+        emptySeatsPanel.removeAll();
+        int openSlots = Math.max(0, Math.min(4, capacity) - filledCount);
+        for (int i = 0; i < openSlots; i++) {
+            final int seatNum = filledCount + i + 1;
+            JPanel slot = new JPanel(new BorderLayout(10, 0)) {
+                @Override
+                protected void paintComponent(Graphics g) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    UiTheme.antialias(g2);
+                    RoundRectangle2D.Float rect = new RoundRectangle2D.Float(1, 3, getWidth() - 2, getHeight() - 6, 12, 12);
+                    g2.setColor(new Color(255, 255, 255, 10));
+                    g2.fill(rect);
+                    g2.setColor(new Color(255, 255, 255, 45));
+                    g2.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 0, new float[]{5f, 5f}, 0));
+                    g2.draw(rect);
+                    g2.dispose();
+                    super.paintComponent(g);
+                }
+            };
+            slot.setOpaque(false);
+            slot.setBorder(new EmptyBorder(8, 12, 8, 12));
+            slot.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
+            slot.setPreferredSize(new Dimension(200, 56));
+            JLabel lbl = UiTheme.label("Open Seat " + seatNum + "  —  Waiting for player...", UiTheme.FONT_SMALL, UiTheme.TEXT_MUTED);
+            slot.add(lbl, BorderLayout.CENTER);
+            emptySeatsPanel.add(slot);
+        }
+        emptySeatsPanel.revalidate();
+        emptySeatsPanel.repaint();
     }
 
     private void updateRoomState() {
         int count = memberListModel.size();
         membersHeaderLabel.setText(count + "/" + capacity);
+        rebuildEmptySeats(count);
 
         boolean isHost = mainFrame.isCurrentUserHost();
 
@@ -314,17 +421,16 @@ public class WaitingRoomPanel extends JPanel implements UiEventListener {
             }
         }
 
-        // non-hosts get a note where the Start button would be.
+        // non-hosts get a frosted status pill where the Start button would be.
         // Ludo has 4 colors, so anyone after the 4th member watches.
         String note = isHost ? "" : "Waiting for " + hostName + " to start the game.";
         if (count > 4) {
             note = (note.isEmpty() ? "" : note + " ") + "Only the first 4 members play. The rest will watch.";
         }
+        startNotePill.setVisible(!note.isEmpty());
         startNoteLabel.setText(note.isEmpty() ? " " : "<html><div style='text-align:center'>" + note + "</div></html>");
         startNoteLabel.setFont(isHost ? UiTheme.FONT_SMALL : UiTheme.FONT_BODY_BOLD);
-        startNoteLabel.setForeground(isHost ? UiTheme.TEXT_MUTED : UiTheme.PRIMARY);
-        // non-hosts: the note takes the button's place
-        startNoteLabel.setBorder(isHost ? null : new EmptyBorder(14, 0, 14, 0));
+        startNoteLabel.setForeground(isHost ? UiTheme.TEXT_MUTED : UiTheme.TEXT_PRIMARY);
 
         updateMemberActionButtons();
         memberList.repaint();

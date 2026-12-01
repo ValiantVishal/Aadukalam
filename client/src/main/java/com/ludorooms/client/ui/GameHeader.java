@@ -32,6 +32,7 @@ final class GameHeader extends JPanel {
         super(new BorderLayout());
         this.mainFrame = mainFrame;
         UiTheme.card(this, 8, 16);
+        setBackground(new Color(15, 23, 42, 210));
 
         JPanel leftHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         leftHeader.setOpaque(false);

@@ -3,6 +3,7 @@ package com.ludorooms.client.ui;
 import com.ludorooms.client.ClientPrefs;
 import com.ludorooms.client.DiscoveryBrowser;
 import com.ludorooms.client.GameList;
+import com.ludorooms.client.GameLocation;
 import com.ludorooms.server.ChatServer;
 import com.ludorooms.shared.AppVersion;
 import com.ludorooms.shared.ConfigLoader;
@@ -13,6 +14,8 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,6 +51,8 @@ public class JoinGamePanel extends JPanel {
         setBackground(UiTheme.BG_MAIN);
 
         JPanel card = UiTheme.card(new JPanel(new GridBagLayout()), 24, 28);
+        card.setBackground(new Color(15, 23, 42, 175));
+        card.setBorder(new CardBorder(UiTheme.CARD_RADIUS, new Insets(24, 28, 24, 28), new Color(255, 255, 255, 48)));
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
         gbc.gridy = 0;
@@ -69,15 +74,27 @@ public class JoinGamePanel extends JPanel {
         gbc.gridy++;
         gbc.insets = new Insets(0, 0, 6, 0);
         gameRows.setLayout(new BoxLayout(gameRows, BoxLayout.Y_AXIS));
-        gameRows.setBackground(UiTheme.BG_INPUT);
+        gameRows.setOpaque(false);
         // rows stay at the top and as wide as the list, so the Join buttons are always visible
         JPanel rowsTop = new WidthTrackingPanel();
-        rowsTop.setBackground(UiTheme.BG_INPUT);
+        rowsTop.setOpaque(false);
         rowsTop.add(gameRows, BorderLayout.NORTH);
-        JScrollPane listScroll = new JScrollPane(rowsTop);
+        JScrollPane listScroll = new JScrollPane(rowsTop) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                UiTheme.antialias(g2);
+                g2.setColor(new Color(10, 15, 28, 125));
+                g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 12, 12));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
         listScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         UiTheme.styleScroll(listScroll);
-        listScroll.getViewport().setBackground(UiTheme.BG_INPUT);
+        listScroll.setOpaque(false);
+        listScroll.setBorder(BorderFactory.createLineBorder(new Color(255, 255, 255, 36), 1));
+        listScroll.getViewport().setOpaque(false);
         listScroll.setPreferredSize(new Dimension(CARD_WIDTH, LIST_HEIGHT));
         card.add(listScroll, gbc);
 
@@ -160,11 +177,42 @@ public class JoinGamePanel extends JPanel {
         listTimer = new Timer(LIST_REFRESH_MS, e -> refreshList());
     }
 
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int w = getWidth();
+        int h = getHeight();
+        GameLocation loc = ClientPrefs.getSelectedLocation();
+        BufferedImage bg = loc != null ? loc.getGameplayImage() : null;
+        if (bg != null && w > 0 && h > 0) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            double imgRatio = (double) bg.getWidth() / bg.getHeight();
+            double pRatio = (double) w / h;
+            int drawW, drawH, drawX, drawY;
+            if (pRatio > imgRatio) {
+                drawW = w;
+                drawH = (int) (w / imgRatio);
+                drawX = 0;
+                drawY = (h - drawH) / 2;
+            } else {
+                drawH = h;
+                drawW = (int) (h * imgRatio);
+                drawX = (w - drawW) / 2;
+                drawY = 0;
+            }
+            g2.drawImage(bg, drawX, drawY, drawW, drawH, null);
+            g2.setColor(new Color(8, 12, 24, 55));
+            g2.fillRect(0, 0, w, h);
+            g2.dispose();
+        }
+    }
+
     public void onEntered() {
         setJoining(false);
         showError(" ");
         gameList.clear();
-        shown = new ArrayList<>();
+        shown = null;
         try {
             browser.start();
             listStatus.setText("Looking for games...");
@@ -173,6 +221,7 @@ public class JoinGamePanel extends JPanel {
         }
         refreshList();
         listTimer.start();
+        repaint();
     }
 
     // another screen is showing: stop broadcasting
@@ -183,7 +232,7 @@ public class JoinGamePanel extends JPanel {
 
     private void refreshList() {
         List<GameList.FoundGame> games = gameList.current(System.currentTimeMillis());
-        if (sameGames(games, shown)) {
+        if (shown != null && sameGames(games, shown)) {
             return;
         }
         shown = games;
@@ -221,11 +270,19 @@ public class JoinGamePanel extends JPanel {
     private JComponent row(GameList.FoundGame game) {
         Discovery.GameInfo info = game.info();
         boolean ok = game.compatible();
-        JPanel row = new JPanel(new BorderLayout(12, 0));
-        row.setBackground(UiTheme.BG_INPUT);
-        row.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, UiTheme.BORDER_COLOR),
-                new EmptyBorder(10, 14, 10, 12)));
+        JPanel row = new JPanel(new BorderLayout(12, 0)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                UiTheme.antialias(g2);
+                g2.setColor(new Color(255, 255, 255, 18));
+                g2.fill(new RoundRectangle2D.Float(4, 3, getWidth() - 8, getHeight() - 6, 10, 10));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        row.setOpaque(false);
+        row.setBorder(new EmptyBorder(10, 14, 10, 12));
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
 
         JPanel text = new JPanel(new GridLayout(2, 1, 0, 2));
